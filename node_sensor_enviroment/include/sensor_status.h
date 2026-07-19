@@ -16,7 +16,13 @@ typedef enum {
     SENSOR_STATUS_UNSUPPORTED,
     /* Sensor is deliberately absent from the board (build-time switch,
      * e.g. BOARD_GP2Y_CONNECTED=0); distinct from an init failure. */
-    SENSOR_STATUS_NOT_CONNECTED
+    SENSOR_STATUS_NOT_CONNECTED,
+    SENSOR_STATUS_SATURATED,
+    SENSOR_STATUS_SAFETY_BLOCKED,
+    SENSOR_STATUS_DIRECT_DISARMED,
+    SENSOR_STATUS_ADC_LIMIT,
+    SENSOR_STATUS_ADC_ERROR,
+    SENSOR_STATUS_STALE
 } sensor_status_t;
 
 const char *sensor_status_name(sensor_status_t status);

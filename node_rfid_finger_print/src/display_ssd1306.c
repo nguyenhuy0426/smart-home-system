@@ -105,11 +105,12 @@ static const uint8_t s_font8x8[0x60 - 0x20][FONT_H] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF}, /* _ */
 };
 
-static bool s_init_attempted;
 static bool s_ready;
 static i2c_master_bus_handle_t s_i2c_bus;
 static esp_lcd_panel_io_handle_t s_panel_io;
 static esp_lcd_panel_handle_t s_panel;
+static uint8_t s_detected_address;
+static unsigned s_consecutive_draw_failures;
 
 /* Working framebuffer being composed, and a shadow of what is currently on the
  * panel. A screen is pushed over I2C only when the two differ, so a static idle
@@ -117,6 +118,8 @@ static esp_lcd_panel_handle_t s_panel;
 static uint8_t s_framebuffer[OLED_FB_BYTES];
 static uint8_t s_shadow[OLED_FB_BYTES];
 static bool s_shadow_valid;
+
+static void display_teardown(void);
 
 static const uint8_t *glyph_for(char character)
 {
@@ -186,10 +189,21 @@ static void fb_commit(void)
     esp_err_t error = esp_lcd_panel_draw_bitmap(s_panel, 0, 0,
             OLED_WIDTH_PX, OLED_HEIGHT_PX, s_framebuffer);
     if (error != ESP_OK) {
-        ESP_LOGW(TAG, "draw_bitmap failed: %s; display left as-is",
-                esp_err_to_name(error));
+        s_consecutive_draw_failures++;
+        ESP_LOGW(TAG, "draw failed: %s count=%u; access path unaffected",
+                esp_err_to_name(error), s_consecutive_draw_failures);
+        if (s_i2c_bus != NULL) {
+            esp_err_t reset_error = i2c_master_bus_reset(s_i2c_bus);
+            ESP_LOGW(TAG, "I2C recovery after draw failure: %s",
+                    esp_err_to_name(reset_error));
+        }
+        if (s_consecutive_draw_failures >= 3) {
+            ESP_LOGE(TAG, "display disabled after repeated failures; init will retry");
+            display_teardown();
+        }
         return;
     }
+    s_consecutive_draw_failures = 0;
     memcpy(s_shadow, s_framebuffer, sizeof(s_framebuffer));
     s_shadow_valid = true;
 }
@@ -207,6 +221,8 @@ static void render_screen(const char *title, const char *line_a, const char *lin
 
 static void display_teardown(void)
 {
+    s_ready = false;
+    s_shadow_valid = false;
     if (s_panel != NULL) {
         (void)esp_lcd_panel_del(s_panel);
         s_panel = NULL;
@@ -219,24 +235,54 @@ static void display_teardown(void)
         (void)i2c_del_master_bus(s_i2c_bus);
         s_i2c_bus = NULL;
     }
+    s_detected_address = 0;
 }
 
 static bool init_failed(const char *step, esp_err_t error)
 {
     ESP_LOGE(TAG, "%s failed: %s; OLED disabled (access-control path "
             "unaffected)", step, esp_err_to_name(error));
+    if (s_i2c_bus != NULL) {
+        esp_err_t reset_error = i2c_master_bus_reset(s_i2c_bus);
+        ESP_LOGW(TAG, "I2C recovery result: %s", esp_err_to_name(reset_error));
+    }
     display_teardown();
     return false;
 }
 
+static esp_err_t probe_oled_address(void)
+{
+    static const uint8_t addresses[] = {
+        BOARD_OLED_I2C_ADDR_PRIMARY,
+        BOARD_OLED_I2C_ADDR_ALT,
+    };
+    for (size_t attempt = 0; attempt < 2; attempt++) {
+        for (size_t i = 0; i < sizeof(addresses); i++) {
+            esp_err_t error = i2c_master_probe(s_i2c_bus, addresses[i], 30);
+            if (error == ESP_OK) {
+                s_detected_address = addresses[i];
+                ESP_LOGI(TAG, "I2C ACK detected at address=0x%02X", s_detected_address);
+                return ESP_OK;
+            }
+        }
+        if (attempt == 0) {
+            esp_err_t reset_error = i2c_master_bus_reset(s_i2c_bus);
+            ESP_LOGW(TAG, "no OLED ACK; I2C reset before retry: %s",
+                    esp_err_to_name(reset_error));
+        }
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 bool display_ssd1306_init(void)
 {
-    if (s_init_attempted) {
-        ESP_LOGW(TAG, "init called more than once; ignoring "
-                "(I2C bus must not be re-initialized)");
-        return s_ready;
-    }
-    s_init_attempted = true;
+    if (s_ready) return true;
+    display_teardown();
+
+#if !CONFIG_ACCESS_OLED_CONTROLLER_SSD1306
+    ESP_LOGE(TAG, "configured OLED controller is unsupported; SSD1306 driver disabled");
+    return false;
+#endif
 
     i2c_master_bus_config_t bus_config = {
         .i2c_port = BOARD_OLED_I2C_PORT,
@@ -249,8 +295,11 @@ bool display_ssd1306_init(void)
     esp_err_t error = i2c_new_master_bus(&bus_config, &s_i2c_bus);
     if (error != ESP_OK) return init_failed("i2c_new_master_bus", error);
 
+    error = probe_oled_address();
+    if (error != ESP_OK) return init_failed("OLED address probe", error);
+
     esp_lcd_panel_io_i2c_config_t io_config = {
-        .dev_addr = BOARD_OLED_I2C_ADDR,
+        .dev_addr = s_detected_address,
         .scl_speed_hz = BOARD_OLED_I2C_SCL_HZ,
         .control_phase_bytes = OLED_CONTROL_PHASE_BYTES,
         .dc_bit_offset = OLED_DC_BIT_OFFSET,
@@ -279,6 +328,7 @@ bool display_ssd1306_init(void)
     if (error != ESP_OK) return init_failed("disp_on_off", error);
 
     s_ready = true;
+    s_consecutive_draw_failures = 0;
 
     /* Clear to blank so the first show_* draws a fresh screen. */
     fb_clear();
@@ -288,10 +338,15 @@ bool display_ssd1306_init(void)
         s_shadow_valid = true;
     }
 
-    ESP_LOGI(TAG, "SSD1306 128x%d ready on I2C (SDA=%d SCL=%d addr=0x%02X)",
+    ESP_LOGI(TAG, "controller_config=SSD1306 (not auto-detected) 128x%d SDA=%d SCL=%d ACK_addr=0x%02X",
             BOARD_OLED_HEIGHT_PX, BOARD_OLED_SDA_GPIO, BOARD_OLED_SCL_GPIO,
-            BOARD_OLED_I2C_ADDR);
+            s_detected_address);
     return true;
+}
+
+bool display_ssd1306_is_ready(void)
+{
+    return s_ready;
 }
 
 void display_ssd1306_show_boot(void)
@@ -308,12 +363,13 @@ static void format_reader_status(char *buffer, size_t size,
             rfid_ready ? "OK" : "--", fingerprint_ready ? "OK" : "--");
 }
 
-void display_ssd1306_show_provisioning(bool rfid_ready, bool fingerprint_ready)
+void display_ssd1306_show_provisioning(bool rfid_ready, bool fingerprint_ready,
+                                       bool ble_ready)
 {
     if (!s_ready) return;
     char readers[24];
     format_reader_status(readers, sizeof(readers), rfid_ready, fingerprint_ready);
-    render_screen("SETUP", "BLE MESH PROV", readers);
+    render_screen("SETUP", ble_ready ? "BLE:READY" : "BLE:RETRY", readers);
 }
 
 void display_ssd1306_show_no_reader(void)

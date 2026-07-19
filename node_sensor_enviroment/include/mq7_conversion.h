@@ -5,6 +5,7 @@
 #include "sensor_status.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef struct {
     bool valid;
@@ -22,6 +23,11 @@ typedef struct {
     double co_ppm;
     double sensor_resistance_ohm;
     int adc_millivolts;
+    size_t adc_sample_count;
+    int adc_raw_first;
+    int adc_raw_min;
+    int adc_raw_max;
+    int adc_raw_average;
 } mq7_reading_t;
 
 sensor_status_t mq7_convert_adc(int adc_millivolts,

@@ -16,6 +16,12 @@ const char *sensor_status_name(sensor_status_t status)
     case SENSOR_STATUS_NO_NEW_DATA: return "no_new_data";
     case SENSOR_STATUS_UNSUPPORTED: return "unsupported";
     case SENSOR_STATUS_NOT_CONNECTED: return "not_connected";
+    case SENSOR_STATUS_SATURATED: return "saturated";
+    case SENSOR_STATUS_SAFETY_BLOCKED: return "safety_blocked";
+    case SENSOR_STATUS_DIRECT_DISARMED: return "direct_disarmed";
+    case SENSOR_STATUS_ADC_LIMIT: return "adc_limit";
+    case SENSOR_STATUS_ADC_ERROR: return "adc_error";
+    case SENSOR_STATUS_STALE: return "stale";
     default: return "unknown_error";
     }
 }

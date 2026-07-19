@@ -1,4 +1,5 @@
 #include "nvs_config.h"
+#include "gp2y_calibration_store.h"
 
 #include "esp_log.h"
 #include "nvs.h"
@@ -10,6 +11,7 @@
 #define TAG "NVS_CONFIG"
 #define CONFIG_NAMESPACE "storage"
 #define CALIBRATION_NAMESPACE "sensor_cal"
+#define GP2Y_CALIBRATION_NAMESPACE "gp2y_cal"
 #define SEQUENCE_RESERVATION_SIZE UINT64_C(1024)
 
 static uint64_t s_sequence_next = 0;
@@ -18,10 +20,9 @@ static uint64_t s_sequence_end = 0;
 int nvs_config_init(void)
 {
     esp_err_t error = nvs_flash_init();
-    if (error == ESP_ERR_NVS_NO_FREE_PAGES ||
-            error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        error = nvs_flash_erase();
-        if (error == ESP_OK) error = nvs_flash_init();
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "NVS initialization failed without erasing unrelated "
+                "namespaces: %s", esp_err_to_name(error));
     }
     return error == ESP_OK;
 }
@@ -135,21 +136,114 @@ int nvs_config_load_sensor_calibration(sensor_calibration_config_t *calibration)
         calibration->mq7_curve_b = mq7_curve_b_milli / 1000.0;
     }
 
-    uint32_t gp2y_zero_mv = 0;
-    uint32_t gp2y_sensitivity_uv = 0;
-    uint32_t gp2y_divider_ppm = 0;
-    calibration->gp2y_valid =
-            nvs_get_u32(handle, "gp_zero_mv", &gp2y_zero_mv) == ESP_OK &&
-            nvs_get_u32(handle, "gp_sens_uv", &gp2y_sensitivity_uv) == ESP_OK &&
-            nvs_get_u32(handle, "gp_div_ppm", &gp2y_divider_ppm) == ESP_OK &&
-            gp2y_sensitivity_uv > 0 && gp2y_divider_ppm > 0;
-    if (calibration->gp2y_valid) {
-        calibration->gp2y_clean_air_voltage_mv = gp2y_zero_mv;
-        calibration->gp2y_sensitivity_mv_per_ug_m3 = gp2y_sensitivity_uv / 1000.0;
-        calibration->gp2y_adc_divider_ratio = gp2y_divider_ppm / 1000000.0;
-    }
     nvs_close(handle);
-    return calibration->mq7_valid || calibration->gp2y_valid;
+    return calibration->mq7_valid;
+}
+
+typedef struct {
+    nvs_handle_t handle;
+} gp2y_nvs_context_t;
+
+static const char *gp2y_slot_key(uint8_t slot)
+{
+    return slot == 0U ? "slot0" : "slot1";
+}
+
+static bool gp2y_nvs_read_slot(void *opaque, uint8_t slot,
+                               gp2y_calibration_record_t *record)
+{
+    if (opaque == NULL || record == NULL || slot > 1U) return false;
+    const gp2y_nvs_context_t *context = opaque;
+    size_t size = sizeof(*record);
+    return nvs_get_blob(context->handle, gp2y_slot_key(slot), record, &size) ==
+                    ESP_OK &&
+            size == sizeof(*record);
+}
+
+static bool gp2y_nvs_write_slot(void *opaque, uint8_t slot,
+                                const gp2y_calibration_record_t *record)
+{
+    if (opaque == NULL || record == NULL || slot > 1U) return false;
+    const gp2y_nvs_context_t *context = opaque;
+    return nvs_set_blob(context->handle, gp2y_slot_key(slot), record,
+            sizeof(*record)) == ESP_OK;
+}
+
+static bool gp2y_nvs_read_active(void *opaque, uint8_t *slot)
+{
+    if (opaque == NULL || slot == NULL) return false;
+    const gp2y_nvs_context_t *context = opaque;
+    return nvs_get_u8(context->handle, "active", slot) == ESP_OK;
+}
+
+static bool gp2y_nvs_write_active(void *opaque, uint8_t slot)
+{
+    if (opaque == NULL || slot > 1U) return false;
+    const gp2y_nvs_context_t *context = opaque;
+    return nvs_set_u8(context->handle, "active", slot) == ESP_OK;
+}
+
+static bool gp2y_nvs_commit(void *opaque)
+{
+    if (opaque == NULL) return false;
+    const gp2y_nvs_context_t *context = opaque;
+    return nvs_commit(context->handle) == ESP_OK;
+}
+
+static gp2y_calibration_store_ops_t gp2y_store_operations(
+        gp2y_nvs_context_t *context)
+{
+    gp2y_calibration_store_ops_t operations = {
+        .read_slot = gp2y_nvs_read_slot,
+        .write_slot = gp2y_nvs_write_slot,
+        .read_active_slot = gp2y_nvs_read_active,
+        .write_active_slot = gp2y_nvs_write_active,
+        .commit = gp2y_nvs_commit,
+        .context = context,
+    };
+    return operations;
+}
+
+int nvs_config_load_gp2y_voc(int *voc_millivolts)
+{
+    if (voc_millivolts == NULL) return 0;
+    *voc_millivolts = 0;
+    gp2y_nvs_context_t context;
+    if (nvs_open(GP2Y_CALIBRATION_NAMESPACE, NVS_READONLY,
+            &context.handle) != ESP_OK) {
+        ESP_LOGW(TAG, "GP2Y calibration namespace is missing");
+        return 0;
+    }
+    gp2y_calibration_store_ops_t operations =
+            gp2y_store_operations(&context);
+    bool loaded = gp2y_calibration_store_load(&operations, voc_millivolts);
+    nvs_close(context.handle);
+    if (loaded) {
+        ESP_LOGI(TAG, "GP2Y Voc loaded and validated: %dmV", *voc_millivolts);
+    }
+    return loaded;
+}
+
+int nvs_config_commit_gp2y_voc(int candidate_voc_millivolts,
+                               int *verified_voc_millivolts)
+{
+    if (verified_voc_millivolts == NULL) return 0;
+    *verified_voc_millivolts = 0;
+    gp2y_nvs_context_t context;
+    if (nvs_open(GP2Y_CALIBRATION_NAMESPACE, NVS_READWRITE,
+            &context.handle) != ESP_OK) {
+        return 0;
+    }
+    gp2y_calibration_store_ops_t operations =
+            gp2y_store_operations(&context);
+    bool committed = gp2y_calibration_store_commit(&operations,
+            candidate_voc_millivolts, verified_voc_millivolts);
+    nvs_close(context.handle);
+    if (!committed) {
+        ESP_LOGE(TAG, "GP2Y Voc commit/readback verification failed; previous "
+                "valid slot remains available");
+    }
+    return committed;
 }
 
 int nvs_config_next_sequence(uint64_t *sequence)

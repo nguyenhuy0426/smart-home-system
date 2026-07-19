@@ -19,20 +19,44 @@
 
 /* ---- Confirmed environment-node wiring ---- */
 
-/* Reserved GP2Y1014 LED pin. The absent sensor is never initialized. */
-#define BOARD_GP2Y_LED_GPIO         GPIO_NUM_6
+/* Sharp GP2Y1010AU0F bare sensor: LED control is active-low on GPIO4 and
+ * Vo is physically wired to GPIO5 / ADC1_CH4. The sensor is present, but the
+ * production ADC safety gate is intentionally fail-closed. The separately
+ * authorized direct bench mode still requires an explicit serial arm after
+ * every boot and is not electrical safety verification. ESP-IDF 5.3.2
+ * documents a recommended calibrated 12 dB range of 150..2450 mV and notes
+ * that the nominal full scale is limited by VDD_A. No disconnected maximum-Vo
+ * measurement or divider/buffer proof is recorded for this 5 V sensor yet.
+ * Attenuation is not input over-voltage protection, so GPIO5 must not even be
+ * configured as an ADC input until that physical evidence exists. */
+#define BOARD_GP2Y1010_LED_GPIO                GPIO_NUM_4
+#define BOARD_GP2Y1010_ADC_GPIO                GPIO_NUM_5
+#define BOARD_GP2Y1010_ADC_CHANNEL             ADC_CHANNEL_4
+#define BOARD_GP2Y1010_CONNECTED               1
+#define BOARD_GP2Y1010_ADC_SAFETY_VERIFIED     0
+#define BOARD_GP2Y1010_DIRECT_BENCH_MODE        1
+#define BOARD_GP2Y1010_ADC_CAUTION_MV           2200
+#define BOARD_GP2Y1010_ADC_HARD_STOP_MV         2400
+#define BOARD_GP2Y1010_ADC_SATURATION_MARGIN    32
 
-/* GP2Y1014 physical presence. The sensor is NOT currently wired, and a
- * floating ADC pin cannot reliably prove presence or absence, so this is
- * an explicit build-time switch instead of auto-detection. It must remain
- * disabled on this assembly: GPIO2/ADC1_CH1 is exclusively owned by MQ7,
- * no GP2Y ADC channel is assigned, GPIO6 is never driven, and PM2.5 is
- * reported as not_connected (no fabricated values). */
-#define BOARD_GP2Y_CONNECTED        0
-
-#if BOARD_GP2Y_CONNECTED
-#error "GP2Y1014 has no ADC assignment; GPIO2/ADC1_CH1 is exclusively MQ7"
+#if BOARD_GP2Y1010_ADC_SAFETY_VERIFIED != 0 && \
+        BOARD_GP2Y1010_ADC_SAFETY_VERIFIED != 1
+#error "BOARD_GP2Y1010_ADC_SAFETY_VERIFIED must be 0 or 1"
 #endif
+
+#if BOARD_GP2Y1010_DIRECT_BENCH_MODE != 0 && \
+        BOARD_GP2Y1010_DIRECT_BENCH_MODE != 1
+#error "BOARD_GP2Y1010_DIRECT_BENCH_MODE must be 0 or 1"
+#endif
+
+_Static_assert(BOARD_GP2Y1010_ADC_HARD_STOP_MV <= 2400 &&
+        BOARD_GP2Y1010_ADC_HARD_STOP_MV > BOARD_GP2Y1010_ADC_CAUTION_MV,
+        "GP2Y direct-bench hard stop must be above caution and <= 2400 mV");
+
+_Static_assert(BOARD_GP2Y1010_LED_GPIO == GPIO_NUM_4 &&
+        BOARD_GP2Y1010_ADC_GPIO == GPIO_NUM_5 &&
+        BOARD_GP2Y1010_ADC_CHANNEL == ADC_CHANNEL_4,
+        "GP2Y1010AU0F wiring requires LED GPIO4 and Vo GPIO5/ADC1_CH4");
 
 /* CJMCU-680 / BME680 over I2C: SDA -> GPIO8, SCL -> GPIO9. */
 #define BOARD_BME680_SDA_GPIO       GPIO_NUM_8
@@ -95,9 +119,14 @@ static inline bool board_pins_is_valid_adc1_channel(int channel)
 static inline void board_pins_report_conflicts(void)
 {
     ESP_LOGI("BOARD_PINS", "active map: MQ7=GPIO%d/ADC1_CH%d "
+            "GP2Y1010AU0F=LED_GPIO%d/Vo_GPIO%d/ADC1_CH%d/safety_%s/bench_%s "
             "BME680=SDA%d/SCL%d ST7789=MOSI%d/SCLK%d/DC%d/RST%d/BL%d "
-            "GP2Y=disabled DHT22=removed",
+            "DHT22=removed",
             BOARD_MQ7_ADC_GPIO, BOARD_MQ7_ADC_CHANNEL,
+            BOARD_GP2Y1010_LED_GPIO, BOARD_GP2Y1010_ADC_GPIO,
+            BOARD_GP2Y1010_ADC_CHANNEL,
+            BOARD_GP2Y1010_ADC_SAFETY_VERIFIED ? "verified" : "blocked",
+            BOARD_GP2Y1010_DIRECT_BENCH_MODE ? "enabled" : "disabled",
             BOARD_BME680_SDA_GPIO, BOARD_BME680_SCL_GPIO,
             BOARD_ST7789_MOSI_GPIO, BOARD_ST7789_SCLK_GPIO,
             BOARD_ST7789_DC_GPIO, BOARD_ST7789_RST_GPIO,
@@ -107,6 +136,14 @@ static inline void board_pins_report_conflicts(void)
             "the real AO swing and add a divider if it exceeds the ADC input "
             "range (TODO_HW_CONFIRM).",
             BOARD_MQ7_ADC_CHANNEL, BOARD_MQ7_ADC_GPIO);
+    if (BOARD_GP2Y1010_DIRECT_BENCH_MODE) {
+        ESP_LOGW("BOARD_PINS",
+                "GP2Y1010AU0F DIRECT_BENCH is enabled but starts disarmed; "
+                "this is not production electrical-safety verification. "
+                "Software caution=%dmV hard_stop=%dmV",
+                BOARD_GP2Y1010_ADC_CAUTION_MV,
+                BOARD_GP2Y1010_ADC_HARD_STOP_MV);
+    }
 }
 
 #endif /* BOARD_PINS_H */

@@ -5,8 +5,11 @@ add_executable(environment_safety_tests
     test_environment_safety.c
     ../src/adc_sample_math.c
     ../src/bme680_status.c
+    ../src/environment_capability_descriptor.c
     ../src/environment_sensor_pipeline.c
-    ../src/gp2y1014_conversion.c
+    ../src/gp2y_bench.c
+    ../src/gp2y_calibration_store.c
+    ../src/gp2y_sample_filter.c
     ../src/mq7_conversion.c
     ../src/mq7_cycle.c
     ../src/provisioning_parser.c

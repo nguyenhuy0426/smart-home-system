@@ -71,7 +71,7 @@ static bool parse_port(field_view_t field, uint16_t *port)
     return true;
 }
 
-static bool auth_key_is_valid(const char *key)
+bool app_auth_key_is_valid(const char *key)
 {
     if (key == NULL || strnlen(key, 65) != 64) return false;
     for (size_t i = 0; i < 64; ++i) {
@@ -115,12 +115,30 @@ bool app_config_is_valid(const app_config_t *config)
                     sizeof(config->node_id)) ||
             !camera_identity_value_is_valid(config->room_id,
                     sizeof(config->room_id)) ||
-            !auth_key_is_valid(config->auth_key) ||
+            !app_auth_key_is_valid(config->auth_key) ||
             config->gateway_port == 0 || config->snapshot_port == 0 ||
             config->rtsp_port == 0 || config->snapshot_port == config->rtsp_port) {
         return false;
     }
     return ipv4_is_valid(config->gateway_ip);
+}
+
+bool wifi_credentials_are_valid(const wifi_credentials_t *credentials)
+{
+    if (credentials == NULL) return false;
+    size_t ssid_length = strnlen(credentials->ssid, sizeof(credentials->ssid));
+    size_t password_length = strnlen(credentials->password,
+                                     sizeof(credentials->password));
+    if (ssid_length == 0 || ssid_length > WIFI_SSID_MAX_BYTES ||
+            password_length < WIFI_PASSWORD_MIN_BYTES ||
+            password_length > WIFI_PASSWORD_MAX_BYTES ||
+            !valid_utf8_printable((const uint8_t *)credentials->ssid,
+                                  ssid_length)) return false;
+    for (size_t i = 0; i < password_length; ++i) {
+        unsigned char value = (unsigned char)credentials->password[i];
+        if (value < 0x20 || value > 0x7e) return false;
+    }
+    return true;
 }
 
 bool provisioning_parse_config(const uint8_t *data, size_t length,

@@ -3,19 +3,33 @@ idf_component_register(
         "main.c"
         "ble_mesh_handler.c"
         "camera_capture.c"
+        "camera_runtime.c"
         "camera_protocol.c"
         "camera_server.c"
+        "frame_pipeline.c"
+        "frame_pipeline_policy.c"
         "nvs_config.c"
         "provisioning_parser.c"
+        "resource_monitor.c"
+        "runtime_coordinator.c"
+        "storage_sd.c"
+        "storage_sink_policy.c"
         "wifi_manager.c"
+        "wifi_portal_parser.c"
+        "wifi_provisioning.c"
     INCLUDE_DIRS "../include"
     REQUIRES
         bt
         esp32-camera
         esp_event
+        esp_driver_sdmmc
         esp_http_server
+        esp_hw_support
         esp_netif
         esp_timer
         esp_wifi
+        fatfs
+        mbedtls
         nvs_flash
+        sdmmc
 )

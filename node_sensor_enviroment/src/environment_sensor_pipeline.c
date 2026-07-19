@@ -55,7 +55,8 @@ static void append_metric(json_writer_t *writer,
 {
     sensor_status_t effective_status = status;
     if ((effective_status == SENSOR_STATUS_VALID ||
-            effective_status == SENSOR_STATUS_RAW_UNCALIBRATED) &&
+            effective_status == SENSOR_STATUS_RAW_UNCALIBRATED ||
+            effective_status == SENSOR_STATUS_SATURATED) &&
             !isfinite(value)) {
         effective_status = SENSOR_STATUS_OUT_OF_RANGE;
     }
@@ -63,7 +64,8 @@ static void append_metric(json_writer_t *writer,
             *first ? "" : ",", key, sensor_status_name(effective_status));
     *first = false;
     if (effective_status == SENSOR_STATUS_VALID ||
-            effective_status == SENSOR_STATUS_RAW_UNCALIBRATED) {
+            effective_status == SENSOR_STATUS_RAW_UNCALIBRATED ||
+            effective_status == SENSOR_STATUS_SATURATED) {
         append(writer, ",\"value\":%.3f", value);
     }
     append(writer, ",\"unit\":\"%s\",\"source\":\"%s\"}", unit, source);
@@ -120,8 +122,6 @@ int environment_sensor_pipeline_build_reading(
             sample->gas_resistance_ohm, "ohm", "BME680");
     append_metric(&writer, &first, "co", sample->mq7_status,
             sample->mq7_co_ppm, "ppm", "MQ7");
-    append_metric(&writer, &first, "pm25", sample->gp2y_status,
-            sample->pm25_ug_m3, "ug_m3", "GP2Y1014");
     append_metric(&writer, &first, "eco2", SENSOR_STATUS_UNSUPPORTED,
             NAN, "ppm", "BME680");
     append_metric(&writer, &first, "tvoc", SENSOR_STATUS_UNSUPPORTED,
@@ -132,15 +132,31 @@ int environment_sensor_pipeline_build_reading(
                         ? SENSOR_STATUS_VALID : SENSOR_STATUS_RAW_UNCALIBRATED,
                 sample->mq7_adc_millivolts, "mV", "MQ7_ADC_RAW");
     }
-    if (sample->gp2y_adc_millivolts > 0) {
-        append_metric(&writer, &first, "pm25RawAdcMillivolts",
-                sample->gp2y_status == SENSOR_STATUS_VALID
-                        ? SENSOR_STATUS_VALID : SENSOR_STATUS_RAW_UNCALIBRATED,
-                sample->gp2y_adc_millivolts, "mV", "GP2Y1014_ADC_RAW");
+    if (sample->gp2y1010_sample_count > 0) {
+        sensor_status_t dust_raw_status =
+                sample->gp2y1010_status == SENSOR_STATUS_SATURATED
+                ? SENSOR_STATUS_SATURATED :
+                (sample->gp2y1010_status == SENSOR_STATUS_RAW_UNCALIBRATED
+                        ? SENSOR_STATUS_RAW_UNCALIBRATED
+                        : sample->gp2y1010_status);
+        append_metric(&writer, &first, "dustRawAdc", dust_raw_status,
+                sample->gp2y1010_raw_average, "adc_count",
+                "GP2Y1010AU0F_ADC_RAW");
+        append_metric(&writer, &first, "dustVoMillivolts", dust_raw_status,
+                sample->gp2y1010_vo_millivolts, "mV",
+                "GP2Y1010AU0F_DIRECT_BENCH");
+        if (sample->gp2y1010_calibration_state == GP2Y_CAL_CALIBRATED) {
+            append_metric(&writer, &first, "dustVocMillivolts",
+                    SENSOR_STATUS_VALID, sample->gp2y1010_voc_millivolts,
+                    "mV", "GP2Y1010AU0F_CLEAN_AIR_VOC");
+            append_metric(&writer, &first, "dustDeltaMillivolts",
+                    SENSOR_STATUS_VALID, sample->gp2y1010_delta_millivolts,
+                    "mV", "GP2Y1010AU0F_VO_MINUS_VOC");
+        }
     }
     append(&writer, "},\"sensorStatus\":{"
             "\"dht22\":\"%s\",\"mq7\":\"%s\","
-            "\"mq7HeaterPhase\":\"%s\",\"gp2y1014\":\"%s\","
+            "\"mq7HeaterPhase\":\"%s\",\"gp2y1010au0f\":\"%s\","
             "\"bme680\":\"%s\",\"bme680Gas\":\"%s\"},"
             "\"diagnostics\":{",
             /* Schema-v1 compatibility only: DHT22 is permanently removed,
@@ -148,11 +164,24 @@ int environment_sensor_pipeline_build_reading(
             sensor_status_name(SENSOR_STATUS_UNSUPPORTED),
             sensor_status_name(sample->mq7_status),
             mq7_heater_phase_name(sample->mq7_phase),
-            sensor_status_name(sample->gp2y_status),
+            sensor_status_name(sample->gp2y1010_status),
             sensor_status_name(sample->bme680_status),
             sensor_status_name(sample->bme680_gas_status));
 
-    append(&writer, "\"fusionStatus\":\"unsupported_dht22_removed\"");
+    append(&writer, "\"fusionStatus\":\"unsupported_dht22_removed\","
+            "\"dustCalibrationState\":\"%s\","
+            "\"dustElectricalMode\":\"%s\","
+            "\"dustDirectState\":\"%s\","
+            "\"dustSampleAgeMs\":%u,\"dustSaturation\":%s,"
+            "\"dustError\":%s",
+            gp2y_calibration_state_name(
+                    sample->gp2y1010_calibration_state),
+            sample->gp2y1010_direct_bench_mode
+                    ? "DIRECT_BENCH" : "DISABLED",
+            gp2y_direct_state_name(sample->gp2y1010_direct_state),
+            (unsigned)sample->gp2y1010_sample_age_ms,
+            sample->gp2y1010_saturated ? "true" : "false",
+            sample->gp2y1010_error ? "true" : "false");
     append(&writer, "}}");
     return !writer.failed && writer.length > 0;
 }

@@ -13,8 +13,7 @@ static mq7_calibration_t s_calibration;
 static volatile bool s_initialized = false;
 static int64_t s_cycle_started_us = 0;
 
-bool mq7_init(adc_unit_t adc_unit,
-              adc_oneshot_unit_handle_t adc_handle,
+bool mq7_init(adc_manager_t *adc_manager,
               adc_channel_t channel,
               const mq7_calibration_t *calibration)
 {
@@ -22,7 +21,7 @@ bool mq7_init(adc_unit_t adc_unit,
     memset(&s_adc_reader, 0, sizeof(s_adc_reader));
     memset(&s_calibration, 0, sizeof(s_calibration));
     if (calibration != NULL) s_calibration = *calibration;
-    if (!adc_reader_init(&s_adc_reader, adc_unit, adc_handle, channel)) {
+    if (!adc_reader_init(&s_adc_reader, adc_manager, channel)) {
         return false;
     }
     s_cycle_started_us = esp_timer_get_time();
@@ -51,11 +50,16 @@ sensor_status_t mq7_read(mq7_reading_t *reading)
     uint64_t elapsed_ms = (uint64_t)(esp_timer_get_time() - s_cycle_started_us) / 1000;
     reading->phase = mq7_cycle_phase(elapsed_ms);
 
-    sensor_status_t status = adc_reader_read_mv(
-            &s_adc_reader,
-            16,
-            2000,
-            &reading->adc_millivolts);
+    adc_sample_result_t adc_result;
+    sensor_status_t status = adc_reader_read(&s_adc_reader, 16, 2000,
+            pdMS_TO_TICKS(100), &adc_result);
+
+    reading->adc_sample_count = adc_result.sample_count;
+    reading->adc_raw_first = adc_result.raw_first;
+    reading->adc_raw_min = adc_result.raw_min;
+    reading->adc_raw_max = adc_result.raw_max;
+    reading->adc_raw_average = adc_result.raw_average;
+    reading->adc_millivolts = adc_result.calibrated_millivolts;
 
     if (status != SENSOR_STATUS_VALID) {
         reading->status = status;
@@ -69,7 +73,11 @@ sensor_status_t mq7_read(mq7_reading_t *reading)
             reading->adc_millivolts,
             &s_calibration,
             reading);
-    ESP_LOGI(TAG, "AO=%d mV phase=%s calibration=%s conversion=%s",
+    ESP_LOGI(TAG, "ADC1_CH%d samples=%u raw_first=%d raw_min=%d raw_max=%d "
+            "raw_avg=%d calibrated=%d mV phase=%s calibration=%s conversion=%s",
+            s_adc_reader.channel, (unsigned)reading->adc_sample_count,
+            reading->adc_raw_first, reading->adc_raw_min,
+            reading->adc_raw_max, reading->adc_raw_average,
             reading->adc_millivolts, mq7_heater_phase_name(reading->phase),
             s_calibration.valid ? "present" : "missing",
             sensor_status_name(conversion_status));

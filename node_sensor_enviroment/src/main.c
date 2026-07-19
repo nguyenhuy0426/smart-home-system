@@ -4,7 +4,7 @@
 #include "board_pins.h"
 #include "display_st7789.h"
 #include "environment_sensor_pipeline.h"
-#include "gp2y1014.h"
+#include "gp2y1010au0f.h"
 #include "ingest_auth.h"
 #include "mq7.h"
 #include "nvs_config.h"
@@ -12,12 +12,16 @@
 
 #include "driver/gpio.h"
 #include "esp_http_client.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #include <math.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -25,7 +29,8 @@
 #define TAG "NODE_SENSOR_MAIN"
 
 /* All sensor/peripheral pins are centralized in board_pins.h. */
-#define TELEMETRY_INTERVAL_MS 5000
+#define TELEMETRY_INTERVAL_MS 1000
+#define TELEMETRY_HTTP_TIMEOUT_MS 2000
 /* Physical UI review mode: alternate the implemented dark and light themes
  * every 30 seconds so both can be inspected without adding a fake button or
  * repurposing an unwired GPIO. Sensor content remains unchanged. */
@@ -34,6 +39,49 @@
 static app_config_t s_config;
 static bool s_nvs_ready;
 static bool s_provisioned;
+static adc_manager_t s_adc_manager;
+static gp2y_runtime_progress_t s_runtime_progress;
+
+static const char *reset_reason_name(esp_reset_reason_t reason)
+{
+    switch (reason) {
+    case ESP_RST_POWERON: return "power_on";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "interrupt_watchdog";
+    case ESP_RST_TASK_WDT: return "task_watchdog";
+    case ESP_RST_WDT: return "other_watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep_sleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_USB: return "usb";
+    case ESP_RST_JTAG: return "jtag";
+    case ESP_RST_EFUSE: return "efuse";
+    case ESP_RST_PWR_GLITCH: return "power_glitch";
+    case ESP_RST_CPU_LOCKUP: return "cpu_lockup";
+    default: return "unknown";
+    }
+}
+
+static void initialize_reset_counters(void)
+{
+    esp_reset_reason_t reason = esp_reset_reason();
+    s_runtime_progress.reset_count = 1U;
+    if (reason == ESP_RST_TASK_WDT || reason == ESP_RST_INT_WDT ||
+            reason == ESP_RST_WDT) {
+        s_runtime_progress.watchdog_reset_count = 1U;
+    }
+    if (reason == ESP_RST_PANIC || reason == ESP_RST_CPU_LOCKUP) {
+        s_runtime_progress.panic_count = 1U;
+    }
+    if (reason == ESP_RST_BROWNOUT) s_runtime_progress.brownout_count = 1U;
+    ESP_LOGW(TAG, "boot reset_reason=%s(%d) reset_count=%u watchdog=%u "
+            "panic=%u brownout=%u", reset_reason_name(reason), reason,
+            (unsigned)s_runtime_progress.reset_count,
+            (unsigned)s_runtime_progress.watchdog_reset_count,
+            (unsigned)s_runtime_progress.panic_count,
+            (unsigned)s_runtime_progress.brownout_count);
+}
 
 static void post_telemetry(const char *url, const char *json)
 {
@@ -48,7 +96,7 @@ static void post_telemetry(const char *url, const char *json)
     esp_http_client_config_t configuration = {
         .url = url,
         .method = HTTP_METHOD_POST,
-        .timeout_ms = 5000,
+        .timeout_ms = TELEMETRY_HTTP_TIMEOUT_MS,
     };
     esp_http_client_handle_t client = esp_http_client_init(&configuration);
     if (client == NULL) {
@@ -73,6 +121,12 @@ static void post_telemetry(const char *url, const char *json)
 static void sample_and_publish_task(void *context)
 {
     (void)context;
+    esp_err_t watchdog_error = esp_task_wdt_add(NULL);
+    bool watchdog_subscribed = watchdog_error == ESP_OK ||
+            esp_task_wdt_status(NULL) == ESP_OK;
+    ESP_LOGI(TAG, "task watchdog subscription=%s result=%s timeout_config=5s",
+            watchdog_subscribed ? "active" : "failed",
+            esp_err_to_name(watchdog_error));
     /* Publishing prerequisites are resolved once: a gateway endpoint exists
      * only when the node holds a valid provisioning record. Local sampling
      * and the display below never depend on it. */
@@ -90,20 +144,19 @@ static void sample_and_publish_task(void *context)
     }
 
     while (true) {
+        int64_t cycle_started_us = esp_timer_get_time();
         /* Local core: the real sensors are sampled every cycle regardless of
          * provisioning, Wi-Fi, or gateway availability. */
         mq7_reading_t mq7_reading;
         (void)mq7_read(&mq7_reading);
+        ++s_runtime_progress.mq7_cycles;
 
-        /* GP2Y is physically absent and has no ADC assignment. GPIO2/ADC1_CH1
-         * belongs exclusively to MQ7, so the dust driver is never called. */
-        gp2y1014_reading_t gp2y_reading;
-        memset(&gp2y_reading, 0, sizeof(gp2y_reading));
-        gp2y_reading.pm25_ug_m3 = NAN;
-        gp2y_reading.status = SENSOR_STATUS_NOT_CONNECTED;
+        gp2y1010au0f_reading_t gp2y_reading;
+        gp2y1010au0f_get_reading(&gp2y_reading);
 
         bme680_data_t bme680_reading;
         (void)bme680_i2c_read(&bme680_reading);
+        ++s_runtime_progress.bme680_cycles;
 
         /* A persistent sequence is a publishing prerequisite only; when the
          * reservation fails the local sample still reaches the display. */
@@ -125,9 +178,22 @@ static void sample_and_publish_task(void *context)
             .mq7_phase = mq7_reading.phase,
             .mq7_co_ppm = mq7_reading.co_ppm,
             .mq7_adc_millivolts = mq7_reading.adc_millivolts,
-            .gp2y_status = gp2y_reading.status,
-            .pm25_ug_m3 = gp2y_reading.pm25_ug_m3,
-            .gp2y_adc_millivolts = gp2y_reading.adc_millivolts,
+            .gp2y1010_status = gp2y_reading.status,
+            .gp2y1010_sample_count = gp2y_reading.sample_count,
+            .gp2y1010_raw_first = gp2y_reading.raw_first,
+            .gp2y1010_raw_min = gp2y_reading.raw_min,
+            .gp2y1010_raw_max = gp2y_reading.raw_max,
+            .gp2y1010_raw_average = gp2y_reading.raw_filtered,
+            .gp2y1010_vo_millivolts = gp2y_reading.vo_millivolts,
+            .gp2y1010_voc_millivolts = gp2y_reading.voc_millivolts,
+            .gp2y1010_delta_millivolts = gp2y_reading.delta_millivolts,
+            .gp2y1010_direct_state = gp2y_reading.direct_state,
+            .gp2y1010_calibration_state = gp2y_reading.calibration_state,
+            .gp2y1010_sample_age_ms = gp2y_reading.sample_age_ms,
+            .gp2y1010_direct_bench_mode = gp2y_reading.direct_bench_mode,
+            .gp2y1010_saturated = gp2y_reading.saturated,
+            .gp2y1010_error = gp2y_reading.error,
+            .gp2y1010_last_success_us = gp2y_reading.last_success_us,
             .sequence = sequence,
             .observed_at_epoch_ms = clock_valid
                     ? (uint64_t)time(NULL) * 1000ULL : 0,
@@ -140,7 +206,12 @@ static void sample_and_publish_task(void *context)
         bool ble_mesh_ready = ble_mesh_handler_is_ready();
         ESP_LOGI(TAG, "sensors: BME680[%s T=%.1fC RH=%.1f%% P=%.1fhPa "
                 "gas=%s R=%.0fohm] "
-                "MQ7[gpio=%d ch=%d %s phase=%s %umV CO=%.1fppm] "
+                "MQ7[gpio=%d ch=%d %s phase=%s samples=%u raw=%d/%d/%d "
+                "avg=%d %dmV CO=%.1fppm] "
+                "DUST[GP2Y1010AU0F led_gpio=%d vo_gpio=%d ch=%d "
+                "electrical=DIRECT_BENCH safety_verified=0 direct=%s cal=%s "
+                "status=%s samples=%u raw=%d/%d/%d filtered=%d Vo=%dmV "
+                "Voc=%dmV dV=%dmV age=%ums sat=%d error=%d] "
                 "BLE[ready=%s] TIME[synced=%s]",
                 sensor_status_name(bme680_reading.status),
                 bme680_reading.temperature_degc,
@@ -151,8 +222,23 @@ static void sample_and_publish_task(void *context)
                 BOARD_MQ7_ADC_GPIO, BOARD_MQ7_ADC_CHANNEL,
                 sensor_status_name(mq7_reading.status),
                 mq7_heater_phase_name(mq7_reading.phase),
-                (unsigned)mq7_reading.adc_millivolts,
-                mq7_reading.co_ppm, ble_mesh_ready ? "yes" : "no",
+                (unsigned)mq7_reading.adc_sample_count,
+                mq7_reading.adc_raw_first, mq7_reading.adc_raw_min,
+                mq7_reading.adc_raw_max, mq7_reading.adc_raw_average,
+                mq7_reading.adc_millivolts, mq7_reading.co_ppm,
+                BOARD_GP2Y1010_LED_GPIO, BOARD_GP2Y1010_ADC_GPIO,
+                BOARD_GP2Y1010_ADC_CHANNEL,
+                gp2y_direct_state_name(gp2y_reading.direct_state),
+                gp2y_calibration_state_name(gp2y_reading.calibration_state),
+                sensor_status_name(gp2y_reading.status),
+                (unsigned)gp2y_reading.sample_count,
+                gp2y_reading.raw_first, gp2y_reading.raw_min,
+                gp2y_reading.raw_max, gp2y_reading.raw_filtered,
+                gp2y_reading.vo_millivolts, gp2y_reading.voc_millivolts,
+                gp2y_reading.delta_millivolts,
+                (unsigned)gp2y_reading.sample_age_ms,
+                gp2y_reading.saturated, gp2y_reading.error,
+                ble_mesh_ready ? "yes" : "no",
                 clock_valid ? "yes" : "no");
 
         /* Network path: publish only when the node is provisioned, the
@@ -179,15 +265,94 @@ static void sample_and_publish_task(void *context)
                  DISPLAY_THEME_PREVIEW_INTERVAL_MS) % 2 == 0
                 ? DISPLAY_ST7789_THEME_DARK : DISPLAY_ST7789_THEME_LIGHT;
         display_st7789_set_theme(theme);
+        int64_t display_started_us = esp_timer_get_time();
         display_st7789_render_sample(
                 &sample, wifi_connected, s_provisioned, ble_mesh_ready);
+        ++s_runtime_progress.display_cycles;
+        ++s_runtime_progress.telemetry_cycles;
+        uint32_t display_latency_ms = (uint32_t)((esp_timer_get_time() -
+                display_started_us) / 1000);
+        adc_manager_stats_t adc_stats;
+        adc_manager_get_stats(&s_adc_manager, &adc_stats);
+        gp2y1010au0f_stats_t gp2y_stats;
+        gp2y1010au0f_get_stats(&gp2y_stats);
+        ESP_LOGI(TAG, "resources: task=environment_telemetry core=%d priority=%u "
+                "stack_hwm_bytes=%u watchdog=%s feeds=%u cycle_ms=%u "
+                "display_ms=%u heap_internal_free=%u heap_internal_min=%u "
+                "heap_largest=%u adc_lock=requests:%u acquired:%u timeouts:%u "
+                "max_wait_us:%u total_wait_us:%" PRIu64 " max_hold_us:%u "
+                "dust_attempts=%u cycles=%u success=%u error=%u saturated=%u "
+                "hard_stop=%u timing_error=%u arms=%u/%u disarms=%u parser=%u "
+                "gp2y_task=core:%d/prio:%u/stack:%u cycle_max_us:%u "
+                "timing_sample_us=%u..%u timing_pulse_us=%u..%u "
+                "instrument_verified=0",
+                xPortGetCoreID(), (unsigned)uxTaskPriorityGet(NULL),
+                (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                watchdog_subscribed ? "subscribed" : "unsubscribed",
+                (unsigned)s_runtime_progress.watchdog_feeds,
+                (unsigned)((esp_timer_get_time() - cycle_started_us) / 1000),
+                (unsigned)display_latency_ms,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                (unsigned)adc_stats.lock_requests,
+                (unsigned)adc_stats.lock_acquisitions,
+                (unsigned)adc_stats.lock_timeouts,
+                (unsigned)adc_stats.max_wait_us,
+                adc_stats.total_wait_us,
+                (unsigned)adc_stats.max_hold_us,
+                (unsigned)gp2y_stats.read_attempts,
+                (unsigned)gp2y_stats.sample_cycles,
+                (unsigned)gp2y_stats.successful_readings,
+                (unsigned)gp2y_stats.error_readings,
+                (unsigned)gp2y_stats.saturation_readings,
+                (unsigned)gp2y_stats.hard_stop_readings,
+                (unsigned)gp2y_stats.timing_errors,
+                (unsigned)gp2y_stats.arm_successes,
+                (unsigned)gp2y_stats.arm_requests,
+                (unsigned)gp2y_stats.disarm_requests,
+                (unsigned)gp2y_stats.parser_errors,
+                gp2y_stats.task_core,
+                gp2y_stats.task_priority,
+                (unsigned)gp2y_stats.task_stack_hwm_bytes,
+                (unsigned)gp2y_stats.sample_cycle_max_us,
+                (unsigned)gp2y_stats.sample_delay_min_us,
+                (unsigned)gp2y_stats.sample_delay_max_us,
+                (unsigned)gp2y_stats.pulse_width_min_us,
+                (unsigned)gp2y_stats.pulse_width_max_us);
+
+        /* Feed only after every bounded subsystem returned, the display and
+         * telemetry state progressed, GPIO4 is inactive, and the shared ADC1
+         * mutex has been acquired/released by this task. */
+        gp2y1010au0f_watchdog_pause(true);
+        bool adc_quiescent = adc_manager_lock(&s_adc_manager,
+                pdMS_TO_TICKS(100));
+        bool led_inactive = gp2y1010au0f_led_is_inactive();
+        if (adc_quiescent) adc_manager_unlock(&s_adc_manager);
+        if (watchdog_subscribed && adc_quiescent && led_inactive &&
+                !adc_manager_is_owned_by_current_task(&s_adc_manager)) {
+            esp_err_t feed_error = esp_task_wdt_reset();
+            if (feed_error == ESP_OK) ++s_runtime_progress.watchdog_feeds;
+            else ESP_LOGE(TAG, "task watchdog feed failed: %s",
+                    esp_err_to_name(feed_error));
+        } else if (watchdog_subscribed) {
+            ESP_LOGE(TAG, "task watchdog feed withheld: adc_released=%d "
+                    "led_inactive=%d", adc_quiescent, led_inactive);
+        }
+        gp2y1010au0f_watchdog_pause(false);
+        gp2y1010au0f_set_runtime_progress(&s_runtime_progress);
         vTaskDelay(pdMS_TO_TICKS(TELEMETRY_INTERVAL_MS));
     }
 }
 
 void app_main(void)
 {
+    /* Safety-critical first application action: no log, NVS, ADC or sensor
+     * initialization precedes forcing the active-low GP2Y LED inactive. */
+    bool gp2y_boot_safe = gp2y1010au0f_boot_disarm(
+            BOARD_GP2Y1010_LED_GPIO);
     ESP_LOGI(TAG, "Initializing local-first environmental sensor node");
+    initialize_reset_counters();
     s_nvs_ready = nvs_config_init();
     if (!s_nvs_ready) {
         ESP_LOGE(TAG, "NVS initialization failed; provisioning, publishing and "
@@ -202,6 +367,9 @@ void app_main(void)
 
     sensor_calibration_config_t stored_calibration;
     (void)nvs_config_load_sensor_calibration(&stored_calibration);
+    int stored_gp2y_voc_mv = 0;
+    bool stored_gp2y_voc_valid = s_nvs_ready &&
+            nvs_config_load_gp2y_voc(&stored_gp2y_voc_mv);
     mq7_calibration_t mq7_calibration = {
         .valid = stored_calibration.mq7_valid,
         .sensor_supply_mv = stored_calibration.mq7_sensor_supply_mv,
@@ -211,41 +379,52 @@ void app_main(void)
         .curve_a = stored_calibration.mq7_curve_a,
         .curve_b = stored_calibration.mq7_curve_b,
     };
-    gp2y1014_calibration_t gp2y_calibration = {
-        .valid = stored_calibration.gp2y_valid,
-        .adc_divider_ratio = stored_calibration.gp2y_adc_divider_ratio,
-        .clean_air_voltage_mv = stored_calibration.gp2y_clean_air_voltage_mv,
-        .sensitivity_mv_per_ug_m3 =
-                stored_calibration.gp2y_sensitivity_mv_per_ug_m3,
-    };
-
     board_pins_report_conflicts();
 
-    adc_oneshot_unit_handle_t adc_handle = NULL;
-    if (adc_reader_create_unit(BOARD_ADC_UNIT, &adc_handle)) {
+    if (!gp2y_boot_safe) {
+        ESP_LOGE(TAG, "GP2Y1010AU0F LED could not be forced inactive");
+    }
+    if (adc_manager_create(&s_adc_manager, BOARD_ADC_UNIT)) {
         /* Validate ADC-capable channels before any analog read is attempted. */
         if (board_pins_is_valid_adc1_channel(BOARD_MQ7_ADC_CHANNEL) &&
                 board_pins_adc1_channel_for_gpio(BOARD_MQ7_ADC_GPIO) ==
                 BOARD_MQ7_ADC_CHANNEL) {
-            (void)mq7_init(BOARD_ADC_UNIT, adc_handle, BOARD_MQ7_ADC_CHANNEL,
+            (void)mq7_init(&s_adc_manager, BOARD_MQ7_ADC_CHANNEL,
                     &mq7_calibration);
         } else {
             ESP_LOGE(TAG, "MQ7 GPIO%d/ADC1_CH%d mapping is invalid; sensor disabled",
                     BOARD_MQ7_ADC_GPIO, BOARD_MQ7_ADC_CHANNEL);
         }
-        /* GP2Y1014 is not physically wired and has no ADC assignment.
-         * GPIO6 stays undriven; GPIO2/ADC1_CH1 remains exclusively MQ7. */
-        (void)gp2y_calibration;
-        ESP_LOGW(TAG, "GP2Y1014 not connected (BOARD_GP2Y_CONNECTED=0); "
-                "driver disabled and PM2.5 reported as not_connected");
+        if (board_pins_is_valid_adc1_channel(BOARD_GP2Y1010_ADC_CHANNEL) &&
+                board_pins_adc1_channel_for_gpio(BOARD_GP2Y1010_ADC_GPIO) ==
+                        BOARD_GP2Y1010_ADC_CHANNEL) {
+            if (!gp2y1010au0f_configure_direct_bench(
+                    BOARD_GP2Y1010_ADC_GPIO, &s_adc_manager,
+                    BOARD_GP2Y1010_ADC_CHANNEL,
+                    BOARD_GP2Y1010_DIRECT_BENCH_MODE, s_nvs_ready,
+                    stored_gp2y_voc_valid, stored_gp2y_voc_mv)) {
+                ESP_LOGE(TAG, "GP2Y1010AU0F direct bench configuration failed; "
+                        "LED remains inactive");
+            }
+        } else {
+            ESP_LOGE(TAG, "GP2Y1010AU0F GPIO%d/ADC1_CH%d mapping is invalid; "
+                    "sampling disabled", BOARD_GP2Y1010_ADC_GPIO,
+                    BOARD_GP2Y1010_ADC_CHANNEL);
+        }
     } else {
-        ESP_LOGE(TAG, "ADC1 unit creation failed; MQ7 disabled "
-                "(GP2Y already disabled)");
+        ESP_LOGE(TAG, "ADC1 manager creation failed; MQ7 disabled; "
+                "GP2Y1010AU0F remains LED-inactive and unsampled");
     }
     (void)bme680_i2c_init(BOARD_BME680_SDA_GPIO, BOARD_BME680_SCL_GPIO);
 
     if (!display_st7789_init()) {
         ESP_LOGW(TAG, "ST7789 display unavailable; continuing without local display");
+    }
+
+    gp2y1010au0f_set_runtime_progress(&s_runtime_progress);
+    if (!gp2y1010au0f_start_tasks(1)) {
+        ESP_LOGE(TAG, "GP2Y acquisition/command tasks unavailable; LED remains "
+                "inactive and the other sensors continue");
     }
 
     /* Local core functionality starts unconditionally: sampling and the

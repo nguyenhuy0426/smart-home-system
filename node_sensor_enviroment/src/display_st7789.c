@@ -463,8 +463,9 @@ typedef struct {
     char gas_meta[16];
     char mq7_value[16];
     char mq7_meta[16];
-    char bme_footer[20];
-    char mq7_footer[20];
+    char dust_value[16];
+    char dust_meta[16];
+    char dust_mode[16];
     char network_header[12];
     char network_footer[16];
     display_time_state_t time_state;
@@ -472,6 +473,7 @@ typedef struct {
     sensor_status_t bme_status;
     sensor_status_t gas_status;
     sensor_status_t mq7_status;
+    sensor_status_t dust_status;
     bool wifi_connected;
     bool provisioned;
     bool ble_mesh_ready;
@@ -493,6 +495,12 @@ static const char *status_short(sensor_status_t status)
     case SENSOR_STATUS_NO_NEW_DATA: return "NO DATA";
     case SENSOR_STATUS_UNSUPPORTED: return "N/A";
     case SENSOR_STATUS_NOT_CONNECTED: return "N/C";
+    case SENSOR_STATUS_SATURATED: return "SAT";
+    case SENSOR_STATUS_SAFETY_BLOCKED: return "BLOCKED";
+    case SENSOR_STATUS_DIRECT_DISARMED: return "DISARM";
+    case SENSOR_STATUS_ADC_LIMIT: return "ADC LIMIT";
+    case SENSOR_STATUS_ADC_ERROR: return "ADC ERROR";
+    case SENSOR_STATUS_STALE: return "STALE";
     default: return "ERROR";
     }
 }
@@ -505,7 +513,9 @@ static uint16_t status_color(const display_palette_t *palette,
             status == SENSOR_STATUS_RAW_UNCALIBRATED ||
             status == SENSOR_STATUS_HEATER_WARMUP ||
             status == SENSOR_STATUS_RATE_LIMITED ||
-            status == SENSOR_STATUS_NO_NEW_DATA) {
+            status == SENSOR_STATUS_NO_NEW_DATA ||
+            status == SENSOR_STATUS_DIRECT_DISARMED ||
+            status == SENSOR_STATUS_STALE) {
         return palette->warning;
     }
     return palette->error;
@@ -564,6 +574,7 @@ static void format_frame(const environment_raw_sensor_sample_t *sample,
     frame->bme_status = sample->bme680_status;
     frame->gas_status = sample->bme680_gas_status;
     frame->mq7_status = sample->mq7_status;
+    frame->dust_status = sample->gp2y1010_status;
     frame->wifi_connected = wifi_connected;
     frame->provisioned = provisioned;
     frame->ble_mesh_ready = ble_mesh_ready;
@@ -633,10 +644,20 @@ static void format_frame(const environment_raw_sensor_sample_t *sample,
     (void)snprintf(frame->mq7_meta, sizeof(frame->mq7_meta), "%s",
             status_short(sample->mq7_status));
 
-    (void)snprintf(frame->bme_footer, sizeof(frame->bme_footer), "BME %s",
-            status_short(sample->bme680_status));
-    (void)snprintf(frame->mq7_footer, sizeof(frame->mq7_footer), "MQ7 %s",
-            status_short(sample->mq7_status));
+    gp2y_ui_text_t dust_text;
+    gp2y_format_ui_text(sample->gp2y1010_direct_state,
+            sample->gp2y1010_calibration_state,
+            sample->gp2y1010_sample_count > 0,
+            sample->gp2y1010_status == SENSOR_STATUS_STALE,
+            sample->gp2y1010_vo_millivolts,
+            sample->gp2y1010_delta_millivolts,
+            sample->gp2y1010_sample_age_ms, &dust_text);
+    (void)snprintf(frame->dust_value, sizeof(frame->dust_value), "%s",
+            dust_text.value);
+    (void)snprintf(frame->dust_meta, sizeof(frame->dust_meta), "%s",
+            dust_text.meta);
+    (void)snprintf(frame->dust_mode, sizeof(frame->dust_mode), "%s",
+            dust_text.mode);
     (void)snprintf(frame->network_header, sizeof(frame->network_header), "%s",
             wifi_connected ? "WIFI" : (provisioned ? "OFFLINE" :
             (ble_mesh_ready ? "BLE" : "LOCAL")));
@@ -723,22 +744,30 @@ static void draw_scene(const display_frame_t *frame,
     draw_text(130, 148, frame->pressure_meta, 1, palette->muted);
 
     fill_rect(10, 159, 220, 1, palette->divider);
-    fill_rect(120, 165, 1, 41, palette->divider);
-    draw_text(12, 166, "BME GAS KOHM", 1, palette->muted);
-    draw_text(130, 166, "MQ7 RAW / CO", 1, palette->muted);
-    draw_text(12, 179, frame->gas_value, 2, palette->foreground);
-    draw_text(130, 179, frame->mq7_value, 2, palette->foreground);
+    fill_rect(82, 165, 1, 41, palette->divider);
+    fill_rect(156, 165, 1, 41, palette->divider);
+    draw_text(12, 166, "BME GAS", 1, palette->muted);
+    draw_text(86, 166, "MQ7 RAW", 1, palette->muted);
+    draw_text(160, 166, "DUST", 1, palette->muted);
+    int gas_scale = text_width(frame->gas_value, 2) <= 66 ? 2 : 1;
+    int mq7_scale = text_width(frame->mq7_value, 2) <= 66 ? 2 : 1;
+    int dust_scale = text_width(frame->dust_value, 2) <= 66 ? 2 : 1;
+    draw_text(12, 179, frame->gas_value, gas_scale, palette->foreground);
+    draw_text(86, 179, frame->mq7_value, mq7_scale, palette->foreground);
+    draw_text(160, 179, frame->dust_value, dust_scale, palette->foreground);
     draw_text(12, 198, frame->gas_meta, 1,
             status_color(palette, frame->gas_status));
-    draw_text(130, 198, frame->mq7_meta, 1,
+    draw_text(86, 198, frame->mq7_meta, 1,
             status_color(palette, frame->mq7_status));
+    draw_text(160, 198, frame->dust_meta, 1,
+            status_color(palette, frame->dust_status));
 
     fill_rect(10, 209, 220, 1, palette->divider);
-    fill_rect(8, 218, 5, 5, status_color(palette, frame->bme_status));
-    draw_text(17, 216, frame->bme_footer, 1, palette->foreground);
-    fill_rect(124, 218, 5, 5, status_color(palette, frame->mq7_status));
-    draw_text_right(232, 216, frame->mq7_footer, 1,
-            status_color(palette, frame->mq7_status));
+    fill_rect(8, 218, 5, 5, status_color(palette, frame->dust_status));
+    draw_text(17, 216, "DUST", 1, palette->foreground);
+    draw_text(53, 216, status_short(frame->dust_status), 1,
+            status_color(palette, frame->dust_status));
+    draw_text_right(232, 216, frame->dust_mode, 1, palette->muted);
     draw_text(8, 229, frame->network_footer, 1, network_color);
     draw_text_right(232, 229, palette->name, 1, palette->muted);
 }
@@ -788,7 +817,9 @@ void display_st7789_render_sample(
 
     ++s_render_count;
     ESP_LOGI(TAG, "render=%u theme=%s time=%s date=\"%s\" period=%s "
-            "primary=%s source=%s bme=%s gas=%s mq7=%s raw=%dmV network=%s",
+            "primary=%s source=%s bme=%s gas=%s mq7=%s raw=%dmV "
+            "dust=%s direct=%s cal=%s dust_raw=%d Vo=%d Voc=%d dV=%d "
+            "age_ms=%u dust_samples=%u network=%s",
             (unsigned)s_render_count, palette->name, frame.clock_value,
             frame.date_value,
             frame.period_label[0] != '\0' ? frame.period_label : "none",
@@ -796,5 +827,15 @@ void display_st7789_render_sample(
             sensor_status_name(sample->bme680_status),
             sensor_status_name(sample->bme680_gas_status),
             sensor_status_name(sample->mq7_status), sample->mq7_adc_millivolts,
+            sensor_status_name(sample->gp2y1010_status),
+            gp2y_direct_state_name(sample->gp2y1010_direct_state),
+            gp2y_calibration_state_name(
+                    sample->gp2y1010_calibration_state),
+            sample->gp2y1010_raw_average,
+            sample->gp2y1010_vo_millivolts,
+            sample->gp2y1010_voc_millivolts,
+            sample->gp2y1010_delta_millivolts,
+            (unsigned)sample->gp2y1010_sample_age_ms,
+            (unsigned)sample->gp2y1010_sample_count,
             frame.network_footer);
 }

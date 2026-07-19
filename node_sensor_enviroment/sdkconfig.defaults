@@ -14,3 +14,9 @@ CONFIG_BLE_MESH_PB_GATT=y
 CONFIG_BLE_MESH_SETTINGS=y
 
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# The maintenance port is the board's UART bridge. Keep UART0 primary so
+# commands sent to /dev/ttyACM0 are received, with native USB as log-only
+# secondary output when it is connected.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y

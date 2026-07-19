@@ -2,6 +2,7 @@
 #define ENVIRONMENT_SENSOR_PIPELINE_H
 
 #include "mq7_cycle.h"
+#include "gp2y_bench.h"
 #include "sensor_status.h"
 
 #include <stddef.h>
@@ -22,9 +23,22 @@ typedef struct {
     double mq7_co_ppm;
     int mq7_adc_millivolts;
 
-    sensor_status_t gp2y_status;
-    double pm25_ug_m3;
-    int gp2y_adc_millivolts;
+    sensor_status_t gp2y1010_status;
+    size_t gp2y1010_sample_count;
+    int gp2y1010_raw_first;
+    int gp2y1010_raw_min;
+    int gp2y1010_raw_max;
+    int gp2y1010_raw_average;
+    int gp2y1010_vo_millivolts;
+    int gp2y1010_voc_millivolts;
+    int gp2y1010_delta_millivolts;
+    gp2y_direct_state_t gp2y1010_direct_state;
+    gp2y_calibration_state_t gp2y1010_calibration_state;
+    uint32_t gp2y1010_sample_age_ms;
+    bool gp2y1010_direct_bench_mode;
+    bool gp2y1010_saturated;
+    bool gp2y1010_error;
+    uint64_t gp2y1010_last_success_us;
 
     uint64_t sequence;
     /* Unix epoch ms; 0 means the node clock never SNTP-synced. */

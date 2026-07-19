@@ -8,7 +8,9 @@
 /*
  * TODO_USER_CONFIG: provision the keys below into NVS namespace "storage"
  * (CSV template: smart_home/CONFIG_REQUIRED.md §4.1). Optional per-unit
- * calibration keys (mq7_*, gp_*) are read in nvs_config.c.
+ * MQ7 calibration keys are read in nvs_config.c. GP2Y1010AU0F publishes only
+ * raw ADC evidence until a measured clean-air baseline and transfer are
+ * defined; legacy gp_* keys are intentionally ignored.
  */
 #define NVS_KEY_WIFI_SSID    "wifi_ssid"
 #define NVS_KEY_WIFI_PASS    "wifi_pass"
@@ -36,10 +38,6 @@ typedef struct {
     double mq7_clean_air_resistance_ohm;
     double mq7_curve_a;
     double mq7_curve_b;
-    bool gp2y_valid;
-    double gp2y_adc_divider_ratio;
-    double gp2y_clean_air_voltage_mv;
-    double gp2y_sensitivity_mv_per_ug_m3;
 } sensor_calibration_config_t;
 
 int nvs_config_init(void);
@@ -47,6 +45,9 @@ int nvs_config_load(app_config_t *config);
 int nvs_config_save(const app_config_t *config);
 int nvs_config_reset(void);
 int nvs_config_load_sensor_calibration(sensor_calibration_config_t *calibration);
+int nvs_config_load_gp2y_voc(int *voc_millivolts);
+int nvs_config_commit_gp2y_voc(int candidate_voc_millivolts,
+                               int *verified_voc_millivolts);
 int nvs_config_next_sequence(uint64_t *sequence);
 
 #endif /* NVS_CONFIG_H */

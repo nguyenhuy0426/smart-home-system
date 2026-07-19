@@ -27,18 +27,19 @@
  * esp_lcd I2C transfer is bounded by the driver's own timeouts.
  */
 
-/* Bring up the I2C master bus, panel IO and SSD1306 panel exactly once.
- * Returns true when the display is usable. A second call is rejected (logged)
- * so the I2C bus can never be double-initialized. Safe to ignore the return
- * value: on failure every show_* call is a silent no-op. */
+/* Bring up the I2C master bus, probe the supported addresses, and initialize
+ * the configured SSD1306 panel. A failed instance is torn down so a later
+ * bounded recovery attempt can call this again. */
 bool display_ssd1306_init(void);
+bool display_ssd1306_is_ready(void);
 
 /* Firmware bring-up screen. */
 void display_ssd1306_show_boot(void);
 
 /* Node is unprovisioned and BLE Mesh provisioning is running. Local readers
  * keep operating (fail-closed), so the REAL reader readiness is shown too. */
-void display_ssd1306_show_provisioning(bool rfid_ready, bool fingerprint_ready);
+void display_ssd1306_show_provisioning(bool rfid_ready, bool fingerprint_ready,
+                                       bool ble_ready);
 
 /* No credential reader is available; the relay is held OFF (fail-closed). */
 void display_ssd1306_show_no_reader(void);

@@ -20,6 +20,14 @@ typedef struct {
     size_t fingerprint_count;
 } credential_store_t;
 
+typedef enum {
+    CREDENTIAL_STORE_NAMESPACE_ERROR = -1,
+    CREDENTIAL_STORE_NAMESPACE_ABSENT = 0,
+    CREDENTIAL_STORE_NAMESPACE_PRESENT = 1,
+} credential_store_namespace_state_t;
+
+credential_store_namespace_state_t credential_store_namespace_state(void);
+bool credential_store_bootstrap(credential_store_t *store);
 bool credential_store_load(credential_store_t *store);
 
 /*

@@ -20,3 +20,23 @@ target_compile_options(access_security_tests PRIVATE -Wall -Wextra -Werror)
 
 enable_testing()
 add_test(NAME access_security_tests COMMAND access_security_tests)
+
+add_executable(rfid_session_tests
+    test_rfid_session.c
+    ../src/rfid_session.c
+    ../src/relay_policy.c
+)
+target_include_directories(rfid_session_tests PRIVATE ../include)
+target_compile_options(rfid_session_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME rfid_session_tests COMMAND rfid_session_tests)
+
+add_executable(fingerprint_maintenance_tests
+    test_fingerprint_maintenance.c
+    ../src/fingerprint_button.c
+    ../src/tzm1026_enroll.c
+    ../src/fingerprint_maintenance.c
+    ../src/tzm1026_protocol.c
+)
+target_include_directories(fingerprint_maintenance_tests PRIVATE ../include)
+target_compile_options(fingerprint_maintenance_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME fingerprint_maintenance_tests COMMAND fingerprint_maintenance_tests)

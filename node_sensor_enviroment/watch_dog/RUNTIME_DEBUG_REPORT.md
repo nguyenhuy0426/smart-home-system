@@ -404,3 +404,49 @@ treated as hardware verification.
   measurements in this report remain valid evidence for the preceding image,
   not proof of this new DHT-free image. Resume with the ESP32 USB device
   exposed to the session, then run upload plus a multi-cycle monitor capture.
+
+## 2026-07-17T04:27:02+07:00 — GP2Y direct-bench implementation and identity blocker
+
+- Scope: work remained inside
+  `/home/huynn/smart_home/node_sensor_enviroment`. Existing dirty changes in
+  this node and all sibling-project changes were preserved.
+- Boot safety: the first application action now sets GP2Y GPIO4 HIGH/inactive.
+  GPIO5/ADC1_CH4 remains unregistered and unsampled until a fresh bounded
+  `GP2Y DIRECT ARM` command passes the shared-ADC precheck. Armed state is not
+  stored or restored. Production safety verification remains `0`; the
+  separate direct bench option is `1` and is not described as electrical
+  protection.
+- Acquisition/calibration: implemented the 280 us/320 us software pulse
+  sequence, roughly 10 ms yielded cycle, saturation and 2200/2400 mV software
+  stops, one cleanup path, no automatic retry after faults, bounded filter,
+  600 fixed one-second calibration records, full distribution/drift summary,
+  explicit guarded commit, and two-slot NVS write/commit/readback verification.
+- Watchdog: the environment task now uses the installed ESP-IDF 5.3.2 task
+  watchdog APIs. A feed is attempted only after real bounded sensor/display/
+  telemetry progress, a GP2Y pause, GPIO4 inactive verification, and ADC1
+  mutex acquisition/release. Reset reason, watchdog/panic/brownout counts,
+  task/core/priority/stack, heap/largest block, ADC wait/hold, sensor-cycle,
+  display, command, arm/disarm and dust timing counters are logged.
+- Host result: the required clean CMake configure, `--clean-first` build and
+  CTest commands passed 1/1 under `-Wall -Wextra -Werror -pedantic`.
+- Final build result: PlatformIO espressif32 53.3.11 / ESP-IDF 5.3.2 passed.
+  RAM is 79,616 / 327,680 bytes (24.3%); application usage is 1,744,084 /
+  2,097,152 bytes (83.2%). Generated flash mapping keeps the application at
+  `0x20000`.
+- Artifacts: `firmware.bin` is 1,744,464 bytes with SHA-256
+  `f1b5844061bee23a8aea3dc9d8186cf55e33107258285d966d102053eb72cafe`;
+  `firmware.elf` is 15,816,740 bytes with SHA-256
+  `322dc551b724a09a1016a27aafce7c7a0fa7b064b854be966cd0af52f74f8149`.
+- Required identity gate: failed. The exact Espressif by-id path was absent.
+  `/dev/ttyACM0` existed and had no `fuser` owner, but udev identified it as
+  `1a86_USB_Single_Serial_5B8E060829` (vendor `1a86`, product `55d3`), not the
+  required Espressif USB JTAG serial debug unit. Uploading would risk the wrong
+  device, so no upload or monitor was attempted.
+- Physical evidence: none for this artifact. No GP2Y precheck/sample, BME680/
+  MQ7/BLE/display regression, watchdog runtime, clean-air calibration, reboot
+  validation, or soak claim is made. The Arduino supply serial device was not
+  opened, monitored, reset, uploaded to, or queried.
+- Resume only after the required stable by-id path resolves exactly to
+  `/dev/ttyACM0`; then perform the complete boot, command, ten-minute
+  calibration, guarded commit, reboot-disarmed check and additional ten-minute
+  soak sequence from the task brief.

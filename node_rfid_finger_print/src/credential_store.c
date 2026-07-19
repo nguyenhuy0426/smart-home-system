@@ -2,6 +2,7 @@
 #include "access_authorization.h"
 
 #include "esp_log.h"
+#include "esp_random.h"
 #include "nvs.h"
 
 #include <stdio.h>
@@ -12,6 +13,22 @@
 #define KEY_HMAC_KEY "hmac_key"
 #define KEY_RFID_COUNT "rfid_count"
 #define KEY_FINGER_COUNT "fp_count"
+
+static void secure_clear(void *value, size_t length)
+{
+    volatile uint8_t *bytes = (volatile uint8_t *)value;
+    while (length > 0) {
+        *bytes++ = 0;
+        length--;
+    }
+}
+
+static bool key_is_nonzero(const uint8_t key[ACCESS_HMAC_KEY_SIZE])
+{
+    uint8_t combined = 0;
+    for (size_t i = 0; i < ACCESS_HMAC_KEY_SIZE; i++) combined |= key[i];
+    return combined != 0;
+}
 
 static bool valid_hash_string(const char *hash, size_t length)
 {
@@ -49,9 +66,10 @@ static bool load_hashes(nvs_handle_t handle,
     return true;
 }
 
-bool credential_store_load(credential_store_t *store)
+static bool credential_store_load_internal(credential_store_t *store,
+                                           bool log_loaded)
 {
-    nvs_handle_t handle;
+    nvs_handle_t handle = 0;
     uint8_t rfid_count = 0;
     uint8_t fingerprint_count = 0;
     size_t key_length = ACCESS_HMAC_KEY_SIZE;
@@ -66,10 +84,8 @@ bool credential_store_load(credential_store_t *store)
     }
 
     error = nvs_get_blob(handle, KEY_HMAC_KEY, store->hmac_key, &key_length);
-    uint8_t key_or = 0;
-    for (size_t i = 0; i < sizeof(store->hmac_key); i++) key_or |= store->hmac_key[i];
     if (error != ESP_OK || key_length != ACCESS_HMAC_KEY_SIZE ||
-            key_or == 0 ||
+            !key_is_nonzero(store->hmac_key) ||
             nvs_get_u8(handle, KEY_RFID_COUNT, &rfid_count) != ESP_OK ||
             nvs_get_u8(handle, KEY_FINGER_COUNT, &fingerprint_count) != ESP_OK ||
             rfid_count > ACCESS_MAX_RFID_CREDENTIALS ||
@@ -90,9 +106,82 @@ bool credential_store_load(credential_store_t *store)
         return false;
     }
     store->ready = true;
-    ESP_LOGI(TAG, "Loaded %u RFID and %u fingerprint allowlist entries",
-            (unsigned)store->rfid_count, (unsigned)store->fingerprint_count);
+    if (log_loaded) {
+        ESP_LOGI(TAG, "Loaded %u RFID and %u fingerprint allowlist entries",
+                (unsigned)store->rfid_count, (unsigned)store->fingerprint_count);
+    }
     return true;
+}
+
+credential_store_namespace_state_t credential_store_namespace_state(void)
+{
+    nvs_handle_t handle;
+    esp_err_t error = nvs_open(AUTH_NAMESPACE, NVS_READONLY, &handle);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        return CREDENTIAL_STORE_NAMESPACE_ABSENT;
+    }
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Credential NVS namespace inspection failed: %s",
+                esp_err_to_name(error));
+        return CREDENTIAL_STORE_NAMESPACE_ERROR;
+    }
+    nvs_close(handle);
+    return CREDENTIAL_STORE_NAMESPACE_PRESENT;
+}
+
+bool credential_store_bootstrap(credential_store_t *store)
+{
+    if (store == NULL) return false;
+    credential_store_clear_memory(store);
+
+    credential_store_namespace_state_t state = credential_store_namespace_state();
+    if (state != CREDENTIAL_STORE_NAMESPACE_ABSENT) {
+        ESP_LOGE(TAG, "Credential store bootstrap refused: access_auth already exists or cannot be inspected");
+        return false;
+    }
+
+    uint8_t generated_key[ACCESS_HMAC_KEY_SIZE] = {0};
+    for (unsigned attempt = 0; attempt < 4 && !key_is_nonzero(generated_key);
+            attempt++) {
+        esp_fill_random(generated_key, sizeof(generated_key));
+    }
+    if (!key_is_nonzero(generated_key)) {
+        ESP_LOGE(TAG, "Credential store bootstrap failed: cryptographic random generation returned an invalid key");
+        secure_clear(generated_key, sizeof(generated_key));
+        return false;
+    }
+
+    nvs_handle_t handle = 0;
+    esp_err_t error = nvs_open(AUTH_NAMESPACE, NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_blob(handle, KEY_HMAC_KEY, generated_key,
+                sizeof(generated_key));
+    }
+    if (error == ESP_OK) error = nvs_set_u8(handle, KEY_RFID_COUNT, 0);
+    if (error == ESP_OK) error = nvs_set_u8(handle, KEY_FINGER_COUNT, 0);
+    if (error == ESP_OK) error = nvs_commit(handle);
+    if (handle != 0) nvs_close(handle);
+    secure_clear(generated_key, sizeof(generated_key));
+
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Credential store bootstrap failed while writing access_auth: %s",
+                esp_err_to_name(error));
+        return false;
+    }
+    if (!credential_store_load_internal(store, false) ||
+            store->rfid_count != 0 || store->fingerprint_count != 0) {
+        ESP_LOGE(TAG, "Credential store bootstrap reload failed; access remains locked");
+        credential_store_clear_memory(store);
+        return false;
+    }
+
+    ESP_LOGI(TAG, "Credential store initialized: RFID=0 fingerprint=0");
+    return true;
+}
+
+bool credential_store_load(credential_store_t *store)
+{
+    return credential_store_load_internal(store, true);
 }
 
 bool credential_store_enroll_rfid(credential_store_t *store,

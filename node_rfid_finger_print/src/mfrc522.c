@@ -3,6 +3,7 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "driver/gpio.h"
 #include "rom/ets_sys.h"
 
 #include <string.h>
@@ -38,6 +39,9 @@
 
 static spi_device_handle_t s_spi_handle = NULL;
 static bool s_initialized = false;
+static bool s_bus_owned = false;
+static spi_host_device_t s_host_id = SPI2_HOST;
+static int s_reset_pin = -1;
 
 static bool write_reg(uint8_t reg, uint8_t value)
 {
@@ -145,10 +149,50 @@ static mfrc522_status_t select_cascade(uint8_t cascade_command,
     return MFRC522_UID_OK;
 }
 
-bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
-                  int sck_pin, int cs_pin)
+void mfrc522_deinit(void)
 {
     s_initialized = false;
+    if (s_spi_handle != NULL) {
+        (void)spi_bus_remove_device(s_spi_handle);
+        s_spi_handle = NULL;
+    }
+    if (s_bus_owned) {
+        (void)spi_bus_free(s_host_id);
+        s_bus_owned = false;
+    }
+    if (GPIO_IS_VALID_OUTPUT_GPIO(s_reset_pin)) {
+        (void)gpio_set_level((gpio_num_t)s_reset_pin, 0);
+    }
+}
+
+bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
+                  int sck_pin, int cs_pin, int reset_pin)
+{
+    mfrc522_deinit();
+    s_host_id = host_id;
+    s_reset_pin = reset_pin;
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(reset_pin)) {
+        ESP_LOGE(TAG, "Invalid NRSTPD GPIO: %d", reset_pin);
+        return false;
+    }
+    /* NXP MFRC522 NRSTPD is active-low; a positive edge starts reset. */
+    (void)gpio_set_level((gpio_num_t)reset_pin, 0);
+    gpio_config_t reset_config = {
+        .pin_bit_mask = 1ULL << reset_pin,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    if (gpio_config(&reset_config) != ESP_OK) {
+        ESP_LOGE(TAG, "NRSTPD GPIO configuration failed");
+        return false;
+    }
+    (void)gpio_set_level((gpio_num_t)reset_pin, 0);
+    ets_delay_us(1000);
+    (void)gpio_set_level((gpio_num_t)reset_pin, 1);
+    ets_delay_us(50000);
+
     spi_bus_config_t bus_config = {
         .miso_io_num = miso_pin,
         .mosi_io_num = mosi_pin,
@@ -165,21 +209,29 @@ bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
     };
 
     esp_err_t error = spi_bus_initialize(host_id, &bus_config, SPI_DMA_CH_AUTO);
-    if (error != ESP_OK && error != ESP_ERR_INVALID_STATE) {
+    if (error == ESP_OK) {
+        s_bus_owned = true;
+    } else if (error != ESP_ERR_INVALID_STATE) {
         ESP_LOGE(TAG, "SPI bus initialization failed: %s", esp_err_to_name(error));
+        mfrc522_deinit();
         return false;
     }
     error = spi_bus_add_device(host_id, &device_config, &s_spi_handle);
     if (error != ESP_OK) {
         ESP_LOGE(TAG, "MFRC522 SPI device initialization failed: %s", esp_err_to_name(error));
+        mfrc522_deinit();
         return false;
     }
 
-    if (!write_reg(CommandReg, PCD_SOFT_RESET)) return false;
+    if (!write_reg(CommandReg, PCD_SOFT_RESET)) {
+        mfrc522_deinit();
+        return false;
+    }
     ets_delay_us(50000);
     uint8_t version = 0;
     if (!read_reg(VersionReg, &version) || version == 0x00 || version == 0xFF) {
         ESP_LOGE(TAG, "MFRC522 is missing or not responding");
+        mfrc522_deinit();
         return false;
     }
     bool configured = write_reg(TModeReg, 0x8D) &&
@@ -190,10 +242,12 @@ bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
     if (!configured || !read_reg(TxControlReg, &antenna) ||
             !write_reg(TxControlReg, antenna | 0x03)) {
         ESP_LOGE(TAG, "MFRC522 register configuration failed");
+        mfrc522_deinit();
         return false;
     }
     s_initialized = true;
-    ESP_LOGI(TAG, "MFRC522 initialized (version 0x%02x)", version);
+    ESP_LOGI(TAG, "detected version=0x%02x SPI host=%d CS=%d MOSI=%d SCK=%d MISO=%d RST=%d",
+            version, host_id, cs_pin, mosi_pin, sck_pin, miso_pin, reset_pin);
     return true;
 }
 

@@ -20,6 +20,14 @@ typedef struct {
     size_t fingerprint_count;
 } credential_store_t;
 
+typedef enum {
+    CREDENTIAL_STORE_NAMESPACE_ERROR = -1,
+    CREDENTIAL_STORE_NAMESPACE_ABSENT = 0,
+    CREDENTIAL_STORE_NAMESPACE_PRESENT = 1,
+} credential_store_namespace_state_t;
+
+credential_store_namespace_state_t credential_store_namespace_state(void);
+bool credential_store_bootstrap(credential_store_t *store);
 bool credential_store_load(credential_store_t *store);
 
 /*
@@ -43,6 +51,26 @@ bool credential_store_authorize_fingerprint(const credential_store_t *store,
                                             uint16_t page_id,
                                             char *out_hash,
                                             size_t out_hash_size);
+
+/*
+ * Adds the HMAC-SHA256 hash of the two-byte big-endian page ID to the
+ * persistent fingerprint allowlist; only the hash is stored. Idempotent:
+ * an already-enrolled ID succeeds and sets *out_already_enrolled. The hash
+ * entry is committed before the count so a power loss never yields a
+ * half-authorized credential.
+ */
+bool credential_store_enroll_fingerprint(credential_store_t *store,
+                                         uint16_t page_id,
+                                         bool *out_already_enrolled);
+
+/*
+ * Removes the hash of the two-byte big-endian page ID from the fingerprint
+ * allowlist. Idempotent: an absent ID succeeds (rollback calls this even when
+ * the enrollment hash was never stored). The deleted hash is made
+ * unreachable before the count decrement is committed.
+ */
+bool credential_store_delete_fingerprint(credential_store_t *store,
+                                         uint16_t page_id);
 void credential_store_clear_memory(credential_store_t *store);
 
 #endif

@@ -7,9 +7,18 @@ def firebaseApiKey = providers.gradleProperty("FIREBASE_API_KEY").orElse("")
 def firebaseDatabaseUrl = providers.gradleProperty("FIREBASE_DATABASE_URL").orElse("")
 def firebaseProjectId = providers.gradleProperty("FIREBASE_PROJECT_ID").orElse("")
 def googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID").orElse("")
+def oauthRedirectUri = providers.gradleProperty("OAUTH_REDIRECT_URI").orElse("")
 def quotedBuildConfigValue = { provider ->
     def value = provider.get().replace('\\', '\\\\').replace('"', '\\"')
     return "\"${value}\""
+}
+
+def syncRoomImages = tasks.register("syncRoomImages", Sync) {
+    from('../res/drawable-nodpi') {
+        include 'room_kitchen.png', 'room_living.png', 'room_bedroom.png', 'room_bathroom.png',
+            'onboarding_house.png', 'login_house.png'
+    }
+    into(layout.buildDirectory.dir('generated/room-images/drawable-nodpi'))
 }
 
 android {
@@ -29,6 +38,7 @@ android {
         buildConfigField "String", "FIREBASE_DATABASE_URL", quotedBuildConfigValue(firebaseDatabaseUrl)
         buildConfigField "String", "FIREBASE_PROJECT_ID", quotedBuildConfigValue(firebaseProjectId)
         buildConfigField "String", "GOOGLE_WEB_CLIENT_ID", quotedBuildConfigValue(googleWebClientId)
+        buildConfigField "String", "OAUTH_REDIRECT_URI", quotedBuildConfigValue(oauthRedirectUri)
     }
 
     sourceSets {
@@ -39,6 +49,7 @@ android {
             // framework-only resources. The standalone Android Studio app has its
             // own complete resource set here.
             res.srcDirs = ['../res_smarthome']
+            res.srcDir layout.buildDirectory.dir('generated/room-images')
             assets.srcDirs = ['../models']
             jniLibs.srcDirs = ['../jni']
         }
@@ -73,13 +84,21 @@ android {
     }
 }
 
+tasks.named('preBuild').configure { dependsOn(syncRoomImages) }
+
 dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.activity:activity-compose:1.8.2'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
+    implementation 'androidx.credentials:credentials:1.3.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
 
-    implementation platform('androidx.compose:compose-bom:2024.01.00')
+    // Compose 1.6 requires Material3 1.2.x. The previous BOM resolved
+    // animation-core 1.6.0 with Material3 1.1.2 and crashed at runtime in
+    // LinearProgressIndicator because the keyframes DSL is binary-incompatible.
+    implementation platform('androidx.compose:compose-bom:2024.02.00')
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-graphics'
     implementation 'androidx.compose.ui:ui-tooling-preview'

@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -15,19 +18,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.smarthome.data.*
+import com.android.smarthome.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private enum class TopTab(val label: String, val symbol: String) {
-    HOME("Trang chủ", "⌂"), ROOMS("Phòng", "▦"), NOTIFICATIONS("Thông báo", "●"), ACCOUNT("Tôi", "☺")
+    HOME("Trang chủ", "⌂"), ROOMS("Phòng", "▦"), NOTIFICATIONS("Thông báo", "●"), ACCOUNT("Tôi", "")
 }
 
 private sealed interface Route {
@@ -66,16 +78,7 @@ fun SmartHomeApp(
             containerColor = SmartHomeColors.Background,
             bottomBar = {
                 if (route == Route.Root) {
-                    NavigationBar(containerColor = SmartHomeColors.Card) {
-                        TopTab.entries.forEach { item ->
-                            NavigationBarItem(
-                                selected = tab == item,
-                                onClick = { tab = item },
-                                icon = { Text(item.symbol, fontSize = 22.sp) },
-                                label = { Text(item.label, maxLines = 1) }
-                            )
-                        }
-                    }
+                    LiquidGlassNavigation(tab) { tab = it }
                 }
             }
         ) { padding ->
@@ -103,26 +106,200 @@ fun SmartHomeApp(
 }
 
 @Composable
+private fun LiquidGlassNavigation(selected: TopTab, select: (TopTab) -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Color.Transparent)
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(30.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            SmartHomeColors.CardAlt.copy(alpha = 0.94f),
+                            Color(0xFF272422).copy(alpha = 0.90f),
+                            SmartHomeColors.Card.copy(alpha = 0.96f)
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.28f),
+                            SmartHomeColors.Accent.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    ),
+                    RoundedCornerShape(30.dp)
+                )
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            TopTab.entries.forEach { item ->
+                val active = selected == item
+                val contentColor = if (active) SmartHomeColors.TextPrimary
+                    else SmartHomeColors.TextSecondary.copy(alpha = 0.78f)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            if (active) Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.18f),
+                                    SmartHomeColors.Accent.copy(alpha = 0.14f)
+                                )
+                            ) else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (active) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                        .clickable { select(item) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    NavigationOutlineIcon(item, Modifier.size(23.dp), contentColor)
+                    Text(
+                        item.label,
+                        color = contentColor,
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationOutlineIcon(tab: TopTab, modifier: Modifier, color: Color) {
+    if (tab == TopTab.ACCOUNT) {
+        PersonOutlineIcon(modifier, color)
+        return
+    }
+    Canvas(modifier) {
+        val stroke = Stroke(width = size.minDimension * 0.085f, cap = StrokeCap.Round)
+        when (tab) {
+            TopTab.HOME -> {
+                val house = Path().apply {
+                    moveTo(size.width * 0.14f, size.height * 0.48f)
+                    lineTo(size.width * 0.50f, size.height * 0.16f)
+                    lineTo(size.width * 0.86f, size.height * 0.48f)
+                    lineTo(size.width * 0.79f, size.height * 0.48f)
+                    lineTo(size.width * 0.79f, size.height * 0.84f)
+                    lineTo(size.width * 0.21f, size.height * 0.84f)
+                    lineTo(size.width * 0.21f, size.height * 0.48f)
+                    close()
+                }
+                drawPath(house, color, style = stroke)
+            }
+            TopTab.ROOMS -> {
+                val cell = size.minDimension * 0.27f
+                val gap = size.minDimension * 0.12f
+                val start = (size.minDimension - cell * 2f - gap) / 2f
+                listOf(
+                    Offset(start, start), Offset(start + cell + gap, start),
+                    Offset(start, start + cell + gap), Offset(start + cell + gap, start + cell + gap)
+                ).forEach {
+                    drawRoundRect(color, it, Size(cell, cell),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cell * 0.22f), style = stroke)
+                }
+            }
+            TopTab.NOTIFICATIONS -> {
+                val bell = Path().apply {
+                    moveTo(size.width * 0.24f, size.height * 0.68f)
+                    cubicTo(size.width * 0.31f, size.height * 0.58f, size.width * 0.31f, size.height * 0.48f, size.width * 0.31f, size.height * 0.38f)
+                    cubicTo(size.width * 0.31f, size.height * 0.14f, size.width * 0.69f, size.height * 0.14f, size.width * 0.69f, size.height * 0.38f)
+                    cubicTo(size.width * 0.69f, size.height * 0.48f, size.width * 0.69f, size.height * 0.58f, size.width * 0.76f, size.height * 0.68f)
+                    close()
+                }
+                drawPath(bell, color, style = stroke)
+                drawArc(color, 10f, 160f, false,
+                    topLeft = Offset(size.width * 0.40f, size.height * 0.67f),
+                    size = Size(size.width * 0.20f, size.height * 0.16f), style = stroke)
+            }
+            TopTab.ACCOUNT -> Unit
+        }
+    }
+}
+
+@Composable
 fun OnboardingScreen(onContinue: () -> Unit) {
     SmartHomeTheme {
         Box(Modifier.fillMaxSize().background(SmartHomeColors.Background)) {
+            Image(
+                painter = painterResource(R.drawable.onboarding_house),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.48f),
+                        0.46f to Color.Transparent,
+                        0.78f to Color.Black.copy(alpha = 0.22f),
+                        1f to Color.Black.copy(alpha = 0.72f)
+                    )
+                )
+            )
             Column(
-                Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 44.dp),
+                Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 28.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("VIBON / SMART HOME", color = SmartHomeColors.Accent, fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp)
-                Column {
-                    Box(Modifier.size(112.dp).clip(CircleShape).background(SmartHomeColors.AccentSoft),
-                        contentAlignment = Alignment.Center) { Text("⌂", fontSize = 58.sp, color = SmartHomeColors.Accent) }
-                    Spacer(Modifier.height(28.dp))
-                    Text("Your Smart Home\nComfort Starts Here", fontSize = 42.sp, lineHeight = 46.sp,
-                        fontWeight = FontWeight.Bold)
-                    Text("Theo dõi, bảo vệ và điều khiển ngôi nhà từ một nơi duy nhất.",
-                        color = SmartHomeColors.TextSecondary, modifier = Modifier.padding(top = 16.dp))
+                Column(Modifier.padding(top = 30.dp)) {
+                    Text(
+                        "Your Smart Home\nComfort Starts\nHere",
+                        color = Color.White,
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        fontWeight = FontWeight.Light
+                    )
+                    Text(
+                        "VIBON  /  SMART LIVING",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        letterSpacing = 2.sp,
+                        modifier = Modifier.padding(top = 14.dp)
+                    )
                 }
-                Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(58.dp)) {
-                    Text("Get Started  →", fontSize = 17.sp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(1.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(30.dp))
+                        .clickable(onClick = onContinue)
+                        .padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.42f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NavigationOutlineIcon(TopTab.HOME, Modifier.size(19.dp), SmartHomeColors.Accent)
+                    }
+                    Text(
+                        "Get Started",
+                        color = SmartHomeColors.Accent,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text("››", color = SmartHomeColors.Accent, fontSize = 20.sp, modifier = Modifier.padding(end = 9.dp))
                 }
             }
         }
@@ -140,47 +317,121 @@ fun AuthContent(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().background(SmartHomeColors.Background), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(SmartHomeColors.Background)) {
+        Image(
+            painter = painterResource(R.drawable.login_house),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.18f),
+                    0.34f to Color.Black.copy(alpha = 0.32f),
+                    1f to Color.Black.copy(alpha = 0.78f)
+                )
+            )
+        )
         Column(
-            Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(24.dp)
-                .clip(RoundedCornerShape(28.dp)).background(SmartHomeColors.Card).padding(28.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 26.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("VIBON", color = SmartHomeColors.Accent, fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 4.sp)
-            Text(if (login) "Chào mừng trở lại" else "Tạo tài khoản mới",
-                color = SmartHomeColors.TextSecondary, modifier = Modifier.padding(bottom = 24.dp))
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(password, { password = it }, label = { Text("Mật khẩu") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(82.dp))
+            Text("Smart Home", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Light)
+            Text(
+                if (login) "Sign in to your home" else "Create your smart home account",
+                color = Color.White.copy(alpha = 0.76f),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 4.dp, bottom = 28.dp)
+            )
+            GlassTextField(email, { email = it }, "Email")
+            Spacer(Modifier.height(8.dp))
+            GlassTextField(password, { password = it }, "Password", password = true)
             if (!login) {
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(confirmation, { confirmation = it }, label = { Text("Nhập lại mật khẩu") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    isError = confirmation.isNotEmpty() && confirmation != password, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                GlassTextField(confirmation, { confirmation = it }, "Confirm password", password = true,
+                    error = confirmation.isNotEmpty() && confirmation != password)
             }
-            Spacer(Modifier.height(20.dp))
-            Button(
+            Spacer(Modifier.height(22.dp))
+            OutlinedButton(
                 onClick = { if (login || confirmation == password) onPasswordSubmit(login, email, password) },
-                enabled = !loading && (login || confirmation == password), modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { if (loading) CircularProgressIndicator(Modifier.size(22.dp)) else Text(if (login) "Đăng nhập" else "Đăng ký") }
-            Text("Hoặc tiếp tục với", color = SmartHomeColors.TextSecondary, fontSize = 12.sp,
-                modifier = Modifier.padding(vertical = 14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("google" to "Google", "facebook" to "Facebook", "apple" to "Apple").forEach { (id, label) ->
-                    OutlinedButton(onClick = { onProvider(id) }, modifier = Modifier.weight(1f)) { Text(label, fontSize = 12.sp) }
-                }
+                enabled = !loading && (login || confirmation == password),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(28.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.82f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = SmartHomeColors.Accent,
+                    containerColor = Color.Black.copy(alpha = 0.18f)
+                )
+            ) {
+                if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = SmartHomeColors.Accent)
+                else Text(if (login) "Sign in" else "Create account", fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = { login = !login }, enabled = !loading) {
-                Text(if (login) "Chưa có tài khoản? Đăng ký" else "Đã có tài khoản? Đăng nhập")
+                Text(if (login) "Create account" else "Already registered? Sign in", color = SmartHomeColors.Accent)
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = 0.22f))
+                Text("or continue with", color = Color.White.copy(alpha = 0.60f), fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp))
+                HorizontalDivider(Modifier.weight(1f), color = Color.White.copy(alpha = 0.22f))
+            }
+            Spacer(Modifier.height(12.dp))
+            listOf("google" to "Continue with Google", "facebook" to "Continue with Facebook", "apple" to "Continue with Apple")
+                .forEach { (id, label) ->
+                    OutlinedButton(
+                        onClick = { onProvider(id) },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.70f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = SmartHomeColors.Accent,
+                            containerColor = Color.Black.copy(alpha = 0.16f)
+                        )
+                    ) { Text(label, fontSize = 13.sp) }
+                    Spacer(Modifier.height(8.dp))
+                }
             onPreview?.let { preview ->
-                TextButton(onClick = preview, enabled = !loading) { Text("Xem trước giao diện (Debug)") }
+                TextButton(onClick = preview, enabled = !loading) {
+                    Text("Xem trước giao diện (Debug)", color = Color.White.copy(alpha = 0.70f))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun GlassTextField(
+    value: String,
+    change: (String) -> Unit,
+    label: String,
+    password: Boolean = false,
+    error: Boolean = false
+) {
+    TextField(
+        value = value,
+        onValueChange = change,
+        label = { Text(label) },
+        singleLine = true,
+        isError = error,
+        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        modifier = Modifier.fillMaxWidth(),
+        colors = TextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedLabelColor = SmartHomeColors.Accent,
+            unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            errorContainerColor = Color.Transparent,
+            focusedIndicatorColor = SmartHomeColors.Accent,
+            unfocusedIndicatorColor = Color.White.copy(alpha = 0.48f),
+            cursorColor = SmartHomeColors.Accent
+        )
+    )
 }
 
 @Composable
@@ -241,22 +492,89 @@ private fun HomeScreen(
 @Composable
 private fun RoomsScreen(state: SmartHomeController.State, onRoom: (String) -> Unit) {
     val snapshot = state.homeState.snapshot
-    ScreenColumn {
-        ScreenHeader("Phòng", snapshot?.home?.displayName ?: "Chưa chọn nhà")
-        if (snapshot?.rooms.isNullOrEmpty()) EmptyState("Chưa có phòng nào")
-        snapshot?.rooms.orEmpty().forEach { room ->
-            val count = snapshot?.nodes?.count { it.roomId == room.roomId } ?: 0
-            SmartCard(Modifier.fillMaxWidth().clickable { onRoom(room.roomId) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)).background(roomColor(room.label)),
-                        contentAlignment = Alignment.Center) { Text("⌂", fontSize = 28.sp) }
-                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                        Text(room.label, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("$count thiết bị", color = SmartHomeColors.TextSecondary)
-                    }
-                    Text("→", fontSize = 22.sp, color = SmartHomeColors.Accent)
+    val rooms = snapshot?.rooms.orEmpty()
+    Column(Modifier.fillMaxSize().background(SmartHomeColors.Background)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
+            ScreenHeader("Phòng", snapshot?.home?.displayName ?: "Chưa chọn nhà")
+        }
+        if (rooms.isEmpty()) {
+            EmptyState("Chưa có phòng nào")
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                gridItems(rooms, key = { it.roomId }) { room ->
+                    val count = snapshot?.nodes?.count { it.roomId == room.roomId } ?: 0
+                    LiquidGlassRoomCard(
+                        label = room.label,
+                        deviceCount = count,
+                        imageRes = roomImage(room.label),
+                        onClick = { onRoom(room.roomId) }
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassRoomCard(
+    label: String,
+    deviceCount: Int,
+    imageRes: Int,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(0.82f)
+            .clip(shape)
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.06f))
+                ),
+                shape
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Image(
+            painter = painterResource(imageRes),
+            contentDescription = label,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.58f),
+                        0.48f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.30f)
+                    )
+                )
+        )
+        Column(Modifier.align(Alignment.TopStart).padding(16.dp)) {
+            Text(label, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("$deviceCount thiết bị", color = Color.White.copy(alpha = 0.84f), fontSize = 14.sp)
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(12.dp)
+                .size(43.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF292724).copy(alpha = 0.72f))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            NavigationOutlineIcon(TopTab.HOME, Modifier.size(22.dp), SmartHomeColors.Accent)
         }
     }
 }
@@ -352,8 +670,7 @@ private fun AccountScreen(state: SmartHomeController.State, manage: () -> Unit, 
         ScreenHeader("Tài khoản", "Thông tin và cài đặt")
         SmartCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(SmartHomeColors.AccentSoft),
-                    contentAlignment = Alignment.Center) { Text("☺", fontSize = 28.sp) }
+                ProfileAvatar()
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(state.authUser?.email ?: "Smart Home User", fontWeight = FontWeight.Bold)
                     Text(state.authUser?.uid.orEmpty(), color = SmartHomeColors.TextSecondary, fontSize = 12.sp)
@@ -367,6 +684,53 @@ private fun AccountScreen(state: SmartHomeController.State, manage: () -> Unit, 
         OutlinedButton(logout, Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = SmartHomeColors.Danger)) {
             Text("Đăng xuất")
         }
+    }
+}
+
+@Composable
+private fun ProfileAvatar() {
+    Box(
+        Modifier
+            .size(58.dp)
+            .clip(CircleShape)
+            .background(SmartHomeColors.Accent),
+        contentAlignment = Alignment.Center
+    ) {
+        PersonOutlineIcon(Modifier.size(32.dp), SmartHomeColors.Background)
+    }
+}
+
+@Composable
+private fun PersonOutlineIcon(modifier: Modifier, color: Color) {
+    Canvas(modifier) {
+        val strokeWidth = size.minDimension * 0.105f
+        drawCircle(
+            color = color,
+            radius = size.minDimension * 0.17f,
+            center = center.copy(y = size.height * 0.30f),
+            style = Stroke(width = strokeWidth)
+        )
+        val shoulders = Path().apply {
+            moveTo(size.width * 0.18f, size.height * 0.85f)
+            lineTo(size.width * 0.18f, size.height * 0.72f)
+            cubicTo(
+                size.width * 0.18f, size.height * 0.55f,
+                size.width * 0.34f, size.height * 0.50f,
+                size.width * 0.50f, size.height * 0.50f
+            )
+            cubicTo(
+                size.width * 0.66f, size.height * 0.50f,
+                size.width * 0.82f, size.height * 0.55f,
+                size.width * 0.82f, size.height * 0.72f
+            )
+            lineTo(size.width * 0.82f, size.height * 0.85f)
+            close()
+        }
+        drawPath(
+            path = shoulders,
+            color = color,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        )
     }
 }
 
@@ -453,8 +817,16 @@ private fun AddDeviceDialog(rooms: List<RoomSummary>, dismiss: () -> Unit, submi
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(rooms) { FilterPill(it.label, room == it.roomId) { room = it.roomId } } }
             Text("Loại", color = SmartHomeColors.TextSecondary)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(listOf("light", "fan", "air_conditioner", "door_lock", "camera")) { item ->
-                    FilterPill(item, type == item) { type = item }
+                items(
+                    listOf(
+                        "light" to "Đèn",
+                        "fan" to "Quạt",
+                        "air_conditioner" to "Điều hòa",
+                        "door_lock" to "Khóa cửa",
+                        "camera" to "Camera"
+                    )
+                ) { (value, label) ->
+                    FilterPill(label, type == value) { type = value }
                 }
             }
         }
@@ -474,7 +846,69 @@ private fun AddDeviceDialog(rooms: List<RoomSummary>, dismiss: () -> Unit, submi
 @Composable private fun FilterPill(text: String, selected: Boolean, click: () -> Unit) = Text(text, Modifier.clip(CircleShape).background(if (selected) SmartHomeColors.Accent else SmartHomeColors.CardAlt).clickable(onClick = click).padding(horizontal = 14.dp, vertical = 9.dp), color = if (selected) SmartHomeColors.Background else SmartHomeColors.TextPrimary, maxLines = 1)
 @Composable private fun FormField(label: String, value: String, change: (String) -> Unit) = OutlinedTextField(value, change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 @Composable private fun MetricCard(key: String, metric: MetricReading) = SmartCard(Modifier.width(150.dp)) { Text(metric.value?.let { String.format(Locale.US, "%.1f %s", it, metric.unit) } ?: "—", fontSize = 22.sp, color = SmartHomeColors.Accent, fontWeight = FontWeight.Bold); Text(key, color = SmartHomeColors.TextSecondary, maxLines = 1) }
-@Composable private fun DeviceCard(node: NodeSummary, click: () -> Unit, toggle: () -> Unit, delete: () -> Unit) = SmartCard(Modifier.fillMaxWidth().clickable(onClick = click)) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(46.dp).clip(CircleShape).background(SmartHomeColors.AccentSoft), contentAlignment = Alignment.Center) { Text(deviceSymbol(node.nodeType), fontSize = 22.sp) }; Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(node.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${node.nodeType} · ${node.status}", color = SmartHomeColors.TextSecondary, fontSize = 12.sp) }; Text("×", Modifier.clip(CircleShape).clickable(onClick = delete).padding(10.dp), color = SmartHomeColors.Danger); if (DeviceActions.TOGGLE in node.actions) Switch(false, { toggle() }) } }
+@Composable
+private fun DeviceCard(node: NodeSummary, click: () -> Unit, toggle: () -> Unit, delete: () -> Unit) =
+    SmartCard(Modifier.fillMaxWidth().clickable(onClick = click)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).background(SmartHomeColors.AccentSoft),
+                contentAlignment = Alignment.Center
+            ) { Text(deviceSymbol(node.nodeType), fontSize = 22.sp) }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(node.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${node.nodeType} · ${node.status}", color = SmartHomeColors.TextSecondary, fontSize = 12.sp)
+            }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = delete),
+                contentAlignment = Alignment.Center
+            ) {
+                TrashOutlineIcon(Modifier.size(22.dp), SmartHomeColors.Danger)
+            }
+            if (DeviceActions.TOGGLE in node.actions) Switch(false, { toggle() })
+        }
+    }
+
+@Composable
+private fun TrashOutlineIcon(modifier: Modifier, color: Color) {
+    Canvas(modifier) {
+        val stroke = Stroke(width = size.minDimension * 0.085f, cap = StrokeCap.Round)
+        drawLine(
+            color,
+            Offset(size.width * 0.20f, size.height * 0.27f),
+            Offset(size.width * 0.80f, size.height * 0.27f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color,
+            Offset(size.width * 0.39f, size.height * 0.16f),
+            Offset(size.width * 0.61f, size.height * 0.16f),
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round
+        )
+        val bin = Path().apply {
+            moveTo(size.width * 0.27f, size.height * 0.34f)
+            lineTo(size.width * 0.31f, size.height * 0.82f)
+            cubicTo(
+                size.width * 0.32f, size.height * 0.88f,
+                size.width * 0.37f, size.height * 0.88f,
+                size.width * 0.42f, size.height * 0.88f
+            )
+            lineTo(size.width * 0.58f, size.height * 0.88f)
+            cubicTo(
+                size.width * 0.63f, size.height * 0.88f,
+                size.width * 0.68f, size.height * 0.88f,
+                size.width * 0.69f, size.height * 0.82f
+            )
+            lineTo(size.width * 0.73f, size.height * 0.34f)
+        }
+        drawPath(bin, color, style = stroke)
+        drawLine(color, Offset(size.width * 0.43f, size.height * 0.45f),
+            Offset(size.width * 0.44f, size.height * 0.74f), stroke.width, StrokeCap.Round)
+        drawLine(color, Offset(size.width * 0.57f, size.height * 0.45f),
+            Offset(size.width * 0.56f, size.height * 0.74f), stroke.width, StrokeCap.Round)
+    }
+}
 @Composable private fun DoorCard(node: NodeSummary, action: (String) -> Unit) = SmartCard(Modifier.fillMaxWidth()) { Row(verticalAlignment = Alignment.CenterVertically) { Text("▣", fontSize = 28.sp, color = SmartHomeColors.Accent); Column(Modifier.weight(1f).padding(start = 12.dp)) { Text(node.label, fontWeight = FontWeight.Bold); Text(node.status, color = SmartHomeColors.TextSecondary) }; Button({ action(if (DeviceActions.UNLOCK in node.actions) DeviceActions.UNLOCK else DeviceActions.LOCK) }) { Text(if (DeviceActions.UNLOCK in node.actions) "Mở" else "Khóa") } } }
 @Composable private fun DetailLine(label: String, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = SmartHomeColors.TextSecondary); Text(value, fontWeight = FontWeight.SemiBold) }
 @Composable private fun DetectionRow(event: DetectionEvent) = EventRow(event.className, "${event.roomId} · ${(event.confidence * 100).toInt()}%", event.timestampEpochMs)
@@ -484,4 +918,9 @@ private fun AddDeviceDialog(rooms: List<RoomSummary>, dismiss: () -> Unit, submi
 private fun latestMetrics(nodes: List<NodeSummary>): Map<String, MetricReading> = linkedMapOf<String, MetricReading>().apply { nodes.mapNotNull { it.latestReading }.forEach { putAll(it.metrics) } }
 private fun formatTime(value: Long) = if (value <= 0) "—" else SimpleDateFormat("HH:mm · dd/MM", Locale.getDefault()).format(Date(value))
 private fun deviceSymbol(type: String) = when { "light" in type -> "✦"; "fan" in type -> "✺"; "camera" in type -> "◉"; "door" in type || "lock" in type -> "▣"; else -> "◆" }
-private fun roomColor(label: String) = when { label.contains("bếp", true) || label.contains("kitchen", true) -> Color(0xFF684D2B); label.contains("ngủ", true) || label.contains("bed", true) -> Color(0xFF3B465F); label.contains("tắm", true) || label.contains("bath", true) -> Color(0xFF31545B); else -> SmartHomeColors.AccentSoft }
+private fun roomImage(label: String) = when {
+    label.contains("bếp", true) || label.contains("kitchen", true) -> R.drawable.room_kitchen
+    label.contains("ngủ", true) || label.contains("bed", true) -> R.drawable.room_bedroom
+    label.contains("tắm", true) || label.contains("bath", true) -> R.drawable.room_bathroom
+    else -> R.drawable.room_living
+}

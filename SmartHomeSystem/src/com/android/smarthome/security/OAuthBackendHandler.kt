@@ -74,14 +74,32 @@ class OAuthBackendHandler(private val tokenListener: TokenListener) {
                 fun field(name: String): String = config.getField(name).get(null) as? String ?: ""
                 val apiKey = field("FIREBASE_API_KEY").trim()
                 val databaseUrl = field("FIREBASE_DATABASE_URL").trim()
-                if (apiKey.isBlank() || !isHttps(databaseUrl)) return null
+                val googleClientId = field("GOOGLE_WEB_CLIENT_ID").trim()
+                val redirectUri = field("OAUTH_REDIRECT_URI").trim()
+                if (apiKey.isBlank()) return null
                 JSONObject().apply {
                     put("firebase_api_key", apiKey)
-                    put("firebase_database_url", databaseUrl)
+                    if (isHttps(databaseUrl)) put("firebase_database_url", databaseUrl)
                     put("firebase_project_id", field("FIREBASE_PROJECT_ID").trim())
-                    put("google_web_client_id", field("GOOGLE_WEB_CLIENT_ID").trim())
+                    put("google_web_client_id", googleClientId)
+                    if (googleClientId.isNotBlank() && redirectUri.isNotBlank()) {
+                        put("oauth_providers", JSONObject().apply {
+                            put("google", JSONObject().apply {
+                                put("authorization_endpoint", "https://accounts.google.com/o/oauth2/v2/auth")
+                                put("token_endpoint", "https://oauth2.googleapis.com/token")
+                                put("client_id", googleClientId)
+                                put("client_secret", "")
+                                put("redirect_uri", redirectUri)
+                                put("scope", "openid email profile")
+                                put("firebase_provider_id", "google.com")
+                                put("firebase_credential_field", "id_token")
+                                put("pkce_enabled", true)
+                            })
+                        })
+                    }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Android Studio OAuth configuration is unavailable", e)
                 null
             }
         }
@@ -167,6 +185,34 @@ class OAuthBackendHandler(private val tokenListener: TokenListener) {
         }
     }
 
+    /** Exchanges an ID token obtained by Android Credential Manager for a Firebase session. */
+    fun exchangeGoogleIdToken(idToken: String) {
+        if (idToken.isBlank() || idToken.length > 16_384) {
+            tokenListener.onTokenExchangeFailed("Invalid Google ID token")
+            return
+        }
+        executor.execute {
+            try {
+                val config = loadProviderConfig("google")
+                    ?: throw IllegalStateException("Google sign-in is not configured")
+                val projectId = loadSecrets()?.optString("firebase_project_id").orEmpty()
+                if (projectId.isBlank()) {
+                    throw IllegalStateException("Firebase project ID is not configured")
+                }
+                tokenListener.onTokenExchanged(
+                    exchangeFirebaseCredential(
+                        config,
+                        idToken,
+                        "https://$projectId.firebaseapp.com"
+                    )
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Google ID token exchange failed", e)
+                tokenListener.onTokenExchangeFailed(e.message ?: "Authentication failed")
+            }
+        }
+    }
+
     private fun exchangeProviderCode(
         config: ProviderConfig,
         authorizationCode: String,
@@ -193,7 +239,8 @@ class OAuthBackendHandler(private val tokenListener: TokenListener) {
 
     private fun exchangeFirebaseCredential(
         config: ProviderConfig,
-        credential: String
+        credential: String,
+        requestUri: String = config.redirectUri
     ): FirebaseAuthSession {
         val apiKey = loadSecrets()?.optString("firebase_api_key").orEmpty()
         if (apiKey.isBlank()) throw IllegalStateException("Firebase API key is not configured")
@@ -206,7 +253,7 @@ class OAuthBackendHandler(private val tokenListener: TokenListener) {
         )
         val request = JSONObject().apply {
             put("postBody", postBody)
-            put("requestUri", config.redirectUri)
+            put("requestUri", requestUri)
             put("returnSecureToken", true)
         }
         val endpoint = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp" +

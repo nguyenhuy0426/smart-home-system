@@ -70,6 +70,10 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
     private var gatewayStatusState by mutableStateOf("Offline")
     private var firebaseStatusState by mutableStateOf("Connecting")
 
+    /** Debug-only UI preview launched from the login screen. */
+    private val isPreviewMode: Boolean
+        get() = intent.getBooleanExtra("preview_mode", false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionStore = FirebaseSessionStore(this)
@@ -88,7 +92,7 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
             deviceRepository = DeviceRepository(realtimeDataSource),
             homeManagementRepository = HomeManagementRepository(realtimeDataSource, currentUser),
             userHomesRepository = UserHomesRepository(realtimeDataSource),
-            preview = intent.getBooleanExtra("preview_mode", false)
+            preview = isPreviewMode
         )
 
         // Start background gateway service
@@ -109,8 +113,9 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
 
     override fun onStart() {
         super.onStart()
-        val session = sessionStore.load()
-        if (session == null) {
+        // Preview mode uses local sample data and deliberately has no Firebase
+        // session. Normal app launches must still authenticate as before.
+        if (!isPreviewMode && sessionStore.load() == null) {
             handleLogout()
         }
     }

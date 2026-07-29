@@ -11,6 +11,11 @@ import android.util.Patterns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -25,10 +30,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import com.android.smarthome.gateway.ui.DashboardActivity
 import com.android.smarthome.gateway.ui.AuthContent
 import com.android.smarthome.gateway.ui.OnboardingScreen
 import com.android.smarthome.gateway.ui.SmartHomeTheme
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -288,66 +298,45 @@ class LoginRegisterActivity : ComponentActivity() {
 
     private fun performLogin(email: String, password: String, loadingSetter: (Boolean) -> Unit) {
         if (!validateCredentials(email, password)) return
-        loadingSetter(true)
-        executor.submit {
-            var conn: HttpURLConnection? = null
-            try {
-                val url = URL("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$apiKey")
-                conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "POST"
-                conn.doOutput = true
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.setRequestProperty("Content-Type", "application/json")
-
-                val body = JSONObject().apply {
-                    put("email", email.trim())
-                    put("password", password)
-                    put("returnSecureToken", true)
-                }
-
-                OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use {
-                    it.write(body.toString())
-                }
-
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                    val response = conn.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(response)
-                    val session = FirebaseAuthSession.fromResponse(json)
-                    sessionStore.save(session)
-                    runOnUiThread { proceedToDashboard() }
-                } else {
-                    Log.w(TAG, "Login failed with HTTP ${conn.responseCode}")
-                    runOnUiThread { 
-                        Toast.makeText(this, "Authentication failed", Toast.LENGTH_SHORT).show()
-                        loadingSetter(false)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Login exception", e)
-                runOnUiThread { 
-                    Toast.makeText(this, "Network Error", Toast.LENGTH_SHORT).show()
-                    loadingSetter(false)
-                }
-            } finally {
-                conn?.disconnect()
-            }
-        }
+        performPasswordRequest(
+            endpoint = "accounts:signInWithPassword",
+            email = email,
+            password = password,
+            operation = "Login",
+            loadingSetter = loadingSetter
+        )
     }
 
     private fun performRegister(email: String, password: String, loadingSetter: (Boolean) -> Unit) {
         if (!validateCredentials(email, password)) return
+        performPasswordRequest(
+            endpoint = "accounts:signUp",
+            email = email,
+            password = password,
+            operation = "Registration",
+            loadingSetter = loadingSetter
+        )
+    }
+
+    private fun performPasswordRequest(
+        endpoint: String,
+        email: String,
+        password: String,
+        operation: String,
+        loadingSetter: (Boolean) -> Unit
+    ) {
         loadingSetter(true)
         executor.submit {
             var conn: HttpURLConnection? = null
             try {
-                val url = URL("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$apiKey")
+                val url = URL("https://identitytoolkit.googleapis.com/v1/$endpoint?key=$apiKey")
                 conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.doOutput = true
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.setRequestProperty("Content-Type", "application/json")
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 10_000
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                conn.setRequestProperty("Accept", "application/json")
 
                 val body = JSONObject().apply {
                     put("email", email.trim())
@@ -359,23 +348,34 @@ class LoginRegisterActivity : ComponentActivity() {
                     it.write(body.toString())
                 }
 
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val responseCode = conn.responseCode
+                if (responseCode in 200..299) {
                     val response = conn.inputStream.bufferedReader().use { it.readText() }
                     val json = JSONObject(response)
                     val session = FirebaseAuthSession.fromResponse(json)
                     sessionStore.save(session)
                     runOnUiThread { proceedToDashboard() }
                 } else {
-                    Log.w(TAG, "Registration failed with HTTP ${conn.responseCode}")
-                    runOnUiThread { 
-                        Toast.makeText(this, "Registration failed", Toast.LENGTH_SHORT).show()
+                    val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val firebaseError = firebaseErrorCode(errorBody)
+                    Log.w(TAG, "$operation failed with HTTP $responseCode: $firebaseError")
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            firebaseErrorMessage(firebaseError),
+                            Toast.LENGTH_LONG
+                        ).show()
                         loadingSetter(false)
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Register exception", e)
-                runOnUiThread { 
-                    Toast.makeText(this, "Network Error", Toast.LENGTH_SHORT).show()
+                Log.e(TAG, "$operation exception", e)
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Unable to contact Firebase. Check the network and try again.",
+                        Toast.LENGTH_LONG
+                    ).show()
                     loadingSetter(false)
                 }
             } finally {
@@ -384,7 +384,35 @@ class LoginRegisterActivity : ComponentActivity() {
         }
     }
 
+    private fun firebaseErrorCode(responseBody: String): String = try {
+        JSONObject(responseBody).optJSONObject("error")?.optString("message").orEmpty()
+            .substringBefore(" : ")
+            .ifBlank { "UNKNOWN" }
+    } catch (_: Exception) {
+        "UNKNOWN"
+    }
+
+    private fun firebaseErrorMessage(code: String): String = when (code) {
+        "INVALID_LOGIN_CREDENTIALS", "EMAIL_NOT_FOUND", "INVALID_PASSWORD" ->
+            "Email or password is incorrect. If you do not have an account, register first."
+        "EMAIL_EXISTS" -> "This email is already registered. Please sign in instead."
+        "OPERATION_NOT_ALLOWED" ->
+            "Email/password sign-in is disabled in Firebase Authentication."
+        "USER_DISABLED" -> "This account has been disabled."
+        "TOO_MANY_ATTEMPTS_TRY_LATER" ->
+            "Too many attempts. Please wait a moment and try again."
+        "WEAK_PASSWORD" -> "The password is too weak. Use at least 6 characters."
+        "INVALID_EMAIL" -> "Enter a valid email address."
+        "API_KEY_INVALID", "PROJECT_NOT_FOUND" ->
+            "Firebase configuration is invalid. Check the project's API key."
+        else -> "Authentication failed ($code). Please try again."
+    }
+
     private fun triggerOAuth(provider: String) {
+        if (provider == "google") {
+            triggerGoogleSignIn()
+            return
+        }
         val config = OAuthBackendHandler.loadProviderConfig(provider)
         if (config == null) {
             Toast.makeText(this, "This sign-in provider is not configured", Toast.LENGTH_LONG).show()
@@ -428,6 +456,68 @@ class LoginRegisterActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             clearPendingOAuth()
             Toast.makeText(this, "No secure browser is available", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun triggerGoogleSignIn() {
+        val clientId = OAuthBackendHandler.loadSecrets()
+            ?.optString("google_web_client_id")
+            .orEmpty()
+        if (clientId.isBlank()) {
+            Toast.makeText(this, "Google sign-in is not configured", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setServerClientId(clientId)
+            .setFilterByAuthorizedAccounts(false)
+            .setAutoSelectEnabled(false)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        lifecycleScope.launch {
+            try {
+                val credential = CredentialManager.create(this@LoginRegisterActivity)
+                    .getCredential(this@LoginRegisterActivity, request)
+                    .credential
+                if (credential !is CustomCredential ||
+                    credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    throw IllegalStateException("Google returned an unsupported credential")
+                }
+                val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                oauthHandler.exchangeGoogleIdToken(googleCredential.idToken)
+            } catch (_: GetCredentialCancellationException) {
+                Toast.makeText(
+                    this@LoginRegisterActivity,
+                    "Google sign-in was canceled",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (e: GetCredentialException) {
+                Log.e(TAG, "Google Credential Manager failed", e)
+                val consoleMisconfigured = e.message?.contains(
+                    "Developer console is not set up correctly",
+                    ignoreCase = true
+                ) == true
+                Toast.makeText(
+                    this@LoginRegisterActivity,
+                    if (consoleMisconfigured) {
+                        "Google OAuth client is missing or mismatched for " +
+                            "com.android.smarthome and this APK's SHA-1."
+                    } else {
+                        "Google sign-in failed: ${e.message ?: "credential unavailable"}"
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Exception) {
+                Log.e(TAG, "Google sign-in failed", e)
+                Toast.makeText(
+                    this@LoginRegisterActivity,
+                    "Google sign-in failed: ${e.message ?: "unknown error"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 

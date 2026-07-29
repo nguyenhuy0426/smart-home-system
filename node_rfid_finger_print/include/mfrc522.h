@@ -16,7 +16,8 @@ typedef enum {
 } mfrc522_status_t;
 
 bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
-                  int sck_pin, int cs_pin);
+                  int sck_pin, int cs_pin, int reset_pin);
+void mfrc522_deinit(void);
 mfrc522_status_t mfrc522_read_card_uid(uint8_t *uid, size_t uid_capacity,
                                       uint8_t *uid_len);
 

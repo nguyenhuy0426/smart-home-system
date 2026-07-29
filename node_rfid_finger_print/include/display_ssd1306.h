@@ -2,6 +2,7 @@
 #define DISPLAY_SSD1306_H
 
 #include "access_control_pipeline.h" /* access_result_t, access_credential_kind_t */
+#include "fingerprint_maintenance.h" /* fp_maintenance_ui_t */
 
 #include <stdbool.h>
 
@@ -60,5 +61,9 @@ void display_ssd1306_show_enroll_result(bool succeeded, bool already_enrolled);
  * decided by the access-control pipeline for this attempt. */
 void display_ssd1306_show_result(access_credential_kind_t kind,
                                  access_result_t result);
+
+/* Fingerprint maintenance (GPIO5 3C3R enrollment) progress screen. `state` is
+ * the exact fp_maintenance_ui_t the maintenance engine emitted. */
+void display_ssd1306_show_fp_maintenance(fp_maintenance_ui_t state);
 
 #endif /* DISPLAY_SSD1306_H */

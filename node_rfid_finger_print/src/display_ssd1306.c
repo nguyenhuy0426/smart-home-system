@@ -406,6 +406,28 @@ void display_ssd1306_show_enroll_result(bool succeeded, bool already_enrolled)
     }
 }
 
+void display_ssd1306_show_fp_maintenance(fp_maintenance_ui_t state)
+{
+    if (!s_ready) return;
+    const char *detail;
+    switch (state) {
+    case FP_MAINTENANCE_UI_START:     detail = "STARTING"; break;
+    case FP_MAINTENANCE_UI_PLACE_1:   detail = "PLACE 1/3"; break;
+    case FP_MAINTENANCE_UI_PLACE_2:   detail = "PLACE 2/3"; break;
+    case FP_MAINTENANCE_UI_PLACE_3:   detail = "PLACE 3/3"; break;
+    case FP_MAINTENANCE_UI_REMOVE:    detail = "REMOVE"; break;
+    case FP_MAINTENANCE_UI_SUCCESS:   detail = "SUCCESS"; break;
+    case FP_MAINTENANCE_UI_DUPLICATE: detail = "DUPLICATE"; break;
+    case FP_MAINTENANCE_UI_TIMEOUT:   detail = "TIMEOUT"; break;
+    case FP_MAINTENANCE_UI_ROLLBACK:  detail = "ROLLBACK"; break;
+    case FP_MAINTENANCE_UI_FAILED:
+    default:                          detail = "FAILED"; break;
+    }
+    /* "FINGER" is 6 chars: the widest string that fits at scale 2 (16 px per
+     * glyph on the 128 px panel) without clipping. */
+    render_screen("FINGER", "FP ENROLL", detail);
+}
+
 void display_ssd1306_show_result(access_credential_kind_t kind,
                                  access_result_t result)
 {

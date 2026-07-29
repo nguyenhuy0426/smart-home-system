@@ -1,9 +1,11 @@
 #include "tzm1026.h"
+#include "tzm1026_enroll.h"
 #include "tzm1026_protocol.h"
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -31,6 +33,17 @@
 #define SFM_INTERRUPT_TIMEOUT_MS 300U
 #define SFM_TX_TIMEOUT_MS 100U
 #define SFM_MAX_RX_BYTES 32U
+
+/* Delete rewrites module flash; give it a little more than a probe. */
+#define SFM_DELETE_TIMEOUT_MS 1000U
+/* Each 3C3R stage acquires and processes one image with the finger already
+ * placed; bounded like recognition so the task watchdog budget is proven. */
+#define SFM_ENROLL_STAGE_TIMEOUT_MS 3500U
+/* Operator place/remove wait per enrollment stage, polled with WDT feeds. */
+#define SFM_ENROLL_TOUCH_TIMEOUT_MS 10000U
+#define SFM_ENROLL_TOUCH_POLL_MS 25U
+#define SFM_TOUCH_PRESS_DEBOUNCE_US 50000LL
+#define SFM_TOUCH_RELEASE_DEBOUNCE_US 75000LL
 
 typedef enum {
     SFM_RX_COMPLETE = 0,
@@ -673,17 +686,201 @@ tzm1026_scan_status_t tzm1026_scan_finger(uint16_t *page_id,
     }
     s_command_in_progress = false;
 
-    tzm1026_recognition_observation_t observation;
-    if (tzm1026_observe_recognition(&ack, &observation) !=
-            TZM1026_RECOGNITION_UNVERIFIED) {
+    tzm1026_recognition_result_t recognition;
+    switch (tzm1026_decode_recognition(&ack, &recognition)) {
+    case TZM1026_RECOGNITION_MATCH:
+        *page_id = recognition.user_id;
+        /* The 0x0C ACK carries no score; main logs confidence=not_reported. */
+        ESP_LOGI(TAG, "recognition command=0x0C result=MATCH user_id=%u role=0x%02X",
+                recognition.user_id, recognition.role);
+        return TZM1026_SCAN_MATCH;
+    case TZM1026_RECOGNITION_NO_MATCH:
+        ESP_LOGI(TAG, "recognition command=0x0C result=NO_MATCH access_event=denied");
+        return TZM1026_SCAN_NO_MATCH;
+    case TZM1026_RECOGNITION_INTERRUPTED:
+        ESP_LOGW(TAG, "recognition command=0x0C result=INTERRUPTED status=0x18 access_event=denied");
+        return TZM1026_SCAN_TIMEOUT;
+    case TZM1026_RECOGNITION_INVALID:
         return TZM1026_SCAN_MALFORMED;
+    case TZM1026_RECOGNITION_UNVERIFIED:
+    default:
+        ESP_LOGW(TAG, "recognition command=0x0C result=UNVERIFIED_SEMANTICS Q1=0x%02X Q2=0x%02X Q3=0x%02X observed_user_id=%u access_event=blocked",
+                ack.q1, ack.q2, ack.q3, recognition.user_id);
+        /* Q3=0x83 and every other undocumented tuple stay denied until
+         * controlled captures for this exact module revision prove them. */
+        return TZM1026_SCAN_UNVERIFIED;
     }
-    ESP_LOGW(TAG, "recognition command=0x0C result=UNVERIFIED_SEMANTICS Q1=0x%02X Q2=0x%02X Q3=0x%02X observed_user_id=%u access_event=blocked",
-            ack.q1, ack.q2, ack.q3, observation.observed_user_id);
-    /* The connected TM1026M has produced Q3=0x00 and Q3=0x83. Available
-     * protocol revisions disagree about the meaning of Q3=0x00, and none of
-     * the matching documentation identifies 0x83. Do not translate even a
-     * structurally valid response into MATCH, NO_USER, timeout, or success
-     * until controlled captures for this exact module revision prove it. */
-    return TZM1026_SCAN_UNVERIFIED;
+}
+
+/*
+ * Shared wrapper for the single-transaction maintenance commands (0x09, 0x0D,
+ * 0x04). Any transport failure invalidates synchronization so the owner task
+ * must run bounded recovery before the module is trusted again.
+ */
+static bool run_maintenance_command(uint8_t command_byte, uint8_t p1,
+                                    uint8_t p2, uint8_t p3,
+                                    uint32_t timeout_ms, tzm1026_ack_t *ack)
+{
+    if (!s_initialized || s_command_in_progress) {
+        ESP_LOGE(TAG, "command=0x%02X refused ready=%d command_in_progress=%d",
+                command_byte, s_initialized, s_command_in_progress);
+        return false;
+    }
+    uint8_t command[TZM1026_SFM_FRAME_SIZE];
+    build_command(command_byte, p1, p2, p3, command);
+    s_command_in_progress = true;
+    sfm_transaction_status_t transaction = execute_command(
+            command, timeout_ms, ack);
+    s_command_in_progress = false;
+    if (transaction != SFM_TRANSACTION_OK) {
+        s_initialized = false;
+        ESP_LOGW(TAG, "command=0x%02X transaction_status=%d ready=0 recovery_required=1",
+                command_byte, transaction);
+        return false;
+    }
+    return true;
+}
+
+bool tzm1026_get_user_count(uint16_t *out_count)
+{
+    tzm1026_ack_t ack;
+    if (out_count == NULL ||
+            !run_maintenance_command(TZM1026_CMD_USER_COUNT, 0, 0, 0,
+                    SFM_PROBE_TIMEOUT_MS, &ack)) {
+        return false;
+    }
+    if (!tzm1026_decode_user_count(&ack, out_count)) {
+        ESP_LOGW(TAG, "command=0x09 result=IMPLAUSIBLE_COUNT Q1=0x%02X Q2=0x%02X Q3=0x%02X",
+                ack.q1, ack.q2, ack.q3);
+        return false;
+    }
+    return true;
+}
+
+bool tzm1026_get_unused_user_id(uint16_t *out_user_id)
+{
+    tzm1026_ack_t ack;
+    if (out_user_id == NULL ||
+            !run_maintenance_command(TZM1026_CMD_UNUSED_USER_ID, 0, 0, 0,
+                    SFM_PROBE_TIMEOUT_MS, &ack)) {
+        return false;
+    }
+    if (!tzm1026_decode_unused_user_id(&ack, out_user_id)) {
+        ESP_LOGW(TAG, "command=0x0D result=INVALID_UNUSED_ID Q1=0x%02X Q2=0x%02X Q3=0x%02X",
+                ack.q1, ack.q2, ack.q3);
+        return false;
+    }
+    return true;
+}
+
+bool tzm1026_delete_user(uint16_t user_id)
+{
+    if (user_id == 0U || user_id > TZM1026_MAX_USER_ID) {
+        ESP_LOGE(TAG, "delete command=0x04 refused user_id=%u out_of_range", user_id);
+        return false;
+    }
+    tzm1026_ack_t ack;
+    if (!run_maintenance_command(TZM1026_CMD_DELETE_USER,
+            (uint8_t)(user_id >> 8), (uint8_t)(user_id & 0xFFU), 0,
+            SFM_DELETE_TIMEOUT_MS, &ack)) {
+        return false;
+    }
+    tzm1026_op_status_t status = tzm1026_decode_delete_ack(&ack);
+    if (status != TZM1026_OP_SUCCESS) {
+        ESP_LOGW(TAG, "delete command=0x04 user_id=%u status=%d Q3=0x%02X denied",
+                user_id, status, ack.q3);
+        return false;
+    }
+    /* No user-ID echo is proven for this module revision: this only means
+     * "delete 0x04 acknowledged success", nothing stronger. */
+    ESP_LOGI(TAG, "delete command=0x04 user_id=%u result=ACK_SUCCESS id_echo=unproven",
+            user_id);
+    return true;
+}
+
+/* Debounced TOUCH_OUT wait used between enrollment stages; feeds the task
+ * watchdog every poll so the operator wait never trips the TWDT. */
+static bool wait_for_debounced_touch(bool want_present)
+{
+    int inactive_level = s_touch_active_level == 1 ? 0 : 1;
+    int target_level = want_present ? s_touch_active_level : inactive_level;
+    int64_t debounce_us = want_present
+            ? SFM_TOUCH_PRESS_DEBOUNCE_US : SFM_TOUCH_RELEASE_DEBOUNCE_US;
+    int64_t deadline_us = esp_timer_get_time() +
+            (int64_t)SFM_ENROLL_TOUCH_TIMEOUT_MS * 1000;
+    int64_t stable_since_us = -1;
+
+    while (esp_timer_get_time() < deadline_us) {
+        if (tzm1026_touch_level() == target_level) {
+            int64_t now_us = esp_timer_get_time();
+            if (stable_since_us < 0) stable_since_us = now_us;
+            else if (now_us - stable_since_us >= debounce_us) return true;
+        } else {
+            stable_since_us = -1;
+        }
+        (void)esp_task_wdt_reset();
+        vTaskDelay(pdMS_TO_TICKS(SFM_ENROLL_TOUCH_POLL_MS));
+    }
+    ESP_LOGW(TAG, "enroll touch_wait want_present=%d result=TIMEOUT timeout_ms=%u",
+            want_present, (unsigned)SFM_ENROLL_TOUCH_TIMEOUT_MS);
+    return false;
+}
+
+typedef struct {
+    void (*show)(void *ctx, fp_maintenance_ui_t state);
+    void *show_ctx;
+} sfm_enroll_bridge_t;
+
+static void enroll_bridge_show(void *ctx, fp_maintenance_ui_t state)
+{
+    const sfm_enroll_bridge_t *bridge = ctx;
+    if (bridge->show != NULL) bridge->show(bridge->show_ctx, state);
+}
+
+static bool enroll_bridge_wait_touch(void *ctx, bool want_present)
+{
+    (void)ctx;
+    return wait_for_debounced_touch(want_present);
+}
+
+static tzm1026_enroll_io_status_t enroll_bridge_transact(
+        void *ctx, const uint8_t frame[TZM1026_SFM_FRAME_SIZE],
+        tzm1026_ack_t *out_ack)
+{
+    (void)ctx;
+    sfm_transaction_status_t transaction = execute_command(
+            frame, SFM_ENROLL_STAGE_TIMEOUT_MS, out_ack);
+    if (transaction == SFM_TRANSACTION_OK) return TZM1026_ENROLL_IO_OK;
+    /* Abort any in-flight acquisition and force bounded recovery before the
+     * module is trusted again, exactly like a failed recognition. */
+    bool interrupted = interrupt_acquisition();
+    s_initialized = false;
+    ESP_LOGW(TAG, "enroll command=0x%02X aborted=%d ready=0 recovery_required=1",
+            frame[1], interrupted);
+    return transaction == SFM_TRANSACTION_TIMEOUT
+            ? TZM1026_ENROLL_IO_TIMEOUT : TZM1026_ENROLL_IO_ERROR;
+}
+
+tzm1026_op_status_t tzm1026_enroll_3c3r(uint16_t user_id,
+        void (*show)(void *ctx, fp_maintenance_ui_t state), void *show_ctx)
+{
+    if (!s_initialized || s_command_in_progress) {
+        ESP_LOGE(TAG, "enroll refused ready=%d command_in_progress=%d",
+                s_initialized, s_command_in_progress);
+        return TZM1026_OP_COMM_ERROR;
+    }
+    sfm_enroll_bridge_t bridge = { .show = show, .show_ctx = show_ctx };
+    tzm1026_enroll_io_t io = {
+        .ctx = &bridge,
+        .show = enroll_bridge_show,
+        .wait_touch = enroll_bridge_wait_touch,
+        .transact = enroll_bridge_transact,
+    };
+    /* Guarded like recognition: deinit/recover are refused while a 3C3R
+     * stage may be acquiring, so the UART is never deleted mid-acquisition. */
+    s_command_in_progress = true;
+    tzm1026_op_status_t status = tzm1026_enroll_3c3r_run(&io, user_id);
+    s_command_in_progress = false;
+    ESP_LOGI(TAG, "enroll 3C3R user_id=%u status=%d", user_id, status);
+    return status;
 }

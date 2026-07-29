@@ -5,6 +5,13 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+# The suites are assert()-based; NDEBUG in Release would compile every check
+# out and leave the binaries asserting nothing. Strip it for all configs.
+foreach(config_var CMAKE_C_FLAGS_RELEASE CMAKE_C_FLAGS_RELWITHDEBINFO
+        CMAKE_C_FLAGS_MINSIZEREL)
+    string(REPLACE "-DNDEBUG" "" ${config_var} "${${config_var}}")
+endforeach()
+
 find_package(OpenSSL REQUIRED)
 
 add_executable(access_security_tests

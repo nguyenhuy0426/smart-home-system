@@ -68,6 +68,11 @@
 #define BOARD_ENROLL_BUTTON_HOLD_MS 3000
 #define BOARD_ENROLL_WINDOW_MS      30000
 
+/* External fingerprint maintenance button, verified active-high: VCC=3V3,
+ * GND=GND, SIG->GPIO5, released 0 V, pressed ~3.3 V, externally driven with
+ * no internal pulls. Hold/debounce timing lives in fingerprint_button.h. */
+#define BOARD_FP_ENROLL_BUTTON_GPIO GPIO_NUM_5
+
 #define BOARD_USED_GPIO_MASK ( \
         (1ULL << BOARD_RELAY_GPIO) | \
         (1ULL << BOARD_OLED_SDA_GPIO) | \
@@ -80,9 +85,10 @@
         (1ULL << BOARD_TZM_TOUCH_OUT_GPIO) | \
         (1ULL << BOARD_TZM_ESP_TX_GPIO) | \
         (1ULL << BOARD_TZM_ESP_RX_GPIO) | \
-        (1ULL << BOARD_ENROLL_BUTTON_GPIO))
+        (1ULL << BOARD_ENROLL_BUTTON_GPIO) | \
+        (1ULL << BOARD_FP_ENROLL_BUTTON_GPIO))
 
-_Static_assert(__builtin_popcountll(BOARD_USED_GPIO_MASK) == 12,
+_Static_assert(__builtin_popcountll(BOARD_USED_GPIO_MASK) == 13,
         "Duplicate GPIO ownership in access-node board map");
 _Static_assert(GPIO_IS_VALID_OUTPUT_GPIO(BOARD_RELAY_GPIO), "Invalid relay GPIO");
 _Static_assert(GPIO_IS_VALID_OUTPUT_GPIO(BOARD_OLED_SDA_GPIO), "Invalid OLED SDA GPIO");
@@ -95,6 +101,8 @@ _Static_assert(GPIO_IS_VALID_OUTPUT_GPIO(BOARD_RC522_RST_GPIO), "Invalid RC522 R
 _Static_assert(GPIO_IS_VALID_GPIO(BOARD_TZM_TOUCH_OUT_GPIO), "Invalid TZM1026 touch GPIO");
 _Static_assert(GPIO_IS_VALID_OUTPUT_GPIO(BOARD_TZM_ESP_TX_GPIO), "Invalid TZM1026 TX GPIO");
 _Static_assert(GPIO_IS_VALID_GPIO(BOARD_TZM_ESP_RX_GPIO), "Invalid TZM1026 RX GPIO");
+_Static_assert(GPIO_IS_VALID_GPIO(BOARD_FP_ENROLL_BUTTON_GPIO),
+        "Invalid fingerprint maintenance button GPIO");
 _Static_assert(BOARD_RELAY_ACTIVE_LEVEL == 0 || BOARD_RELAY_ACTIVE_LEVEL == 1,
         "Relay active level must be 0 or 1");
 

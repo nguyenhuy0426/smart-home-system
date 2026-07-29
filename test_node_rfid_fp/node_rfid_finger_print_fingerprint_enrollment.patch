@@ -1,0 +1,1387 @@
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/docs/CREDENTIAL_STORE.md /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/CREDENTIAL_STORE.md
+--- /mnt/data/node_rfid_finger_print_4_original/docs/CREDENTIAL_STORE.md	2026-07-19 04:59:44.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/CREDENTIAL_STORE.md	2026-07-19 15:47:48.013815239 +0000
+@@ -1,56 +1,58 @@
+ # Access credential store
+ 
+-The firmware fails closed unless the `access_auth` NVS namespace contains all of the following:
++The firmware fails closed unless the `access_auth` NVS namespace contains the permanent fields below. `fp_del_txn` is optional and exists only while a deletion transaction is pending:
+ 
+ | NVS key | Type | Meaning |
+ |---|---|---|
+-| `hmac_key` | blob, exactly 32 bytes | Per-home random HMAC-SHA256 key; an all-zero key is rejected. |
+-| `rfid_count` | `u8`, 0–32 | Number of RFID allowlist hashes. |
+-| `fp_count` | `u8`, 0–32 | Number of fingerprint allowlist hashes. |
+-| `rfid00` … `rfid31` | string | `sha256:` plus 64 lowercase hexadecimal HMAC characters. |
+-| `fp00` … `fp31` | string | Same hash format for fingerprint page IDs. |
+-
+-RFID hashes are HMAC-SHA256 over the validated 4/7/10-byte ISO14443A UID. Fingerprint hashes are
+-HMAC-SHA256 over the two-byte big-endian TZM1026 page ID. Raw UIDs and fingerprint templates are not
+-stored or transmitted.
++| `hmac_key` | 32-byte blob | Per-node random HMAC-SHA256 key; all-zero is rejected |
++| `rfid_count` | `u8`, 0–32 | Active RFID hash count |
++| `fp_count` | `u8`, 0–32 | Active fingerprint hash count |
++| `rfid00` … `rfid31` | string | `sha256:` plus 64 lowercase hex characters |
++| `fp00` … `fp31` | string | HMAC hash of a two-byte big-endian fingerprint user ID |
++| `fp_del_txn` | internal 4-byte blob | Temporary power-loss recovery marker during fingerprint deletion |
++
++RFID hashes cover the validated 4/7/10-byte ISO14443A UID. Fingerprint hashes
++cover `{user_id >> 8, user_id & 0xff}`. Raw fingerprint templates, the HMAC key,
++and raw UIDs are never logged or transmitted by the credential store.
++
++## Persistence ordering
++
++RFID and fingerprint enrollment are idempotent. The hash entry is committed
++before its count. A reset between commits leaves an inactive orphan outside the
++count, which the next enrollment safely overwrites.
++
++Fingerprint deletion uses a committed `fp_del_txn` marker before changing any
++entry. If the deleted entry is not last, the final active hash is moved into its
++slot, then `fp_count` is reduced. The orphan and marker are erased only after
++the reduced count is durable. On the next boot, loading automatically completes
++a valid interrupted transaction; malformed or unrecoverable transaction state
++keeps the store unavailable and all access denied. Runtime write failure after
++the marker is committed also sets `ready=false` immediately.
+ 
+ ## Deliberate one-time local bootstrap
+ 
+-Bootstrap is available only while the `access_auth` namespace is completely
+-absent. It is not an automatic recovery path for an invalid or partially
+-populated namespace.
+-
+-1. Reset or power the node with BOOT released. Holding GPIO0 across reset would
+-   select the ESP32-S3 ROM download bootloader, where the application cannot
+-   observe the button.
+-2. When the application serial log opens the 30-second bootstrap arming
+-   window, press BOOT and keep it continuously held for at least eight seconds.
+-3. Release BOOT only after the serial log reports exactly:
++Bootstrap is available only while `access_auth` is completely absent; it is not
++an automatic repair path for an invalid namespace.
++
++1. Reset/power the node with BOOT released. Holding GPIO0 across reset selects
++   the ESP32-S3 ROM downloader, where the application cannot observe the button.
++2. During the logged 30-second bootstrap window, hold BOOT continuously for at
++   least eight seconds.
++3. Release only after:
+ 
+    ```text
+    Credential store initialized: RFID=0 fingerprint=0
+    ```
+ 
+-The firmware uses `esp_fill_random()` to create a non-zero 32-byte key, writes
+-`hmac_key`, `rfid_count=0`, and `fp_count=0` through an `NVS_READWRITE` handle,
+-and calls `nvs_commit()`. It never prints or exports the key. The operation
+-touches only `access_auth`; NVS initialization also refuses an automatic
+-whole-partition erase if recovery would otherwise be required.
+-
+-The bootstrap API rechecks that `access_auth` is absent immediately before it
+-opens the namespace. If the namespace already exists, including an invalid
+-namespace, bootstrap refuses to replace it. This firmware intentionally does
+-not implement a destructive credential-store reset action; recovery of an
+-existing invalid store requires a separately reviewed, explicitly destructive
+-operator procedure.
+-
+-After bootstrap, release BOOT once to arm runtime enrollment. Then hold BOOT
+-for three seconds to open the existing 30-second RFID enrollment window and
+-present one card. The eight-second startup hold cannot also open this runtime
+-window.
+-
+-If the namespace, key, counts, or any entry is malformed, all credentials are
+-denied and the relay stays OFF.
+-
+-Production provisioning must enable encrypted NVS/flash encryption and must never commit a generated
+-credential CSV or key material to source control.
++`esp_fill_random()` generates a non-zero key. The firmware writes the key and
++zero counts through `NVS_READWRITE`, commits, closes, clears temporary key
++memory, reloads, and verifies both counts. It never prints or exports the key,
++never erases unrelated namespaces, and refuses to replace an existing store.
++
++After bootstrap, release BOOT to arm runtime RFID enrollment, then hold BOOT for
++three seconds to open its 30-second card window. Fingerprint enrollment is a
++separate active-high GPIO5 action and never changes the HMAC key.
++
++Malformed keys, counts, hashes, or pending-delete state deny every credential
++and keep the relay OFF. Production provisioning should enable NVS/flash
++encryption and must never commit generated key material to source control.
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/docs/FINGERPRINT_ENROLLMENT_IMPLEMENTATION.md /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/FINGERPRINT_ENROLLMENT_IMPLEMENTATION.md
+--- /mnt/data/node_rfid_finger_print_4_original/docs/FINGERPRINT_ENROLLMENT_IMPLEMENTATION.md	1970-01-01 00:00:00.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/FINGERPRINT_ENROLLMENT_IMPLEMENTATION.md	2026-07-19 15:46:21.982279921 +0000
+@@ -0,0 +1,35 @@
++# Fingerprint enrollment implementation
++
++GPIO5 is an externally driven active-high maintenance input: 0 V released and
++approximately 3.3 V pressed, with both ESP32 internal pulls disabled. The pure
++button FSM requires 50 ms stable press, 3000 ms continuous hold, emits once,
++and rearms only after 75 ms stable release.
++
++The fingerprint task owns GPIO5, TOUCH_OUT, and UART1. The access UI task remains
++the sole OLED/I2C owner; a one-element overwrite queue transfers only the latest
++maintenance state. An access-mode mutex blocks all RFID/fingerprint grants
++while maintenance owns the module, and the relay owner receives FORCE_OFF on
++entry and every exit.
++
++Enrollment gate:
++
++```text
++READY -> FE/FD resync -> 0x09 count -> 0x0D unused ID
++```
++
++Only a valid non-zero ID allows the three bounded stages:
++
++```text
++0x01(ID_H, ID_L, role=1) -> release -> 0x02 -> release -> 0x03
++```
++
++After final success, the ESP32 stores only HMAC-SHA256 of the two-byte
++big-endian ID, commits it before `fp_count`, and requires a fresh `0x09` count
++to increase. Failure triggers module delete plus local-hash rollback. A durable
++NVS deletion marker lets boot safely complete interrupted local deletion; an
++invalid transaction keeps authorization locked.
++
++Host tests cover button timing, frame construction/decoding, stage order,
++required release, timeout/error mapping, maintenance gating, NVS callback
++success/rollback behavior, zero-ID NO_MATCH, non-zero ID/role MATCH candidate,
++and undefined `0x83` denial. Hardware acceptance is still pending.
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/docs/HARDWARE_RUNTIME.md /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/HARDWARE_RUNTIME.md
+--- /mnt/data/node_rfid_finger_print_4_original/docs/HARDWARE_RUNTIME.md	2026-07-19 07:50:10.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/HARDWARE_RUNTIME.md	2026-07-19 15:46:21.830889547 +0000
+@@ -18,10 +18,11 @@
+ | TZM1026 pin 4 | module TX | GPIO15 (ESP RX) | Module TX -> ESP32 UART1 RX |
+ | TZM1026 pin 5 | module RX | GPIO16 (ESP TX) | Module RX <- ESP32 UART1 TX |
+ | TZM1026 pin 6 | GND | GND | Common ground |
+-| Enrollment | BOOT button | GPIO0 | Existing local enrollment input |
++| RFID enrollment | BOOT button | GPIO0 | Active-low on-board button; unchanged |
++| Fingerprint enrollment | external SIG | GPIO5 | Active-high module: released 0 V, pressed ~3.3 V, no internal pulls |
+ 
+ `include/board_pins.h` is the single source of truth. Its compile-time used-pin
+-mask must contain exactly 12 unique GPIOs; invalid output pins, duplicate
++mask must contain exactly 13 unique GPIOs; invalid output pins, duplicate
+ ownership, and invalid relay active levels fail the firmware build.
+ UART1 is fixed at 115200 baud, 8 data bits, no parity, and 1 stop bit (8N1).
+ 
+@@ -73,17 +74,22 @@
+ | Task | Priority | Stack | Core/affinity | Responsibility |
+ |---|---:|---:|---|---|
+ | `relay_owner` | 7 | 3072 | core 1 | only normal-runtime GPIO4 writer |
+-| `access_ui` | 6 | 6144 | core 1 | authorization, enrollment, OLED, relay requests |
++| `access_ui` | 6 | 6144 | core 1 | authorization, RFID enrollment, sole OLED owner, relay requests |
+ | `rfid` | 5 | 4096 | core 1 | exclusive SPI2/RC522 ownership and recovery |
+-| `fingerprint` | 5 | 4096 | core 1 | exclusive UART1/touch ownership and recovery |
++| `fingerprint` | 5 | 4096 | exclusive UART1/touch/GPIO5 ownership, recognition, maintenance and recovery |
+ | `gateway_upload` | 3 | 5120 | unpinned | bounded HTTP work isolated from local tasks |
+ | `network_supervisor` | 2 | 4096 | unpinned | bounded asynchronous Wi-Fi/BLE startup retries |
+ 
+ Credential events use an eight-entry non-blocking queue. Gateway events use a
+-four-entry non-blocking queue. Overflow is logged and never blocks a reader.
+-The relay uses its own four-entry command queue with safety-prioritized OFF
+-handling. Readiness uses a FreeRTOS event group; buses are never shared between
+-tasks.
++four-entry non-blocking queue. A one-element overwrite queue carries only the
++latest fingerprint-maintenance screen from the fingerprint owner to
++`access_ui`, so UART work never accesses I2C and only `access_ui` renders the
++OLED. Overflow is logged and never blocks a reader. The relay uses its own
++four-entry command queue with safety-prioritized OFF handling. Readiness and
++maintenance mode use a FreeRTOS event group. A credential-store mutex protects
++NVS/RAM allowlist updates, and an access-mode mutex prevents any RFID or
++fingerprint grant from racing a maintenance operation. Buses are never shared
++between owner tasks.
+ 
+ ## RFID physical-card session policy
+ 
+@@ -181,13 +187,16 @@
+ 
+ After a successful probe, command `0x0C` is sent only while the active-high
+ TOUCH_OUT input is asserted. Its bounded acquisition/ACK timeout is 3500 ms,
+-below the configured 5-second Task Watchdog deadline. The connected module has
+-returned Q3 `0x00` and Q3 `0x83`. Available F5 protocol revisions disagree
+-about the meaning of the `user_id=0/Q3=0x00` tuple, and the matching material
+-found so far does not define `0x83`. Therefore every structurally valid `0x0C`
+-response is logged as `UNVERIFIED_SEMANTICS` and is blocked from producing
+-MATCH, NO_USER, success, a fingerprint credential event, or relay activity.
+-No similarity score is fabricated.
++below the configured 5-second Task Watchdog deadline. The implemented SFM
++contract treats `user_id=0/Q3=0x00` as `NO_MATCH`, and treats a non-zero
++12-bit user ID with role `1..3` as a MATCH candidate. A candidate grants access
++only after HMAC-SHA256 of its two-byte big-endian user ID matches the local NVS
++allowlist; role/status alone can never unlock. Q3 `0x18` is interrupted. The
++observed Q3 `0x83`, out-of-range IDs, zero-ID/non-zero-role tuples, and all
++undefined combinations remain `UNVERIFIED_SEMANTICS` and are denied. The ACK
++contains no verified similarity score, so none is fabricated. These decoder
++rules are host-tested but still require physical post-enrollment validation on
++the connected module revision.
+ 
+ If the bounded `0x0C` transaction times out or is malformed, the driver sends
+ one valid unsupported `0xFE` frame as the documented acquisition interruption
+@@ -204,9 +213,39 @@
+ 
+ `CONFIG_ACCESS_TZM1026_HEX_LOG` enables bounded TX/RX hex logs (at most 32
+ received bytes) and defaults off. Enable it only for a bounded hardware capture.
+-No command `0x01`, `0x02`, or `0x03` enrollment implementation exists. Those
+-commands must remain absent until both a valid physical `0x09` ACK and a valid
+-physical touch-gated `0x0C` recognition ACK have been captured.
++
++## Fingerprint enrollment maintenance
++
++The external active-high GPIO5 button is sampled by the fingerprint owner.
++Press is debounced for 50 ms, a continuous 3000 ms hold emits exactly one
++request, and a stable 75 ms release is required before rearming. A button held
++at boot cannot trigger until it has first been released. GPIO0 remains dedicated
++to the existing RFID enrollment action.
++
++Maintenance first acquires the access-mode mutex and forces the relay OFF. It
++then requires READY, bounded FE/FD resynchronization, a valid `0x09` user count,
++and a valid `0x0D` non-zero unused user ID before command `0x01` can be sent.
++The 3C3R sequence is `0x01` with big-endian ID and role 1, then `0x02`, then
++`0x03`. Every stage has a bounded 3500 ms ACK wait; PLACE/REMOVE waits are
++bounded, debounced through TOUCH_OUT, and feed the Task Watchdog. A stable
++release is required between stages. Undefined statuses fail closed, and any
++failed sequence sends one verified FE interruption and requires recovery.
++
++Only after the module reports final enrollment success does the firmware store
++HMAC-SHA256 of the two-byte big-endian user ID. It commits the hash before
++`fp_count`, re-queries `0x09`, and succeeds only if the module count increased.
++If NVS storage or count verification fails, it displays ROLLBACK, attempts
++module command `0x04`, and removes the local hash. The delete ACK's user-ID echo
++semantics are not proven; its current verified contract is matching command,
++reserved byte zero, valid XOR, and success status. I am not sure whether this
++module revision echoes the deleted ID, so rollback stays fail-closed and
++physical deletion evidence is mandatory.
++
++OLED maintenance screens are passed through a one-element overwrite queue to
++`access_ui`; the fingerprint task never touches I2C. The relay is forced OFF on
++entry and every exit. A full success displays SUCCESS for three seconds and
++restarts the node; failures return to bounded recovery/READY without an
++automatic retry.
+ 
+ ## Failure isolation and recovery
+ 
+@@ -273,10 +312,10 @@
+ The 2026-07-19 bounded captures are recorded in
+ [`TM1026M_SERIAL_EVIDENCE.md`](TM1026M_SERIAL_EVIDENCE.md). They physically
+ prove the fixed-frame `0xFE` response, both TOUCH_OUT levels, the narrowly
+-compatible exact `0xFD/Q3=0x00` response, and a valid matching `0x09` ACK with
+-user count zero. Real-finger touch gating also physically issued `0x0C`, but
+-the observed complete response used undocumented Q3 `0x00`; another attempt
+-timed out and later produced a stale Q3 `0x18` frame. No valid MATCH, NO_USER,
+-or documented acquisition-failure response is proven. Fingerprint enrollment,
+-deletion, enumeration, persistent allowlisting, and post-reboot recognition
+-therefore remain gated and unimplemented.
++compatible exact `0xFD/Q3=0x00` response, a valid `0x09` ACK with user count
++zero, and touch-gated `0x0C` transport. The current enrollment, deletion,
++allowlisting, rollback, and recognition paths are implemented and host-tested,
++but they are not physically proven. Completion requires real `0x0D` and all
++three enrollment ACKs, increased count, post-reboot enrolled-finger MATCH,
++different-finger denial, and deletion/rollback captures. Q3 `0x83` remains
++undefined and denied.
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/docs/INTEGRATION_REPORT.md /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/INTEGRATION_REPORT.md
+--- /mnt/data/node_rfid_finger_print_4_original/docs/INTEGRATION_REPORT.md	1970-01-01 00:00:00.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/INTEGRATION_REPORT.md	2026-07-19 15:48:28.716642863 +0000
+@@ -0,0 +1,45 @@
++# Fingerprint integration validation report
++
++## Implemented
++
++- Active-high GPIO5 button FSM: 50 ms press debounce, 3000 ms continuous hold,
++  one request while held, 75 ms release rearm, no internal pulls.
++- Bounded TZM1026 `0x09`, `0x0D`, `0x01/0x02/0x03`, `0x04`, and verified
++  `0x0C` decoding paths without changing UART pins or startup handshake.
++- GPIO5 maintenance orchestration in the fingerprint owner task.
++- OLED state transfer to the sole I2C owner through a one-element overwrite
++  queue.
++- Relay fail-OFF exclusion against concurrent RFID/fingerprint grants.
++- Fingerprint HMAC allowlist enrollment/deletion under a credential-store mutex.
++- Power-loss-recoverable local fingerprint deletion transaction.
++- Rollback when NVS persistence or post-enrollment user-count verification
++  fails.
++
++## Validation performed in the review environment
++
++- `access_security_tests`: passed.
++- `rfid_session_tests`: passed.
++- `fingerprint_maintenance_tests`: passed.
++- Edited ESP-IDF integration units passed C11 syntax checks with
++  `-Wall -Wextra -Werror` against local API stubs.
++- Static audit found no application `malloc/calloc/realloc/free`, no new
++  hardcoded secrets, no duplicate GPIO ownership, and no new GPIO4 writer.
++
++A real PlatformIO/ESP-IDF link and flash were not possible in the review
++container because the ESP-IDF framework and Xtensa toolchain referenced by the
++uploaded machine-specific environment were not installed. Build and hardware
++validation must be run on the target development host.
++
++## Physical acceptance still required
++
++- valid `0x0D` unused-ID response;
++- all three enrollment ACKs and TOUCH_OUT release boundaries;
++- `0x09` count increase;
++- post-reboot enrolled-finger grant;
++- different-finger denial;
++- delete/rollback and removed-finger denial;
++- confirmation that Q3 `0x83` remains denied.
++
++I am not sure whether this TM1026M revision echoes the deleted user ID in the
++`0x04` ACK. The implementation validates framing, XOR, command, reserved byte,
++and success status only, and keeps rollback fail-closed.
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/docs/README.md /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/README.md
+--- /mnt/data/node_rfid_finger_print_4_original/docs/README.md	2026-07-19 07:48:04.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/README.md	2026-07-19 15:46:21.963020181 +0000
+@@ -1,37 +1,48 @@
+ # ESP32-S3 RFID + fingerprint access node
+ 
+-This PlatformIO/ESP-IDF firmware implements local-first access control with an
+-MFRC522 reader, TZM1026 fingerprint module, I2C status OLED, and a relay-module
+-input. Local credential processing and relay control do not depend on BLE,
+-Wi-Fi, the gateway, or event-upload success. Missing peripherals are isolated
+-and retried with capped exponential backoff.
+-
+-The authoritative wiring, electrical constraints, task/core plan, recovery
+-behavior, and verification boundary are documented in
+-[`HARDWARE_RUNTIME.md`](HARDWARE_RUNTIME.md). Credential-store provisioning is
+-documented in [`CREDENTIAL_STORE.md`](CREDENTIAL_STORE.md). The bounded
+-TM1026M hardware capture is recorded in
++Local-first ESP-IDF firmware for MFRC522 RFID, BIOSEC TM1026M fingerprint,
++SSD1306 OLED, and a relay-module input. Authorization and relay control do not
++depend on BLE, Wi-Fi, the gateway, or audit upload success. Peripheral failures
++are isolated with bounded retry/recovery and fail-OFF behavior.
++
++See [`HARDWARE_RUNTIME.md`](HARDWARE_RUNTIME.md),
++[`CREDENTIAL_STORE.md`](CREDENTIAL_STORE.md), and
+ [`TM1026M_SERIAL_EVIDENCE.md`](TM1026M_SERIAL_EVIDENCE.md).
+ 
+-Build and host-test commands:
++## Build and tests
+ 
+ ```sh
+-pio run -e esp32-s3-devkitc-1
+-cmake -S test -B /tmp/node-rfid-access-tests
++cmake -S test -B /tmp/node-rfid-access-tests -DCMAKE_BUILD_TYPE=Release
+ cmake --build /tmp/node-rfid-access-tests
+ ctest --test-dir /tmp/node-rfid-access-tests --output-on-failure
++~/.platformio/penv/bin/pio run -e esp32-s3-devkitc-1
+ ```
+ 
+-Flash and monitor the connected ESP32-S3 DevKitC-1:
++## Flash and monitor
++
++Verify `/dev/ttyACM0` is this ESP32-S3 before using it:
+ 
+ ```sh
+-pio run -e esp32-s3-devkitc-1 -t upload \
+-  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00
+-pio device monitor \
+-  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00 \
+-  --baud 115200 --dtr 0 --rts 0
++~/.platformio/penv/bin/pio run -e esp32-s3-devkitc-1 \
++  -t upload --upload-port /dev/ttyACM0
++~/.platformio/penv/bin/pio device monitor \
++  --port /dev/ttyACM0 --baud 115200 --dtr 0 --rts 0 --filter time
+ ```
+ 
+-The DTR/RTS settings are also pinned in `platformio.ini`. In particular, an
+-asserted DTR line can pull the ESP32-S3 BOOT/GPIO0 maintenance input low and
+-must not be allowed to open an enrollment window accidentally.
++The upload log must say `Using ESP-IDF factory app upload offset 0x20000`.
++DTR/RTS are pinned because the default monitor state can pull BOOT/GPIO0 low.
++Use the stable `/dev/serial/by-id/...` path instead when available.
++
++## Manual fingerprint enrollment
++
++Wire the verified active-high module button `VCC→3V3`, `GND→GND`, `SIG→GPIO5`.
++Boot normally, wait for TZM1026 READY and a loaded credential store, then hold
++GPIO5 for three seconds and release it. Follow OLED prompts `PLACE 1/3`,
++`REMOVE`, `PLACE 2/3`, `REMOVE`, `PLACE 3/3`. On full module ACK, NVS commit,
++and increased `0x09` count, SUCCESS is displayed for three seconds and the node
++restarts. Then test the enrolled finger and a different finger.
++
++This source implements and host-tests the flow, but physical completion is not
++claimed until real three-stage ACKs, count increase, post-reboot match,
++different-finger denial, and deletion/rollback evidence are captured. Q3
++`0x83` remains undefined and denied.
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/docs/TM1026M_SERIAL_EVIDENCE.md /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/TM1026M_SERIAL_EVIDENCE.md
+--- /mnt/data/node_rfid_finger_print_4_original/docs/TM1026M_SERIAL_EVIDENCE.md	2026-07-19 08:15:47.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/docs/TM1026M_SERIAL_EVIDENCE.md	2026-07-19 15:46:21.973889775 +0000
+@@ -205,3 +205,28 @@
+ exact connected-module enrollment command, stage parameters, release
+ requirements, page-ID encoding, privilege values, ACK results, and rollback
+ behavior remain unverified.
++
++## Integrated enrollment implementation boundary
++
++The firmware now contains a GPIO5-triggered, bounded 3C3R implementation based
++on the operator-supplied BIOSEC/SFM command table: `0x0D` unused ID,
++`0x01/0x02/0x03` enrollment, `0x04` delete, `0x09` count, and `0x0C`
++recognition. Every frame still requires exact markers, reserved byte zero, XOR,
++and matching command. Undefined tuples, including the physically observed
++Q3 `0x83`, remain denied.
++
++The implementation adds only host-tested protocol/maintenance logic; it does
++not retroactively prove the connected module's enrollment or recognition
++semantics. Physical acceptance still requires timestamped raw frames for:
++
++1. valid `0x0D` non-zero unused user ID;
++2. successful ACKs for all three enrollment stages with required releases;
++3. `0x09` count increase;
++4. the enrolled finger matching after restart and passing the NVS HMAC allowlist;
++5. a different finger producing denial;
++6. delete/rollback followed by count reduction and denial of the removed finger.
++
++The current delete ACK validation proves command `0x04`, structural validity,
++and success status. I am not sure whether this exact module revision echoes the
++deleted user ID in Q1/Q2; the code does not claim that it does, and rollback
++remains fail-closed until physical evidence resolves it.
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/src/credential_store.c /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/credential_store.c
+--- /mnt/data/node_rfid_finger_print_4_original/src/credential_store.c	2026-07-19 04:38:50.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/credential_store.c	2026-07-19 15:44:18.524066460 +0000
+@@ -13,6 +13,16 @@
+ #define KEY_HMAC_KEY "hmac_key"
+ #define KEY_RFID_COUNT "rfid_count"
+ #define KEY_FINGER_COUNT "fp_count"
++#define KEY_FP_DELETE_TXN "fp_del_txn"
++#define FP_DELETE_TXN_VERSION 1U
++#define MAX_FINGERPRINT_PAGE_ID 0x0FFFU
++
++typedef struct {
++    uint8_t version;
++    uint8_t target_index;
++    uint8_t last_index;
++    uint8_t reserved;
++} fingerprint_delete_txn_t;
+ 
+ static void secure_clear(void *value, size_t length)
+ {
+@@ -47,6 +57,121 @@
+     return true;
+ }
+ 
++static bool fingerprint_page_hash(const credential_store_t *store,
++                                  uint16_t page_id,
++                                  char out_hash[ACCESS_HASH_STRING_SIZE])
++{
++    if (store == NULL || !store->ready || out_hash == NULL ||
++            page_id == 0U || page_id > MAX_FINGERPRINT_PAGE_ID) {
++        return false;
++    }
++    const uint8_t raw_page_id[2] = {
++        (uint8_t)(page_id >> 8),
++        (uint8_t)(page_id & 0xFFU),
++    };
++    return access_credential_hmac_sha256(raw_page_id, sizeof(raw_page_id),
++            store->hmac_key, sizeof(store->hmac_key), out_hash,
++            ACCESS_HASH_STRING_SIZE);
++}
++
++static bool indexed_key(char *out, size_t out_size, const char *prefix,
++                        size_t index)
++{
++    if (out == NULL || out_size == 0 || prefix == NULL || index > 99U) {
++        return false;
++    }
++    int written = snprintf(out, out_size, "%s%02u", prefix, (unsigned)index);
++    return written > 0 && (size_t)written < out_size;
++}
++
++
++static esp_err_t complete_fingerprint_delete_transaction(
++        nvs_handle_t handle, const fingerprint_delete_txn_t *transaction)
++{
++    if (transaction == NULL ||
++            transaction->version != FP_DELETE_TXN_VERSION ||
++            transaction->reserved != 0U ||
++            transaction->target_index > transaction->last_index ||
++            transaction->last_index >= ACCESS_MAX_FINGERPRINT_CREDENTIALS) {
++        return ESP_ERR_INVALID_ARG;
++    }
++
++    uint8_t persisted_count = 0;
++    esp_err_t error = nvs_get_u8(handle, KEY_FINGER_COUNT, &persisted_count);
++    if (error != ESP_OK) return error;
++
++    const uint8_t old_count = (uint8_t)(transaction->last_index + 1U);
++    const uint8_t new_count = transaction->last_index;
++    char target_key[16];
++    char last_key[16];
++    if (!indexed_key(target_key, sizeof(target_key), "fp",
++                transaction->target_index) ||
++            !indexed_key(last_key, sizeof(last_key), "fp",
++                transaction->last_index)) {
++        return ESP_ERR_INVALID_ARG;
++    }
++
++    if (persisted_count == old_count) {
++        if (transaction->target_index != transaction->last_index) {
++            char last_hash[ACCESS_HASH_STRING_SIZE] = {0};
++            size_t length = sizeof(last_hash);
++            error = nvs_get_str(handle, last_key, last_hash, &length);
++            if (error == ESP_OK && !valid_hash_string(last_hash, length)) {
++                error = ESP_ERR_INVALID_STATE;
++            }
++            if (error == ESP_OK) error = nvs_set_str(handle, target_key, last_hash);
++            if (error == ESP_OK) error = nvs_commit(handle);
++            secure_clear(last_hash, sizeof(last_hash));
++            if (error != ESP_OK) return error;
++        }
++        error = nvs_set_u8(handle, KEY_FINGER_COUNT, new_count);
++        if (error == ESP_OK) error = nvs_commit(handle);
++        if (error != ESP_OK) return error;
++    } else if (persisted_count != new_count) {
++        return ESP_ERR_INVALID_STATE;
++    }
++
++    /* The count is already reduced, so the final key is outside the active
++     * range. Remove both the orphan and transaction marker in one commit. */
++    error = nvs_erase_key(handle, last_key);
++    if (error != ESP_OK && error != ESP_ERR_NVS_NOT_FOUND) return error;
++    error = nvs_erase_key(handle, KEY_FP_DELETE_TXN);
++    if (error != ESP_OK && error != ESP_ERR_NVS_NOT_FOUND) return error;
++    return nvs_commit(handle);
++}
++
++static bool recover_pending_fingerprint_delete(void)
++{
++    nvs_handle_t handle = 0;
++    esp_err_t error = nvs_open(AUTH_NAMESPACE, NVS_READONLY, &handle);
++    if (error != ESP_OK) return error == ESP_ERR_NVS_NOT_FOUND;
++
++    fingerprint_delete_txn_t transaction = {0};
++    size_t length = sizeof(transaction);
++    error = nvs_get_blob(handle, KEY_FP_DELETE_TXN, &transaction, &length);
++    nvs_close(handle);
++    if (error == ESP_ERR_NVS_NOT_FOUND) return true;
++    if (error != ESP_OK || length != sizeof(transaction)) {
++        if (error == ESP_OK) error = ESP_ERR_INVALID_SIZE;
++        ESP_LOGE(TAG, "Pending fingerprint deletion marker is invalid: %s; access remains locked",
++                esp_err_to_name(error));
++        return false;
++    }
++
++    error = nvs_open(AUTH_NAMESPACE, NVS_READWRITE, &handle);
++    if (error == ESP_OK) {
++        error = complete_fingerprint_delete_transaction(handle, &transaction);
++        nvs_close(handle);
++    }
++    if (error != ESP_OK) {
++        ESP_LOGE(TAG, "Pending fingerprint deletion recovery failed: %s; access remains locked",
++                esp_err_to_name(error));
++        return false;
++    }
++    ESP_LOGW(TAG, "Recovered interrupted fingerprint deletion transaction");
++    return true;
++}
++
+ static bool load_hashes(nvs_handle_t handle,
+                         const char *key_prefix,
+                         char hashes[][ACCESS_HASH_STRING_SIZE],
+@@ -76,6 +201,7 @@
+ 
+     if (store == NULL) return false;
+     memset(store, 0, sizeof(*store));
++    if (!recover_pending_fingerprint_delete()) return false;
+ 
+     esp_err_t error = nvs_open(AUTH_NAMESPACE, NVS_READONLY, &handle);
+     if (error != ESP_OK) {
+@@ -259,19 +385,127 @@
+                                             char *out_hash,
+                                             size_t out_hash_size)
+ {
+-    uint8_t raw_page_id[2] = {
+-        (uint8_t)(page_id >> 8),
+-        (uint8_t)(page_id & 0xFF),
+-    };
+-    if (store == NULL || !store->ready ||
+-            !access_credential_hmac_sha256(raw_page_id, sizeof(raw_page_id),
+-                    store->hmac_key, sizeof(store->hmac_key), out_hash, out_hash_size)) {
++    if (out_hash == NULL || out_hash_size < ACCESS_HASH_STRING_SIZE ||
++            !fingerprint_page_hash(store, page_id, out_hash)) {
+         return false;
+     }
+     return access_authorization_hash_matches(
+             out_hash, store->fingerprint_hashes, store->fingerprint_count);
+ }
+ 
++bool credential_store_enroll_fingerprint(credential_store_t *store,
++                                         uint16_t page_id,
++                                         bool *out_already_enrolled)
++{
++    if (out_already_enrolled != NULL) *out_already_enrolled = false;
++
++    char hash[ACCESS_HASH_STRING_SIZE] = {0};
++    if (!fingerprint_page_hash(store, page_id, hash)) return false;
++    if (access_authorization_hash_matches(hash, store->fingerprint_hashes,
++            store->fingerprint_count)) {
++        if (out_already_enrolled != NULL) *out_already_enrolled = true;
++        secure_clear(hash, sizeof(hash));
++        return true;
++    }
++    if (store->fingerprint_count >= ACCESS_MAX_FINGERPRINT_CREDENTIALS) {
++        ESP_LOGE(TAG, "Fingerprint allowlist is full (%u entries)",
++                (unsigned)ACCESS_MAX_FINGERPRINT_CREDENTIALS);
++        secure_clear(hash, sizeof(hash));
++        return false;
++    }
++
++    nvs_handle_t handle = 0;
++    esp_err_t error = nvs_open(AUTH_NAMESPACE, NVS_READWRITE, &handle);
++    char key[16];
++    bool key_ok = indexed_key(key, sizeof(key), "fp", store->fingerprint_count);
++    if (error == ESP_OK && key_ok) error = nvs_set_str(handle, key, hash);
++    if (error == ESP_OK) error = nvs_commit(handle);
++    if (error == ESP_OK) {
++        error = nvs_set_u8(handle, KEY_FINGER_COUNT,
++                (uint8_t)(store->fingerprint_count + 1U));
++    }
++    if (error == ESP_OK) error = nvs_commit(handle);
++    if (handle != 0) nvs_close(handle);
++    if (!key_ok || error != ESP_OK) {
++        ESP_LOGE(TAG, "Fingerprint enrollment persistence failed: %s",
++                key_ok ? esp_err_to_name(error) : "invalid NVS key");
++        secure_clear(hash, sizeof(hash));
++        return false;
++    }
++
++    memcpy(store->fingerprint_hashes[store->fingerprint_count], hash,
++            ACCESS_HASH_STRING_SIZE);
++    store->fingerprint_count++;
++    secure_clear(hash, sizeof(hash));
++    ESP_LOGI(TAG, "Enrolled fingerprint credential %u of %u page_id=redacted",
++            (unsigned)store->fingerprint_count,
++            (unsigned)ACCESS_MAX_FINGERPRINT_CREDENTIALS);
++    return true;
++}
++
++bool credential_store_delete_fingerprint(credential_store_t *store,
++                                         uint16_t page_id)
++{
++    char target_hash[ACCESS_HASH_STRING_SIZE] = {0};
++    if (!fingerprint_page_hash(store, page_id, target_hash)) return false;
++
++    size_t target_index = store->fingerprint_count;
++    for (size_t i = 0; i < store->fingerprint_count; i++) {
++        if (strcmp(target_hash, store->fingerprint_hashes[i]) == 0) {
++            target_index = i;
++            break;
++        }
++    }
++    secure_clear(target_hash, sizeof(target_hash));
++    if (target_index == store->fingerprint_count) return true;
++
++    const size_t last_index = store->fingerprint_count - 1U;
++    fingerprint_delete_txn_t transaction = {
++        .version = FP_DELETE_TXN_VERSION,
++        .target_index = (uint8_t)target_index,
++        .last_index = (uint8_t)last_index,
++        .reserved = 0U,
++    };
++
++    nvs_handle_t handle = 0;
++    esp_err_t error = nvs_open(AUTH_NAMESPACE, NVS_READWRITE, &handle);
++    bool transaction_committed = false;
++    if (error == ESP_OK) {
++        error = nvs_set_blob(handle, KEY_FP_DELETE_TXN, &transaction,
++                sizeof(transaction));
++    }
++    if (error == ESP_OK) error = nvs_commit(handle);
++    if (error == ESP_OK) {
++        transaction_committed = true;
++        error = complete_fingerprint_delete_transaction(handle, &transaction);
++    }
++    if (handle != 0) nvs_close(handle);
++
++    if (error != ESP_OK) {
++        if (transaction_committed) {
++            /* A durable transaction marker now exists. Stop authorization in
++             * this runtime; the next load will either finish it or remain
++             * locked. This prevents a power-loss duplicate from weakening a
++             * later delete of the moved credential. */
++            store->ready = false;
++        }
++        ESP_LOGE(TAG, "Fingerprint deletion persistence failed: %s; store_ready=%d",
++                esp_err_to_name(error), store->ready);
++        return false;
++    }
++
++    if (target_index != last_index) {
++        memcpy(store->fingerprint_hashes[target_index],
++                store->fingerprint_hashes[last_index], ACCESS_HASH_STRING_SIZE);
++    }
++    secure_clear(store->fingerprint_hashes[last_index],
++            ACCESS_HASH_STRING_SIZE);
++    store->fingerprint_count = last_index;
++    ESP_LOGI(TAG, "Deleted fingerprint credential; remaining=%u page_id=redacted",
++            (unsigned)store->fingerprint_count);
++    return true;
++}
++
+ void credential_store_clear_memory(credential_store_t *store)
+ {
+     if (store == NULL) return;
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/src/display_ssd1306.c /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/display_ssd1306.c
+--- /mnt/data/node_rfid_finger_print_4_original/src/display_ssd1306.c	2026-07-19 14:58:59.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/display_ssd1306.c	2026-07-19 15:34:45.505909159 +0000
+@@ -9,6 +9,7 @@
+ #include "esp_lcd_panel_vendor.h"
+ #include "esp_log.h"
+ 
++#include <stdio.h>
+ #include <string.h>
+ 
+ #define TAG "DISPLAY_SSD1306"
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/src/main.c /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/main.c
+--- /mnt/data/node_rfid_finger_print_4_original/src/main.c	2026-07-19 07:57:13.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/main.c	2026-07-19 15:35:47.412779093 +0000
+@@ -4,6 +4,8 @@
+ #include "board_pins.h"
+ #include "credential_store.h"
+ #include "display_ssd1306.h"
++#include "fingerprint_button.h"
++#include "fingerprint_maintenance.h"
+ #include "ingest_auth.h"
+ #include "mfrc522.h"
+ #include "nvs_config.h"
+@@ -15,13 +17,16 @@
+ #include "driver/gpio.h"
+ #include "esp_http_client.h"
+ #include "esp_log.h"
++#include "esp_system.h"
+ #include "esp_task_wdt.h"
+ #include "esp_timer.h"
+ #include "freertos/FreeRTOS.h"
+ #include "freertos/event_groups.h"
+ #include "freertos/queue.h"
++#include "freertos/semphr.h"
+ #include "freertos/task.h"
+ 
++#include <stdio.h>
+ #include <string.h>
+ #include <time.h>
+ 
+@@ -30,10 +35,12 @@
+ #define STATE_RFID_READY BIT0
+ #define STATE_FINGERPRINT_READY BIT1
+ #define STATE_BLE_READY BIT2
++#define STATE_FP_MAINTENANCE_ACTIVE BIT3
+ 
+ #define CREDENTIAL_QUEUE_LENGTH 8
+ #define RFID_DECISION_QUEUE_LENGTH 4
+ #define GATEWAY_QUEUE_LENGTH 4
++#define FP_UI_QUEUE_LENGTH 1
+ #define LOCAL_TASK_CORE 1
+ #define NETWORK_TASK_CORE tskNO_AFFINITY
+ 
+@@ -48,6 +55,8 @@
+ #define CREDENTIAL_BOOTSTRAP_ARM_WINDOW_MS 30000U
+ #define CREDENTIAL_BOOTSTRAP_HOLD_MS 8000U
+ #define CREDENTIAL_BOOTSTRAP_SAMPLE_MS 50U
++#define CREDENTIAL_STORE_MUTEX_TIMEOUT_MS 250U
++#define FP_MAINTENANCE_FINAL_SCREEN_MS 3000U
+ 
+ typedef enum {
+     CREDENTIAL_SOURCE_RFID = 0,
+@@ -83,16 +92,25 @@
+     char payload[1024];
+ } gateway_event_t;
+ 
++typedef struct {
++    bool active;
++    fp_maintenance_ui_t state;
++} fingerprint_ui_message_t;
++
+ static app_config_t s_config;
+ static credential_store_t s_credential_store;
+ static EventGroupHandle_t s_state_events;
+ static QueueHandle_t s_credential_queue;
+ static QueueHandle_t s_rfid_decision_queue;
+ static QueueHandle_t s_gateway_queue;
++static QueueHandle_t s_fp_ui_queue;
++static SemaphoreHandle_t s_credential_store_mutex;
++static SemaphoreHandle_t s_access_mode_mutex;
+ static bool s_relay_ready;
+ static bool s_provisioned;
+ static bool s_provisioning_requested;
+ static bool s_enroll_button_ready;
++static bool s_fp_enroll_button_ready;
+ static int64_t s_display_hold_until_ms;
+ 
+ static bool watchdog_subscribe(const char *task_name)
+@@ -157,6 +175,68 @@
+     return true;
+ }
+ 
++static bool configure_fp_enroll_button(void)
++{
++    gpio_config_t button_config = {
++        .pin_bit_mask = 1ULL << BOARD_FP_ENROLL_BUTTON_GPIO,
++        .mode = GPIO_MODE_INPUT,
++        .pull_up_en = GPIO_PULLUP_DISABLE,
++        .pull_down_en = GPIO_PULLDOWN_DISABLE,
++        .intr_type = GPIO_INTR_DISABLE,
++    };
++    esp_err_t error = gpio_config(&button_config);
++    if (error != ESP_OK) {
++        ESP_LOGW(TAG, "fingerprint enrollment button unavailable GPIO=%d: %s",
++                BOARD_FP_ENROLL_BUTTON_GPIO, esp_err_to_name(error));
++        return false;
++    }
++    ESP_LOGI(TAG, "fingerprint enrollment button GPIO=%d active_level=1 hold_ms=3000 internal_pulls=disabled",
++            BOARD_FP_ENROLL_BUTTON_GPIO);
++    return true;
++}
++
++static bool credential_store_lock(void)
++{
++    return s_credential_store_mutex != NULL &&
++            xSemaphoreTake(s_credential_store_mutex,
++                    pdMS_TO_TICKS(CREDENTIAL_STORE_MUTEX_TIMEOUT_MS)) == pdTRUE;
++}
++
++static void credential_store_unlock(void)
++{
++    if (s_credential_store_mutex != NULL) {
++        (void)xSemaphoreGive(s_credential_store_mutex);
++    }
++}
++
++static bool credential_store_ready_snapshot(void)
++{
++    if (!credential_store_lock()) return false;
++    bool ready = s_credential_store.ready;
++    credential_store_unlock();
++    return ready;
++}
++
++static bool fingerprint_maintenance_active(void)
++{
++    return s_state_events != NULL &&
++            (xEventGroupGetBits(s_state_events) &
++                    STATE_FP_MAINTENANCE_ACTIVE) != 0;
++}
++
++static void publish_fp_ui(bool active, fp_maintenance_ui_t state)
++{
++    if (s_fp_ui_queue == NULL) return;
++    fingerprint_ui_message_t message = {
++        .active = active,
++        .state = state,
++    };
++    if (xQueueOverwrite(s_fp_ui_queue, &message) != pdTRUE) {
++        ESP_LOGW(TAG, "fingerprint maintenance UI update dropped active=%d state=%d",
++                active, state);
++    }
++}
++
+ static bool startup_bootstrap_hold_completed(void)
+ {
+     if (!s_enroll_button_ready) return false;
+@@ -264,8 +344,10 @@
+             result == ACCESS_RESULT_GRANTED ? "granted" :
+             (result == ACCESS_RESULT_DENIED ? "denied" : "sensor_error"),
+             unlock_commanded);
+-    display_ssd1306_show_result(kind, result);
+-    s_display_hold_until_ms = esp_timer_get_time() / 1000 + 3000;
++    if (!fingerprint_maintenance_active()) {
++        display_ssd1306_show_result(kind, result);
++        s_display_hold_until_ms = esp_timer_get_time() / 1000 + 3000;
++    }
+ 
+     uint32_t sequence;
+     if (!nvs_config_next_access_sequence(&sequence)) {
+@@ -300,22 +382,36 @@
+             access_authorization_evaluate(sensor_status, allowlisted);
+     bool relay_commanded = false;
+     if (decision.should_unlock) {
+-        relay_request_result_t hold_result = s_relay_ready
+-                ? relay_hold_on_while_card_present() : RELAY_REQUEST_FAILED;
+-        if (hold_result == RELAY_REQUEST_FAILED) {
+-            decision.result = ACCESS_RESULT_SENSOR_ERROR;
++        bool mode_locked = s_access_mode_mutex != NULL &&
++                xSemaphoreTake(s_access_mode_mutex, 0) == pdTRUE;
++        if (!mode_locked) {
++            decision.result = ACCESS_RESULT_DENIED;
+             decision.should_unlock = false;
+             relay_force_off();
+-        } else if (hold_result == RELAY_REQUEST_ACCEPTED) {
+-            relay_request_result_t release_result =
+-                    relay_release_after_5000_ms();
+-            if (release_result == RELAY_REQUEST_FAILED) {
++        } else if (fingerprint_maintenance_active()) {
++            decision.result = ACCESS_RESULT_DENIED;
++            decision.should_unlock = false;
++            relay_force_off();
++            (void)xSemaphoreGive(s_access_mode_mutex);
++        } else {
++            relay_request_result_t hold_result = s_relay_ready
++                    ? relay_hold_on_while_card_present() : RELAY_REQUEST_FAILED;
++            if (hold_result == RELAY_REQUEST_FAILED) {
+                 decision.result = ACCESS_RESULT_SENSOR_ERROR;
+                 decision.should_unlock = false;
+                 relay_force_off();
+-            } else {
+-                relay_commanded = true;
++            } else if (hold_result == RELAY_REQUEST_ACCEPTED) {
++                relay_request_result_t release_result =
++                        relay_release_after_5000_ms();
++                if (release_result == RELAY_REQUEST_FAILED) {
++                    decision.result = ACCESS_RESULT_SENSOR_ERROR;
++                    decision.should_unlock = false;
++                    relay_force_off();
++                } else {
++                    relay_commanded = true;
++                }
+             }
++            (void)xSemaphoreGive(s_access_mode_mutex);
+         }
+         /* ALREADY_SATISFIED is an idempotent duplicate. It remains granted,
+          * does not reschedule another owner's release, and is never converted
+@@ -330,8 +426,14 @@
+     relay_force_off();
+     char hash[ACCESS_HASH_STRING_SIZE] = {0};
+     bool already_enrolled = false;
+-    bool enrolled = credential_store_enroll_rfid(&s_credential_store,
+-            uid, uid_length, hash, sizeof(hash), &already_enrolled);
++    bool enrolled = false;
++    if (credential_store_lock()) {
++        enrolled = credential_store_enroll_rfid(&s_credential_store,
++                uid, uid_length, hash, sizeof(hash), &already_enrolled);
++        credential_store_unlock();
++    } else {
++        ESP_LOGE(TAG, "RFID enrollment refused: credential-store mutex unavailable");
++    }
+     if (!enrolled) ESP_LOGE(TAG, "RFID enrollment failed; allowlist unchanged");
+     else ESP_LOGI(TAG, "RFID enrollment result=%s hash=%s",
+             already_enrolled ? "already_present" : "added", hash);
+@@ -351,7 +453,8 @@
+ }
+ 
+ static void handle_credential_event(const credential_event_t *event,
+-                                    bool enrollment_open)
++                                    bool enrollment_open,
++                                    bool fp_maintenance_active)
+ {
+     if (event->source == CREDENTIAL_SOURCE_RFID) {
+         if (event->rfid_event_kind == RFID_EVENT_OUTCOME) {
+@@ -367,22 +470,34 @@
+             .presentation_id = event->presentation_id,
+             .decision = RFID_SESSION_DECISION_DENIED,
+         };
++        if (fp_maintenance_active) {
++            relay_force_off();
++            ESP_LOGW(TAG, "RFID presentation denied during fingerprint maintenance presentation=%lu",
++                    (unsigned long)event->presentation_id);
++            (void)queue_rfid_decision(&decision);
++            return;
++        }
+         if (enrollment_open) {
+             enroll_presented_card(event->uid, event->uid_length);
+             decision.decision = RFID_SESSION_DECISION_ENROLLMENT_HANDLED;
+             (void)queue_rfid_decision(&decision);
+             return;
+         }
+-        if (!s_credential_store.ready) {
++        if (!credential_store_lock()) {
+             decision.decision = RFID_SESSION_DECISION_CREDENTIAL_ERROR;
+         } else {
+-            bool allowlisted = credential_store_authorize_rfid(
+-                    &s_credential_store, event->uid, event->uid_length,
+-                    decision.credential_hash,
+-                    sizeof(decision.credential_hash));
+-            decision.decision = allowlisted
+-                    ? RFID_SESSION_DECISION_AUTHORIZED
+-                    : RFID_SESSION_DECISION_DENIED;
++            if (!s_credential_store.ready) {
++                decision.decision = RFID_SESSION_DECISION_CREDENTIAL_ERROR;
++            } else {
++                bool allowlisted = credential_store_authorize_rfid(
++                        &s_credential_store, event->uid, event->uid_length,
++                        decision.credential_hash,
++                        sizeof(decision.credential_hash));
++                decision.decision = allowlisted
++                        ? RFID_SESSION_DECISION_AUTHORIZED
++                        : RFID_SESSION_DECISION_DENIED;
++            }
++            credential_store_unlock();
+         }
+         if (!queue_rfid_decision(&decision)) {
+             record_access_attempt(ACCESS_CREDENTIAL_RFID,
+@@ -394,10 +509,20 @@
+         return;
+     }
+ 
++    if (fp_maintenance_active) {
++        relay_force_off();
++        ESP_LOGW(TAG, "fingerprint access event ignored during maintenance");
++        return;
++    }
++
+     if (event->fingerprint_status == TZM1026_SCAN_MATCH) {
+         char hash[ACCESS_HASH_STRING_SIZE] = {0};
+-        bool allowlisted = credential_store_authorize_fingerprint(
+-                &s_credential_store, event->page_id, hash, sizeof(hash));
++        bool allowlisted = false;
++        if (credential_store_lock()) {
++            allowlisted = credential_store_authorize_fingerprint(
++                    &s_credential_store, event->page_id, hash, sizeof(hash));
++            credential_store_unlock();
++        }
+         process_fingerprint_attempt(ACCESS_SENSOR_CREDENTIAL,
+                 hash[0] == '\0' ? NULL : hash, allowlisted, event->match_score);
+     } else if (event->fingerprint_status == TZM1026_SCAN_NO_MATCH) {
+@@ -417,9 +542,16 @@
+     uint32_t display_backoff_ms = PERIPHERAL_RETRY_INITIAL_MS;
+     bool enroll_button_armed = s_enroll_button_ready &&
+             gpio_get_level(BOARD_ENROLL_BUTTON_GPIO) != 0;
++    bool fp_ui_active = false;
++    fp_maintenance_ui_t fp_ui_state = FP_MAINTENANCE_UI_START;
+ 
+     for (;;) {
+         int64_t now_ms = esp_timer_get_time() / 1000;
++        fingerprint_ui_message_t fp_ui_message;
++        while (xQueueReceive(s_fp_ui_queue, &fp_ui_message, 0) == pdTRUE) {
++            fp_ui_active = fp_ui_message.active;
++            fp_ui_state = fp_ui_message.state;
++        }
+         if (!display_ssd1306_is_ready() && now_ms >= next_display_retry_ms) {
+             if (display_ssd1306_init()) {
+                 display_backoff_ms = PERIPHERAL_RETRY_INITIAL_MS;
+@@ -435,6 +567,16 @@
+         bool rfid_ready = (states & STATE_RFID_READY) != 0;
+         bool fingerprint_ready = (states & STATE_FINGERPRINT_READY) != 0;
+         bool ble_ready = (states & STATE_BLE_READY) != 0;
++        bool fp_maintenance = (states & STATE_FP_MAINTENANCE_ACTIVE) != 0;
++
++        if (fp_maintenance && enroll_window_deadline_ms != 0) {
++            enroll_window_deadline_ms = 0;
++            relay_force_off();
++            ESP_LOGW(TAG, "RFID enrollment window closed for fingerprint maintenance");
++        }
++        if (fp_ui_active) {
++            display_ssd1306_show_fp_maintenance(fp_ui_state);
++        }
+ 
+         int enroll_button_level = s_enroll_button_ready
+                 ? gpio_get_level(BOARD_ENROLL_BUTTON_GPIO) : 1;
+@@ -444,8 +586,9 @@
+                 ESP_LOGI(TAG, "BOOT released after startup; runtime RFID enrollment action armed");
+             }
+             enroll_button_pressed_since_ms = 0;
+-        } else if (rfid_ready && s_credential_store.ready &&
+-                enroll_button_level == 0) {
++        } else if (!fp_maintenance && rfid_ready &&
++                enroll_button_level == 0 &&
++                credential_store_ready_snapshot()) {
+             if (enroll_button_pressed_since_ms == 0) enroll_button_pressed_since_ms = now_ms;
+             if (enroll_window_deadline_ms == 0 &&
+                     now_ms - enroll_button_pressed_since_ms >= BOARD_ENROLL_BUTTON_HOLD_MS) {
+@@ -464,16 +607,21 @@
+ 
+         credential_event_t event;
+         if (xQueueReceive(s_credential_queue, &event, pdMS_TO_TICKS(200)) == pdTRUE) {
+-            bool enrollment_open = enroll_window_deadline_ms != 0;
++            bool maintenance_now = fingerprint_maintenance_active();
++            bool enrollment_open = !maintenance_now &&
++                    enroll_window_deadline_ms != 0;
++            if (maintenance_now) enroll_window_deadline_ms = 0;
+             if (event.source == CREDENTIAL_SOURCE_RFID &&
+                     event.rfid_event_kind == RFID_EVENT_PRESENTED &&
+                     enrollment_open) {
+                 enroll_window_deadline_ms = 0;
+             }
+-            handle_credential_event(&event, enrollment_open);
++            handle_credential_event(&event, enrollment_open, maintenance_now);
+             memset(&event, 0, sizeof(event));
+         } else if (now_ms >= s_display_hold_until_ms) {
+-            if (enroll_window_deadline_ms != 0) {
++            if (fp_ui_active) {
++                display_ssd1306_show_fp_maintenance(fp_ui_state);
++            } else if (enroll_window_deadline_ms != 0) {
+                 display_ssd1306_show_enroll_open();
+             } else if (!rfid_ready && !fingerprint_ready) {
+                 display_ssd1306_show_no_reader();
+@@ -522,11 +670,31 @@
+ 
+         rfid_decision_message_t decision;
+         while (xQueueReceive(s_rfid_decision_queue, &decision, 0) == pdTRUE) {
++            bool access_mode_locked = false;
++            if (decision.decision == RFID_SESSION_DECISION_AUTHORIZED) {
++                access_mode_locked = s_access_mode_mutex != NULL &&
++                        xSemaphoreTake(s_access_mode_mutex, 0) == pdTRUE;
++                if (!access_mode_locked || fingerprint_maintenance_active()) {
++                    if (access_mode_locked) {
++                        (void)xSemaphoreGive(s_access_mode_mutex);
++                        access_mode_locked = false;
++                    }
++                    decision.decision = RFID_SESSION_DECISION_DENIED;
++                    memset(decision.credential_hash, 0,
++                            sizeof(decision.credential_hash));
++                    relay_force_off();
++                    ESP_LOGW(TAG, "RFID authorization suppressed by fingerprint maintenance presentation=%lu",
++                            (unsigned long)decision.presentation_id);
++                }
++            }
+             rfid_session_state_t previous_state = session.state;
+             rfid_session_actions_t actions = rfid_session_decide(&session,
+                     decision.presentation_id, decision.decision,
+                     esp_timer_get_time());
+             if (actions == RFID_SESSION_ACTION_NONE) {
++                if (access_mode_locked) {
++                    (void)xSemaphoreGive(s_access_mode_mutex);
++                }
+                 ESP_LOGW(TAG, "RFID stale decision ignored presentation=%lu state=%s",
+                         (unsigned long)decision.presentation_id,
+                         rfid_session_state_name(session.state));
+@@ -586,6 +754,9 @@
+                 }
+                 memset(&outcome, 0, sizeof(outcome));
+             }
++            if (access_mode_locked) {
++                (void)xSemaphoreGive(s_access_mode_mutex);
++            }
+             if (previous_state != session.state) {
+                 ESP_LOGI(TAG, "RFID session state=%s -> %s presentation=%lu",
+                         rfid_session_state_name(previous_state),
+@@ -728,6 +899,97 @@
+     *state = next;
+ }
+ 
++static void fp_maintenance_relay_off(void *context)
++{
++    (void)context;
++    relay_force_off();
++}
++
++static bool fp_maintenance_module_ready(void *context)
++{
++    (void)context;
++    return tzm1026_is_ready();
++}
++
++static bool fp_maintenance_resync(void *context)
++{
++    (void)context;
++    return tzm1026_recover();
++}
++
++static bool fp_maintenance_get_user_count(void *context, uint16_t *out_count)
++{
++    (void)context;
++    return tzm1026_get_user_count(out_count);
++}
++
++static bool fp_maintenance_get_unused_user_id(void *context,
++                                              uint16_t *out_user_id)
++{
++    (void)context;
++    return tzm1026_get_unused_user_id(out_user_id);
++}
++
++static void fp_maintenance_show(void *context, fp_maintenance_ui_t state)
++{
++    (void)context;
++    publish_fp_ui(true, state);
++    ESP_LOGI(TAG, "fingerprint maintenance ui_state=%d", state);
++}
++
++static tzm1026_op_status_t fp_maintenance_enroll(void *context,
++                                                uint16_t user_id)
++{
++    (void)context;
++    return tzm1026_enroll_3c3r(user_id, fp_maintenance_show, NULL);
++}
++
++static bool fp_maintenance_delete_module_user(void *context, uint16_t user_id)
++{
++    (void)context;
++    if (!tzm1026_is_ready() && !tzm1026_recover()) return false;
++    return tzm1026_delete_user(user_id);
++}
++
++static bool fp_maintenance_store_enroll(void *context, uint16_t user_id,
++                                        bool *out_already_enrolled)
++{
++    (void)context;
++    if (!credential_store_lock()) return false;
++    bool result = credential_store_enroll_fingerprint(&s_credential_store,
++            user_id, out_already_enrolled);
++    credential_store_unlock();
++    return result;
++}
++
++static bool fp_maintenance_store_delete(void *context, uint16_t user_id)
++{
++    (void)context;
++    if (!credential_store_lock()) return false;
++    bool result = credential_store_delete_fingerprint(&s_credential_store,
++            user_id);
++    credential_store_unlock();
++    return result;
++}
++
++static fp_maintenance_result_t run_fingerprint_maintenance(void)
++{
++    const fp_maintenance_ops_t operations = {
++        .ctx = NULL,
++        .relay_force_off = fp_maintenance_relay_off,
++        .module_ready = fp_maintenance_module_ready,
++        .resync = fp_maintenance_resync,
++        .get_user_count = fp_maintenance_get_user_count,
++        .get_unused_user_id = fp_maintenance_get_unused_user_id,
++        .enroll_3c3r = fp_maintenance_enroll,
++        .delete_module_user = fp_maintenance_delete_module_user,
++        .store_enroll = fp_maintenance_store_enroll,
++        .store_delete = fp_maintenance_store_delete,
++        .show = fp_maintenance_show,
++    };
++    return fp_maintenance_run_enrollment(&operations);
++}
++
+ static void fingerprint_task(void *context)
+ {
+     (void)context;
+@@ -739,6 +1001,8 @@
+     int stable_touch_level = -2;
+     int64_t observed_since_ms = 0;
+     int64_t last_stack_log_ms = 0;
++    fingerprint_button_t enrollment_button;
++    fingerprint_button_init(&enrollment_button);
+ 
+     for (;;) {
+         if (state == FINGERPRINT_OFFLINE) {
+@@ -799,6 +1063,74 @@
+                             : "bounded resynchronization and probe valid");
+         }
+ 
++        int fp_button_level = s_fp_enroll_button_ready
++                ? gpio_get_level(BOARD_FP_ENROLL_BUTTON_GPIO) : 0;
++        bool enrollment_requested = fingerprint_button_poll(&enrollment_button,
++                fp_button_level, esp_timer_get_time());
++        if (enrollment_requested) {
++            bool store_ready = credential_store_ready_snapshot();
++            if (state != FINGERPRINT_READY || !tzm1026_is_ready() ||
++                    !store_ready) {
++                relay_force_off();
++                ESP_LOGW(TAG, "fingerprint enrollment request refused state=%s module_ready=%d credential_store_ready=%d",
++                        fingerprint_state_name(state), tzm1026_is_ready(),
++                        store_ready);
++            } else {
++                bool maintenance_lock_acquired = s_access_mode_mutex != NULL &&
++                        xSemaphoreTake(s_access_mode_mutex,
++                                pdMS_TO_TICKS(CREDENTIAL_STORE_MUTEX_TIMEOUT_MS)) == pdTRUE;
++                if (!maintenance_lock_acquired) {
++                    relay_force_off();
++                    ESP_LOGW(TAG, "fingerprint enrollment request refused: access mode busy");
++                    continue;
++                }
++                relay_force_off();
++                xEventGroupSetBits(s_state_events,
++                        STATE_FP_MAINTENANCE_ACTIVE);
++                publish_fp_ui(true, FP_MAINTENANCE_UI_START);
++                ESP_LOGI(TAG, "fingerprint enrollment requested by GPIO%d hold_ms=3000",
++                        BOARD_FP_ENROLL_BUTTON_GPIO);
++
++                fp_maintenance_result_t result =
++                        run_fingerprint_maintenance();
++                relay_force_off();
++                ESP_LOGI(TAG, "fingerprint maintenance result=%d module_ready=%d",
++                        result, tzm1026_is_ready());
++                delay_with_watchdog(FP_MAINTENANCE_FINAL_SCREEN_MS,
++                        watchdog_registered);
++
++                if (result == FP_MAINTENANCE_SUCCESS) {
++                    ESP_LOGI(TAG, "fingerprint enrollment persisted and verified; restarting node");
++                    esp_restart();
++                }
++
++                publish_fp_ui(false, FP_MAINTENANCE_UI_FAILED);
++                xEventGroupClearBits(s_state_events,
++                        STATE_FP_MAINTENANCE_ACTIVE);
++                (void)xSemaphoreGive(s_access_mode_mutex);
++
++                int level = tzm1026_touch_level();
++                observed_touch_level = level;
++                stable_touch_level = level;
++                observed_since_ms = esp_timer_get_time() / 1000;
++                if (!tzm1026_is_ready()) {
++                    xEventGroupClearBits(s_state_events,
++                            STATE_FINGERPRINT_READY);
++                    fingerprint_set_state(&state, FINGERPRINT_RECOVERING,
++                            "maintenance left module unsynchronized");
++                } else {
++                    fingerprint_set_state(&state,
++                            level == BOARD_TZM_TOUCH_ACTIVE_LEVEL
++                                    ? FINGERPRINT_WAIT_FINGER_RELEASE
++                                    : FINGERPRINT_READY,
++                            level == BOARD_TZM_TOUCH_ACTIVE_LEVEL
++                                    ? "maintenance complete; require finger release"
++                                    : "maintenance complete");
++                }
++                continue;
++            }
++        }
++
+         int64_t now_ms = esp_timer_get_time() / 1000;
+         int touch_level = tzm1026_touch_level();
+         if (touch_level != observed_touch_level) {
+@@ -947,6 +1279,8 @@
+     ESP_LOGI(TAG, "GPIO MAP TZM1026 TOUCH=%d ESP_TX=%d->module_RX ESP_RX=%d<-module_TX baud=%d",
+             BOARD_TZM_TOUCH_OUT_GPIO, BOARD_TZM_ESP_TX_GPIO,
+             BOARD_TZM_ESP_RX_GPIO, BOARD_TZM_BAUD_RATE);
++    ESP_LOGI(TAG, "GPIO MAP enrollment RFID_BOOT=%d(active_low) FP_BUTTON=%d(active_high hold_ms=3000)",
++            BOARD_ENROLL_BUTTON_GPIO, BOARD_FP_ENROLL_BUTTON_GPIO);
+ }
+ 
+ void app_main(void)
+@@ -968,8 +1302,14 @@
+     s_rfid_decision_queue = xQueueCreate(RFID_DECISION_QUEUE_LENGTH,
+             sizeof(rfid_decision_message_t));
+     s_gateway_queue = xQueueCreate(GATEWAY_QUEUE_LENGTH, sizeof(gateway_event_t));
++    s_fp_ui_queue = xQueueCreate(FP_UI_QUEUE_LENGTH,
++            sizeof(fingerprint_ui_message_t));
++    s_credential_store_mutex = xSemaphoreCreateMutex();
++    s_access_mode_mutex = xSemaphoreCreateMutex();
+     if (s_state_events == NULL || s_credential_queue == NULL ||
+-            s_rfid_decision_queue == NULL || s_gateway_queue == NULL) {
++            s_rfid_decision_queue == NULL || s_gateway_queue == NULL ||
++            s_fp_ui_queue == NULL || s_credential_store_mutex == NULL ||
++            s_access_mode_mutex == NULL) {
+         ESP_LOGE(TAG, "runtime primitive allocation failed; relay forced OFF");
+         relay_force_off();
+         return;
+@@ -977,6 +1317,7 @@
+ 
+     bool nvs_ready = nvs_config_init();
+     s_enroll_button_ready = configure_enroll_button();
++    s_fp_enroll_button_ready = configure_fp_enroll_button();
+     bool config_loaded = nvs_ready && nvs_config_load(&s_config);
+     if (!config_loaded) {
+         memset(&s_config, 0, sizeof(s_config));
+diff -ruN '--exclude=.pio' '--exclude=.pio-venv' '--exclude=.host-test-build' '--exclude=.codegraph' '--exclude=build' '--exclude=build_ci' '--exclude=build_final' /mnt/data/node_rfid_finger_print_4_original/src/tzm1026.c /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/tzm1026.c
+--- /mnt/data/node_rfid_finger_print_4_original/src/tzm1026.c	2026-07-19 14:58:42.000000000 +0000
++++ /mnt/data/node_rfid_finger_print_4_work/node_rfid_finger_print/src/tzm1026.c	2026-07-19 15:35:36.560017526 +0000
+@@ -851,12 +851,6 @@
+     sfm_transaction_status_t transaction = execute_command(
+             frame, SFM_ENROLL_STAGE_TIMEOUT_MS, out_ack);
+     if (transaction == SFM_TRANSACTION_OK) return TZM1026_ENROLL_IO_OK;
+-    /* Abort any in-flight acquisition and force bounded recovery before the
+-     * module is trusted again, exactly like a failed recognition. */
+-    bool interrupted = interrupt_acquisition();
+-    s_initialized = false;
+-    ESP_LOGW(TAG, "enroll command=0x%02X aborted=%d ready=0 recovery_required=1",
+-            frame[1], interrupted);
+     return transaction == SFM_TRANSACTION_TIMEOUT
+             ? TZM1026_ENROLL_IO_TIMEOUT : TZM1026_ENROLL_IO_ERROR;
+ }
+@@ -880,6 +874,16 @@
+      * stage may be acquiring, so the UART is never deleted mid-acquisition. */
+     s_command_in_progress = true;
+     tzm1026_op_status_t status = tzm1026_enroll_3c3r_run(&io, user_id);
++    if (status != TZM1026_OP_SUCCESS) {
++        /* A failed or cancelled multi-stage enrollment may leave acquisition
++         * state in the module even when a structurally valid error ACK was
++         * received. Use the verified FE interruption once, then require the
++         * owner task to re-run bounded FE/FD/09 recovery before recognition. */
++        bool interrupted = interrupt_acquisition();
++        s_initialized = false;
++        ESP_LOGW(TAG, "enroll 3C3R user_id=%u status=%d interrupted=%d ready=0 recovery_required=1",
++                user_id, status, interrupted);
++    }
+     s_command_in_progress = false;
+     ESP_LOGI(TAG, "enroll 3C3R user_id=%u status=%d", user_id, status);
+     return status;

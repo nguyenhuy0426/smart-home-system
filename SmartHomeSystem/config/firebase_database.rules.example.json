@@ -11,6 +11,24 @@
             ".validate": "newData.hasChildren(['role']) && (newData.child('role').val() === 'home_member' || newData.child('role').val() === 'gateway_service' || newData.child('role').val() === 'access_admin' || newData.child('role').val() === 'device_admin')"
           }
         },
+        "rooms": {
+          "$roomId": {
+            ".write": "auth != null && root.child('homes').child($homeId).child('members').child(auth.uid).child('role').val() === 'device_admin'",
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length > 0 && newData.val().length <= 100) || (newData.hasChildren(['label']) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 100)"
+          }
+        },
+        "roomCameras": {
+          "$roomId": {
+            ".write": "auth != null && root.child('homes').child($homeId).child('members').child(auth.uid).child('role').val() === 'device_admin'",
+            ".validate": "!newData.exists() || (root.child('homes').child($homeId).child('rooms').child($roomId).exists() && newData.hasChildren(['rtspUrl', 'updatedBy', 'updatedAtEpochMs']))",
+            "rtspUrl": {
+              ".validate": "newData.isString() && newData.val().length <= 2048 && newData.val().matches(/^rtsp:\\/\\/.+/)"
+            },
+            "updatedBy": { ".validate": "newData.val() === auth.uid" },
+            "updatedAtEpochMs": { ".validate": "newData.isNumber() && newData.val() > 0" },
+            "$other": { ".validate": false }
+          }
+        },
         "nodes": {
           "$nodeId": {
             ".write": "auth != null && root.child('homes').child($homeId).child('members').child(auth.uid).child('role').val() === 'gateway_service'",

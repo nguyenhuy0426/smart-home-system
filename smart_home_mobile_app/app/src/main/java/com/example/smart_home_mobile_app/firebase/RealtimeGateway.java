@@ -9,6 +9,8 @@ public interface RealtimeGateway {
 
     void writeValue(String path, Object value, WriteCallback callback);
 
+    void update(Map<String, Object> pathValues, WriteCallback callback);
+
     interface Listener {
         void onData(Object value);
 

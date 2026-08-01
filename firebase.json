@@ -7,6 +7,9 @@
     "runtime": "nodejs20"
   },
   "emulators": {
+    "database": {
+      "port": 9000
+    },
     "firestore": {
       "port": 8080
     },

@@ -21,7 +21,7 @@ public final class RtspUrlValidator {
                     || uri.getHost() == null || uri.getHost().trim().isEmpty()) {
                 throw invalidUrl();
             }
-            return trimmed;
+            return "rtsp" + trimmed.substring(uri.getScheme().length());
         } catch (URISyntaxException error) {
             throw invalidUrl();
         }

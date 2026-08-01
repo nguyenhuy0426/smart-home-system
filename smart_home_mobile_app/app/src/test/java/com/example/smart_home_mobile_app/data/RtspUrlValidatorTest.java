@@ -9,9 +9,20 @@ import org.junit.Test;
 public class RtspUrlValidatorTest {
 
     @Test
-    public void acceptsAnonymousAndCredentialRtspUrls() {
+    public void acceptsAnonymousRtspUrl() {
         assertEquals("rtsp://203.0.113.8:8554/live",
                 RtspUrlValidator.validate("  rtsp://203.0.113.8:8554/live  "));
+    }
+
+    @Test
+    public void normalizesOnlyMixedCaseSchemeToLowercase() {
+        assertEquals("rtsp://User:SeCrEt@Cam.Example:8554/Live?Token=AbC",
+                RtspUrlValidator.validate(
+                        "  RTSP://User:SeCrEt@Cam.Example:8554/Live?Token=AbC  "));
+    }
+
+    @Test
+    public void leavesLowercaseCredentialUrlUnchanged() {
         assertEquals("rtsp://admin:secret@example.test:554/Streaming/Channels/101",
                 RtspUrlValidator.validate(
                         "rtsp://admin:secret@example.test:554/Streaming/Channels/101"));

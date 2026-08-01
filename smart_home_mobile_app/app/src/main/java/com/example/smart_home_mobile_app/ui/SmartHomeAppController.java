@@ -10,6 +10,7 @@ import com.example.smart_home_mobile_app.auth.AuthUser;
 import com.example.smart_home_mobile_app.auth.FirebaseAuthAdapter;
 import com.example.smart_home_mobile_app.auth.GoogleCredentialSignIn;
 import com.example.smart_home_mobile_app.auth.SecureSessionStore;
+import com.example.smart_home_mobile_app.camera.RoomCameraAccess;
 import com.example.smart_home_mobile_app.data.FakeData;
 import com.example.smart_home_mobile_app.data.HomeUiState;
 import com.example.smart_home_mobile_app.data.LoadStatus;
@@ -24,6 +25,7 @@ import com.example.smart_home_mobile_app.repository.HomeIdStore;
 import com.example.smart_home_mobile_app.repository.HomeManagementRepository;
 import com.example.smart_home_mobile_app.repository.HomeRepository;
 import com.example.smart_home_mobile_app.repository.RoomRepository;
+import com.example.smart_home_mobile_app.repository.RoomCameraRepository;
 import com.example.smart_home_mobile_app.repository.UserHomesRepository;
 import com.example.smart_home_mobile_app.repository.UserHomesRepository.HomeListItem;
 
@@ -48,6 +50,11 @@ public class SmartHomeAppController {
         void onResult(String value, String errorMessage);
     }
 
+    public interface CameraActionCallback {
+        /** {@code errorMessage} is null on success. */
+        void onResult(String errorMessage);
+    }
+
     private static final Set<String> ACCESS_COMMANDS =
             new HashSet<>(Arrays.asList("unlock", "open_door"));
 
@@ -57,6 +64,7 @@ public class SmartHomeAppController {
     private HomeRepository homeRepository;
     private CommandRepository commandRepository;
     private RoomRepository roomRepository;
+    private RoomCameraRepository roomCameraRepository;
     private DeviceRepository deviceRepository;
     private HomeManagementRepository homeManagementRepository;
     private UserHomesRepository userHomesRepository;
@@ -98,6 +106,7 @@ public class SmartHomeAppController {
                 homeRepository = new HomeRepository(gateway);
                 commandRepository = new CommandRepository(gateway);
                 roomRepository = new RoomRepository(gateway);
+                roomCameraRepository = new RoomCameraRepository(gateway);
                 deviceRepository = new DeviceRepository(gateway);
                 homeManagementRepository = new HomeManagementRepository(services.auth, services.database);
                 userHomesRepository = new UserHomesRepository(gateway);
@@ -157,6 +166,11 @@ public class SmartHomeAppController {
 
     public boolean isPreviewMode() {
         return previewMode;
+    }
+
+    public boolean canConfigureRoomCamera() {
+        return !previewMode && homeState.snapshot != null
+                && RoomCameraAccess.canConfigure(homeState.snapshot.home.role);
     }
 
     public void signIn(String email, String password) {
@@ -499,6 +513,100 @@ public class SmartHomeAppController {
             commandMessage = "Không xóa được thiết bị: " + error.getMessage();
             notifyListeners();
         }
+    }
+
+    public void saveRoomCamera(String roomId, String rtspUrl, CameraActionCallback callback) {
+        if (!canActOnRoomCamera(roomId, callback)) return;
+
+        commandMessage = "Đang lưu cấu hình camera...";
+        notifyListeners();
+        try {
+            roomCameraRepository.save(selectedHomeId, roomId, authState.user.uid, rtspUrl, error -> {
+                if (error == null) {
+                    commandMessage = "Đã lưu cấu hình camera";
+                    notifyListeners();
+                    notifyCameraAction(callback, null);
+                } else {
+                    failCameraAction(callback, "Không thể lưu cấu hình camera");
+                }
+            });
+        } catch (IllegalArgumentException error) {
+            failCameraAction(callback, "Không thể lưu cấu hình camera");
+        }
+    }
+
+    public void removeRoomCamera(String roomId, CameraActionCallback callback) {
+        if (!canActOnRoomCamera(roomId, callback)) return;
+        if (homeState.snapshot.cameraForRoom(roomId) == null) {
+            failCameraAction(callback, "Camera chưa được cấu hình cho phòng này");
+            return;
+        }
+
+        commandMessage = "Đang xóa cấu hình camera...";
+        notifyListeners();
+        try {
+            roomCameraRepository.delete(selectedHomeId, roomId, error -> {
+                if (error == null) {
+                    commandMessage = "Đã xóa cấu hình camera";
+                    notifyListeners();
+                    notifyCameraAction(callback, null);
+                } else {
+                    failCameraAction(callback, "Không thể xóa cấu hình camera");
+                }
+            });
+        } catch (IllegalArgumentException error) {
+            failCameraAction(callback, "Không thể xóa cấu hình camera");
+        }
+    }
+
+    private boolean canActOnRoomCamera(String roomId, CameraActionCallback callback) {
+        if (previewMode) {
+            failCameraAction(callback, "Không thể cấu hình camera trong chế độ xem thử");
+            return false;
+        }
+        if (authState.user == null) {
+            failCameraAction(callback, "Bạn cần đăng nhập trước khi cấu hình camera");
+            return false;
+        }
+        if (selectedHomeId == null) {
+            failCameraAction(callback, "Chưa chọn Home ID nên chưa thể cấu hình camera");
+            return false;
+        }
+        if (homeState.snapshot == null) {
+            failCameraAction(callback, "Chưa thể cấu hình camera vì nhà chưa được tải");
+            return false;
+        }
+        if (!hasExactRoom(roomId)) {
+            failCameraAction(callback, "Phòng không tồn tại hoặc chưa được tải");
+            return false;
+        }
+        if (!RoomCameraAccess.canConfigure(homeState.snapshot.home.role)) {
+            failCameraAction(callback, "Tài khoản cần quyền device_admin để cấu hình camera");
+            return false;
+        }
+        if (roomCameraRepository == null) {
+            failCameraAction(callback, "Firebase chưa sẵn sàng nên chưa thể cấu hình camera");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean hasExactRoom(String roomId) {
+        if (roomId == null) return false;
+        for (RoomSummary room : homeState.snapshot.rooms) {
+            if (roomId.equals(room.roomId)) return true;
+        }
+        return false;
+    }
+
+    private void failCameraAction(CameraActionCallback callback, String errorMessage) {
+        commandMessage = errorMessage;
+        notifyListeners();
+        notifyCameraAction(callback, errorMessage);
+    }
+
+    private void notifyCameraAction(CameraActionCallback callback, String errorMessage) {
+        if (callback != null) callback.onResult(errorMessage);
     }
 
     private boolean canManageDevices(String actionLabel) {

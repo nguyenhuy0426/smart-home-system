@@ -63,6 +63,7 @@ dependencies {
     implementation libs.activity
     implementation libs.fragment
     implementation libs.recyclerview
+    implementation libs.libvlc
 
     implementation 'com.google.firebase:firebase-auth:23.1.0'
     implementation 'com.google.firebase:firebase-database:21.0.0'

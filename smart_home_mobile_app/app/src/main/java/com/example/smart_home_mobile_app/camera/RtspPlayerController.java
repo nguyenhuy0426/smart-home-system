@@ -4,22 +4,31 @@ import com.example.smart_home_mobile_app.data.RoomCameraConfig;
 
 import org.videolan.libvlc.util.VLCVideoLayout;
 
+import java.util.Objects;
+
 /**
  * Lifecycle boundary around a single RTSP playback session.
  *
  * <p>The coordinator owns exactly one {@link RtspPlaybackEngine}, applies the network policy,
  * and exposes app-level state. The RTSP URL is kept private: it reaches the engine only and
  * never appears in a listener message, an exception, or {@code toString()}.
+ *
+ * <p><b>Threading:</b> this class is not synchronized. Every public method and every
+ * {@link RtspPlaybackEngine.Listener} callback must be invoked on the main thread, which is the
+ * contract both {@code ConnectivityMonitor} and the LibVLC adapter are required to honor.
  */
 public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
 
-    /** Fixed, secret-free messages surfaced with {@link CameraPlaybackState#ERROR}. */
+    /**
+     * Fixed, secret-free messages taken from the approved error catalog in
+     * {@code docs/superpowers/specs/2026-08-01-room-rtsp-camera-design.md}. An engine failure
+     * the app cannot attribute reuses the generic message rather than guessing a cause.
+     */
     private static final String OFFLINE_MESSAGE = "Không có kết nối mạng";
-    private static final String CONNECTION_LOST_MESSAGE = "Mất kết nối tới camera";
-    private static final String CONNECTION_FAILED_MESSAGE = "Không thể kết nối tới camera";
+    private static final String CONNECTION_FAILED_MESSAGE = "Không thể kết nối camera";
     private static final String NO_VIDEO_MESSAGE = "Camera không trả về hình ảnh";
-    private static final String UNSUPPORTED_MESSAGE = "Định dạng camera không được hỗ trợ";
-    private static final String UNKNOWN_FAILURE_MESSAGE = "Không thể phát camera";
+    private static final String UNSUPPORTED_MESSAGE = "Định dạng camera chưa được hỗ trợ";
+    private static final String GENERIC_FAILURE_MESSAGE = "Không thể phát camera";
 
     public interface Listener {
         void onPlaybackStateChanged(CameraPlaybackState state, String message);
@@ -34,8 +43,11 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
     private CameraPlaybackState state = CameraPlaybackState.IDLE;
     private String message;
     private boolean cellularApproved;
-    private boolean sessionActive;
-    private boolean stopRequested;
+
+    /** True from the moment {@code play} is issued until {@code stop} is issued or the engine stops. */
+    private boolean enginePlaying;
+    /** Number of stops this controller issued whose {@code onStopped} has not arrived yet. */
+    private int pendingStops;
     private boolean released;
 
     public RtspPlayerController(RtspPlaybackEngine engine, Listener listener) {
@@ -61,7 +73,7 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
         if (released) {
             return;
         }
-        this.network = network;
+        updateNetwork(network);
         String url = config == null ? null : config.rtspUrl;
         if (url == null || url.trim().isEmpty()) {
             stopPlayback();
@@ -71,7 +83,7 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
             setState(CameraPlaybackState.IDLE, null);
             return;
         }
-        boolean sameStream = url.equals(rtspUrl) && equalValues(config.roomId, roomId);
+        boolean sameStream = url.equals(rtspUrl) && Objects.equals(config.roomId, roomId);
         rtspUrl = url;
         roomId = config.roomId;
         if (!sameStream) {
@@ -85,12 +97,7 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
         if (released || network == this.network) {
             return;
         }
-        CameraNetworkType previous = this.network;
-        this.network = network;
-        if (network == CameraNetworkType.CELLULAR && previous != CameraNetworkType.CELLULAR) {
-            // A metered transport always needs a fresh, explicit approval.
-            cellularApproved = false;
-        }
+        updateNetwork(network);
         if (rtspUrl == null) {
             return;
         }
@@ -111,6 +118,10 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
         if (released || rtspUrl == null) {
             return;
         }
+        if (state == CameraPlaybackState.ERROR) {
+            // A failure is not proof the native session was torn down; reclaim it before replaying.
+            stopPlayback();
+        }
         applyPolicy();
     }
 
@@ -128,13 +139,17 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
         engine.detach();
     }
 
-    /** Releases the native session. Safe to call repeatedly. */
+    /**
+     * Releases the native session. Safe to call repeatedly. No listener callback is emitted:
+     * release is always caller-initiated, and the UI that requested it is already tearing down.
+     */
     public void release() {
         if (released) {
             return;
         }
         released = true;
-        sessionActive = false;
+        enginePlaying = false;
+        pendingStops = 0;
         state = CameraPlaybackState.RELEASED;
         message = null;
         engine.release();
@@ -142,7 +157,7 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
 
     @Override
     public void onVideoOutput() {
-        if (released || rtspUrl == null) {
+        if (released || !enginePlaying) {
             return;
         }
         setState(CameraPlaybackState.PLAYING, null);
@@ -150,10 +165,9 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
 
     @Override
     public void onFailure(RtspPlaybackEngine.Failure failure) {
-        if (released) {
+        if (released || !enginePlaying) {
             return;
         }
-        sessionActive = false;
         setState(CameraPlaybackState.ERROR, messageFor(failure));
     }
 
@@ -162,14 +176,27 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
         if (released) {
             return;
         }
-        if (stopRequested) {
-            stopRequested = false;
+        if (pendingStops > 0) {
+            // Acknowledges a stop this controller issued, possibly for an earlier session.
+            pendingStops--;
             return;
         }
-        sessionActive = false;
-        if (state == CameraPlaybackState.CONNECTING || state == CameraPlaybackState.PLAYING) {
-            setState(CameraPlaybackState.ERROR, CONNECTION_LOST_MESSAGE);
+        if (!enginePlaying) {
+            return;
         }
+        enginePlaying = false;
+        if (state == CameraPlaybackState.CONNECTING || state == CameraPlaybackState.PLAYING) {
+            setState(CameraPlaybackState.ERROR, GENERIC_FAILURE_MESSAGE);
+        }
+    }
+
+    /** Single place where connectivity is adopted, so both entry points enforce re-approval. */
+    private void updateNetwork(CameraNetworkType next) {
+        if (next == CameraNetworkType.CELLULAR && network != CameraNetworkType.CELLULAR) {
+            // A metered transport always needs a fresh, explicit approval.
+            cellularApproved = false;
+        }
+        network = next;
     }
 
     private void applyPolicy() {
@@ -191,26 +218,25 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
     }
 
     private void startPlayback() {
-        if (rtspUrl == null || sessionActive) {
+        if (rtspUrl == null || enginePlaying) {
             return;
         }
-        sessionActive = true;
-        stopRequested = false;
+        enginePlaying = true;
         setState(CameraPlaybackState.CONNECTING, null);
         engine.play(rtspUrl);
     }
 
     private void stopPlayback() {
-        if (!sessionActive) {
+        if (!enginePlaying) {
             return;
         }
-        sessionActive = false;
-        stopRequested = true;
+        enginePlaying = false;
+        pendingStops++;
         engine.stop();
     }
 
     private void setState(CameraPlaybackState next, String nextMessage) {
-        if (state == next && equalValues(message, nextMessage)) {
+        if (state == next && Objects.equals(message, nextMessage)) {
             return;
         }
         state = next;
@@ -222,7 +248,7 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
 
     private static String messageFor(RtspPlaybackEngine.Failure failure) {
         if (failure == null) {
-            return UNKNOWN_FAILURE_MESSAGE;
+            return GENERIC_FAILURE_MESSAGE;
         }
         switch (failure) {
             case CONNECTION:
@@ -233,11 +259,7 @@ public final class RtspPlayerController implements RtspPlaybackEngine.Listener {
                 return UNSUPPORTED_MESSAGE;
             case UNKNOWN:
             default:
-                return UNKNOWN_FAILURE_MESSAGE;
+                return GENERIC_FAILURE_MESSAGE;
         }
-    }
-
-    private static boolean equalValues(String left, String right) {
-        return left == null ? right == null : left.equals(right);
     }
 }

@@ -11,7 +11,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 public class RtspPlayerControllerTest {
@@ -45,6 +47,7 @@ public class RtspPlayerControllerTest {
         controller.onNetworkChanged(CameraNetworkType.CELLULAR);
         assertEquals(1, engine.stopCount);
         assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
+        engine.pump();
 
         controller.confirmCellularPlayback();
         assertEquals(2, engine.playCount);
@@ -72,6 +75,22 @@ public class RtspPlayerControllerTest {
         assertEquals(1, engine.playCount);
     }
 
+    /** A room re-render that passes current connectivity must not bypass the cellular gate. */
+    @Test
+    public void showOnCellularAfterApprovalElsewhereRequiresNewConfirmation() {
+        controller.show(config, CameraNetworkType.CELLULAR);
+        controller.confirmCellularPlayback();
+        assertEquals(1, engine.playCount);
+        engine.emitVideoOutput();
+
+        controller.onNetworkChanged(CameraNetworkType.WIFI);
+        controller.show(config, CameraNetworkType.CELLULAR);
+
+        assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
+        assertEquals(1, engine.playCount);
+        assertEquals(1, engine.stopCount);
+    }
+
     @Test
     public void offlineStopsPlaybackWithoutRetrying() {
         controller.show(config, CameraNetworkType.WIFI);
@@ -96,16 +115,20 @@ public class RtspPlayerControllerTest {
         controller.retry();
         assertEquals(2, engine.playCount);
         assertEquals(CameraPlaybackState.CONNECTING, controller.state());
+        // A failure is not proof of teardown, so the engine is reclaimed before replaying.
+        assertEquals(1, engine.stopCount);
     }
 
     @Test
-    public void retryOnCellularWithoutApprovalStillRequiresConfirmation() {
+    public void policyStopAfterFailureStillReleasesTheEngineSession() {
         controller.show(config, CameraNetworkType.WIFI);
         engine.emitFailure(RtspPlaybackEngine.Failure.NO_VIDEO);
         controller.onNetworkChanged(CameraNetworkType.CELLULAR);
 
-        controller.retry();
+        assertEquals(1, engine.stopCount);
+        assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
 
+        controller.retry();
         assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
         assertEquals(1, engine.playCount);
     }
@@ -121,6 +144,26 @@ public class RtspPlayerControllerTest {
         controller.retry();
         assertEquals(0, engine.playCount);
         assertEquals(CameraPlaybackState.IDLE, controller.state());
+    }
+
+    @Test
+    public void removingTheCameraStopsTheLiveSession() {
+        controller.show(config, CameraNetworkType.WIFI);
+        engine.emitVideoOutput();
+
+        controller.show(null, CameraNetworkType.WIFI);
+
+        assertEquals(CameraPlaybackState.IDLE, controller.state());
+        assertEquals(1, engine.stopCount);
+    }
+
+    @Test
+    public void blankUrlIsTreatedAsNoCamera() {
+        controller.show(new RoomCameraConfig("living", "   ", "admin_1", 42L),
+                CameraNetworkType.WIFI);
+
+        assertEquals(CameraPlaybackState.IDLE, controller.state());
+        assertEquals(0, engine.playCount);
     }
 
     @Test
@@ -148,6 +191,91 @@ public class RtspPlayerControllerTest {
 
         assertEquals(1, engine.playCount);
         assertEquals(CameraPlaybackState.PLAYING, controller.state());
+    }
+
+    /** LibVLC posts events, so a stop acknowledgement can land after the next session started. */
+    @Test
+    public void staleStoppedFromThePreviousSessionDoesNotFailTheNewOne() {
+        controller.show(config, CameraNetworkType.WIFI);
+        engine.emitVideoOutput();
+        controller.onNetworkChanged(CameraNetworkType.CELLULAR);
+        controller.confirmCellularPlayback();
+        assertEquals(2, engine.playCount);
+
+        engine.pump();
+
+        assertEquals(CameraPlaybackState.CONNECTING, controller.state());
+        // The new session is still owned, so a later policy stop reaches the engine.
+        controller.onNetworkChanged(CameraNetworkType.OFFLINE);
+        assertEquals(2, engine.stopCount);
+    }
+
+    @Test
+    public void staleVideoOutputAfterStopDoesNotBypassCellularConfirmation() {
+        controller.show(config, CameraNetworkType.WIFI);
+        controller.onNetworkChanged(CameraNetworkType.CELLULAR);
+        assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
+
+        engine.emitVideoOutput();
+
+        assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
+        assertEquals(1, engine.playCount);
+
+        controller.confirmCellularPlayback();
+        assertEquals(2, engine.playCount);
+    }
+
+    @Test
+    public void staleFailureAfterStopDoesNotOverrideTheCurrentState() {
+        controller.show(config, CameraNetworkType.WIFI);
+        controller.onNetworkChanged(CameraNetworkType.CELLULAR);
+
+        engine.emitFailure(RtspPlaybackEngine.Failure.CONNECTION);
+
+        assertEquals(CameraPlaybackState.WAITING_FOR_CELLULAR_CONFIRMATION, controller.state());
+    }
+
+    @Test
+    public void unsolicitedStopDuringPlaybackIsReportedAsAFailure() {
+        controller.show(config, CameraNetworkType.WIFI);
+        engine.emitVideoOutput();
+
+        engine.emitStopped();
+
+        assertEquals(CameraPlaybackState.ERROR, controller.state());
+        assertEquals("Không thể phát camera", controller.message());
+    }
+
+    @Test
+    public void failureMessagesMatchTheApprovedCatalog() {
+        controller.show(config, CameraNetworkType.WIFI);
+
+        engine.emitFailure(RtspPlaybackEngine.Failure.CONNECTION);
+        assertEquals("Không thể kết nối camera", controller.message());
+
+        controller.retry();
+        engine.emitFailure(RtspPlaybackEngine.Failure.NO_VIDEO);
+        assertEquals("Camera không trả về hình ảnh", controller.message());
+
+        controller.retry();
+        engine.emitFailure(RtspPlaybackEngine.Failure.UNSUPPORTED);
+        assertEquals("Định dạng camera chưa được hỗ trợ", controller.message());
+
+        controller.retry();
+        engine.emitFailure(RtspPlaybackEngine.Failure.UNKNOWN);
+        assertEquals("Không thể phát camera", controller.message());
+
+        controller.retry();
+        engine.emitFailure(null);
+        assertEquals("Không thể phát camera", controller.message());
+    }
+
+    @Test
+    public void offlineReportsTheApprovedOfflineMessage() {
+        controller.show(config, CameraNetworkType.OFFLINE);
+
+        assertEquals(CameraPlaybackState.ERROR, controller.state());
+        assertEquals("Không có kết nối mạng", controller.message());
     }
 
     @Test
@@ -182,12 +310,16 @@ public class RtspPlayerControllerTest {
         controller.show(config, CameraNetworkType.WIFI);
         engine.emitFailure(RtspPlaybackEngine.Failure.CONNECTION);
         controller.retry();
+        engine.pump();
         engine.emitFailure(RtspPlaybackEngine.Failure.NO_VIDEO);
         controller.retry();
+        engine.pump();
         engine.emitFailure(RtspPlaybackEngine.Failure.UNSUPPORTED);
         controller.retry();
+        engine.pump();
         engine.emitFailure(RtspPlaybackEngine.Failure.UNKNOWN);
         controller.onNetworkChanged(CameraNetworkType.CELLULAR);
+        engine.pump();
         controller.confirmCellularPlayback();
         engine.emitStopped();
         controller.onNetworkChanged(CameraNetworkType.OFFLINE);
@@ -215,6 +347,11 @@ public class RtspPlayerControllerTest {
         }
     }
 
+    /**
+     * Models LibVLC's asynchronous teardown: {@code stop()} only queues its acknowledgement,
+     * which the test releases with {@link #pump()}. A synchronous fake would hide every
+     * stale-event ordering the controller has to survive.
+     */
     private static final class FakeEngine implements RtspPlaybackEngine {
         int playCount;
         int stopCount;
@@ -223,6 +360,7 @@ public class RtspPlayerControllerTest {
         int detachCount;
         String lastUrl;
 
+        private final Deque<Runnable> posted = new ArrayDeque<>();
         private Listener listener;
 
         @Override
@@ -249,12 +387,19 @@ public class RtspPlayerControllerTest {
         @Override
         public void stop() {
             stopCount++;
-            emitStopped();
+            posted.add(this::emitStopped);
         }
 
         @Override
         public void release() {
             releaseCount++;
+        }
+
+        /** Delivers every queued engine event, as the main-thread looper eventually would. */
+        void pump() {
+            while (!posted.isEmpty()) {
+                posted.poll().run();
+            }
         }
 
         void emitVideoOutput() {

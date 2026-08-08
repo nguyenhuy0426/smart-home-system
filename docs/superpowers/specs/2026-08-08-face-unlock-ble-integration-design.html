@@ -1,0 +1,1287 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face Unlock qua BLE — Design Spec (Phase 1)</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf8;
+    --bg-elev: #ffffff;
+    --bg-sunken: #f2efe9;
+    --fg: #1c1a17;
+    --fg-dim: #5c574f;
+    --line: #ded8cd;
+    --accent: #8a4b1e;
+    --accent-soft: #f4e6d8;
+    --ok: #2f6b3a;
+    --warn: #9a6a05;
+    --danger: #a32b23;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14130f;
+      --bg-elev: #1c1a16;
+      --bg-sunken: #232019;
+      --fg: #ece7dd;
+      --fg-dim: #a09889;
+      --line: #35312a;
+      --accent: #e0a071;
+      --accent-soft: #2e2419;
+      --ok: #7fc08a;
+      --warn: #dcb264;
+      --danger: #e58a80;
+    }
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #fbfaf8; --bg-elev: #ffffff; --bg-sunken: #f2efe9;
+    --fg: #1c1a17; --fg-dim: #5c574f; --line: #ded8cd;
+    --accent: #8a4b1e; --accent-soft: #f4e6d8;
+    --ok: #2f6b3a; --warn: #9a6a05; --danger: #a32b23;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #14130f; --bg-elev: #1c1a16; --bg-sunken: #232019;
+    --fg: #ece7dd; --fg-dim: #a09889; --line: #35312a;
+    --accent: #e0a071; --accent-soft: #2e2419;
+    --ok: #7fc08a; --warn: #dcb264; --danger: #e58a80;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 62rem; margin: 0 auto; padding: 3rem 1.5rem 8rem; }
+
+  header.doc {
+    border-bottom: 2px solid var(--fg);
+    padding-bottom: 1.5rem;
+    margin-bottom: 2.5rem;
+  }
+  header.doc .kicker {
+    font: 600 0.72rem/1.4 var(--mono);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.6rem;
+  }
+  header.doc h1 {
+    font-size: clamp(1.9rem, 1.2rem + 2.4vw, 2.9rem);
+    line-height: 1.1;
+    margin: 0 0 0.8rem;
+    letter-spacing: -0.02em;
+  }
+  header.doc p.lede { color: var(--fg-dim); margin: 0 0 1.4rem; max-width: 46rem; }
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.9rem 1.5rem;
+    font-size: 0.85rem;
+  }
+  .meta div { border-left: 2px solid var(--line); padding-left: 0.7rem; }
+  .meta dt { color: var(--fg-dim); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; }
+  .meta dd { margin: 0.15rem 0 0; font-family: var(--mono); font-size: 0.82rem; }
+
+  nav.toc {
+    background: var(--bg-sunken);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 1.1rem 1.3rem;
+    margin-bottom: 3rem;
+  }
+  nav.toc h2 { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--fg-dim); margin: 0 0 0.7rem; }
+  nav.toc ol { margin: 0; padding-left: 1.3rem; columns: 2; column-gap: 2rem; font-size: 0.9rem; }
+  @media (max-width: 40rem) { nav.toc ol { columns: 1; } }
+  nav.toc li { margin-bottom: 0.28rem; break-inside: avoid; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+  section { margin-bottom: 3.5rem; scroll-margin-top: 1.5rem; }
+  h2 {
+    font-size: 1.45rem;
+    letter-spacing: -0.01em;
+    margin: 0 0 1rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--line);
+  }
+  h2 .num { font-family: var(--mono); color: var(--accent); font-size: 0.95rem; margin-right: 0.6rem; }
+  h3 { font-size: 1.06rem; margin: 2rem 0 0.6rem; }
+  h3 .num { font-family: var(--mono); color: var(--fg-dim); font-size: 0.85rem; margin-right: 0.45rem; }
+  h4 { font-size: 0.95rem; margin: 1.4rem 0 0.4rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+  p, ul, ol { margin: 0 0 1rem; }
+  li { margin-bottom: 0.3rem; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--bg-sunken);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 0.08em 0.32em;
+    word-break: break-word;
+  }
+  pre {
+    background: var(--bg-sunken);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    padding: 0.9rem 1.1rem;
+    overflow-x: auto;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    margin: 0 0 1.2rem;
+  }
+  pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+
+  .tablewrap { overflow-x: auto; margin: 0 0 1.3rem; border: 1px solid var(--line); border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.86rem; min-width: 30rem; }
+  th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  thead th { background: var(--bg-sunken); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--fg-dim); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td code, th code { font-size: 0.82em; }
+
+  .callout {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    background: var(--bg-elev);
+    border-radius: 4px;
+    padding: 0.9rem 1.1rem;
+    margin: 0 0 1.3rem;
+    font-size: 0.93rem;
+  }
+  .callout > :last-child { margin-bottom: 0; }
+  .callout .tag {
+    display: inline-block;
+    font: 700 0.68rem/1 var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 0.28em 0.5em;
+    border-radius: 3px;
+    margin-bottom: 0.55rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .callout.danger { border-left-color: var(--danger); }
+  .callout.danger .tag { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .callout.warn { border-left-color: var(--warn); }
+  .callout.warn .tag { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .callout.ok { border-left-color: var(--ok); }
+  .callout.ok .tag { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+
+  .pill {
+    display: inline-block;
+    font: 600 0.7rem/1 var(--mono);
+    padding: 0.3em 0.55em;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    background: var(--bg-sunken);
+    color: var(--fg-dim);
+    white-space: nowrap;
+  }
+  .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+  .pill.no { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+  .pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+
+  .theme-toggle {
+    position: fixed; top: 1rem; right: 1rem;
+    font: 600 0.72rem/1 var(--mono); letter-spacing: 0.06em;
+    background: var(--bg-elev); color: var(--fg-dim);
+    border: 1px solid var(--line); border-radius: 4px;
+    padding: 0.5em 0.7em; cursor: pointer; z-index: 10;
+  }
+  .theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
+
+  footer.doc { border-top: 1px solid var(--line); padding-top: 1.2rem; color: var(--fg-dim); font-size: 0.85rem; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }
+</style>
+</head>
+<body>
+<button class="theme-toggle" onclick="(function(){var r=document.documentElement;var c=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');r.setAttribute('data-theme',c==='dark'?'light':'dark');})()">◐ theme</button>
+
+<div class="wrap">
+
+<header class="doc">
+  <div class="kicker">Design Spec · Superpowers Brainstorming Output</div>
+  <h1>Face Unlock qua BLE cho <code style="font-size:0.75em">node_rfid_finger_print</code></h1>
+  <p class="lede">
+    Webcam laptop nhận diện gương mặt đã đăng ký → ký một Face Assertion <code>fa1</code> →
+    gửi qua BLE GATT tới ESP32-S3 → node tự verify và kích relay mở cửa 5 giây,
+    dùng lại đúng cơ chế relay của fingerprint. Đây là <strong>Phase 1</strong>.
+  </p>
+  <dl class="meta">
+    <div><dt>Ngày</dt><dd>2026-08-08</dd></div>
+    <div><dt>Trạng thái</dt><dd>Design đã duyệt (6/6 section)</dd></div>
+    <div><dt>Phase</dt><dd>1 — laptop → ESP32-S3</dd></div>
+    <div><dt>Bước kế tiếp</dt><dd>writing-plans</dd></div>
+    <div><dt>Protocol</dt><dd>Face Assertion v1 (<code>fa1</code>)</dd></div>
+    <div><dt>Security posture</dt><dd>prototype, face đơn yếu tố</dd></div>
+  </dl>
+</header>
+
+<nav class="toc">
+  <h2>Mục lục</h2>
+  <ol>
+    <li><a href="#s0">Phạm vi, quyết định nền, non-goals</a></li>
+    <li><a href="#s1">GATT service, UUID registry, state machine</a></li>
+    <li><a href="#s2">Prototype profile &amp; calibration</a></li>
+    <li><a href="#s3">Ranh giới module firmware</a></li>
+    <li><a href="#s4">Module &amp; config phía laptop</a></li>
+    <li><a href="#s5">Xử lý lỗi &amp; fail-closed</a></li>
+    <li><a href="#s6">Chiến lược test</a></li>
+    <li><a href="#s7">Mâu thuẫn đã hợp nhất</a></li>
+    <li><a href="#s8">Rủi ro phải đo, không được giả định</a></li>
+    <li><a href="#s9">Danh sách file bàn giao</a></li>
+  </ol>
+</nav>
+
+<!-- ============================= 0 ============================= -->
+<section id="s0">
+<h2><span class="num">0</span>Phạm vi, quyết định nền, non-goals</h2>
+
+<h3><span class="num">0.1</span>Một câu mô tả hệ thống</h3>
+<p>
+Face node (laptop) chỉ <em>phát ra bằng chứng</em>; ESP32-S3 là nơi duy nhất
+<em>quyết định</em> và chạm relay. Ranh giới này là của
+<a href="../../../secure-face-access-3ddfa/docs/FACE_ASSERTION_PROTOCOL.md">FACE_ASSERTION_PROTOCOL.md</a>
+và spec này không nới nó ra.
+</p>
+
+<h3><span class="num">0.2</span>Bảy quyết định nền đã chốt</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>#</th><th>Quyết định</th><th>Hệ quả chấp nhận</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><strong>Face đơn yếu tố</strong> (prototype). RFID và fingerprint vẫn độc lập, không ghép factor.</td><td>Ảnh in tĩnh có thể mở cửa nếu qua được PoseChallenge. Chấp nhận cho prototype.</td></tr>
+<tr><td>2</td><td><strong>Giữ nguyên wire format <code>fa1</code></strong>, codec, golden vector. Thêm một prototype profile tường minh.</td><td>Không fork protocol. Golden vector 936 byte vẫn pass nguyên vẹn hai phía.</td></tr>
+<tr><td>3</td><td><strong>Auto-trigger.</strong> Node advertise thường trực; laptop tự kết nối và unlock khi nhận diện.</td><td>Rò rỉ thông tin: có một thiết bị Smart Home tại vị trí này, dò được theo thời gian.</td></tr>
+<tr><td>4</td><td><strong>BLE central nằm in-process</strong> trong face app, không tách daemon.</td><td>Một tiến trình, một vòng đời. Đổi lại phải quản lý thread thủ công (§4.1).</td></tr>
+<tr><td>5</td><td><strong>Không allowlist <code>subject_id</code> trên ESP32.</strong></td><td>Face node là nguồn sự thật duy nhất về ai được vào. Không có hai nguồn để trôi lệch.</td></tr>
+<tr><td>6</td><td><strong>Kết nối thường trực + auto-reconnect</strong>, <code>unlock_cooldown_seconds: 10</code>.</td><td>Backoff bắt buộc (§5.5), nếu không sẽ spin reconnect.</td></tr>
+<tr><td>7</td><td><strong>Không BLE bonding</strong> cho Phase 1. Chặn 30 giây sau 8 lần fail liên tiếp.</td><td>Ranh giới bảo mật thật là HMAC + audience binding, không phải pairing.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3><span class="num">0.3</span>Ba cổng chặn của repo face — cái nào bị đụng</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Cổng</th><th>Vị trí</th><th>Xử lý</th></tr></thead>
+<tbody>
+<tr><td><code>door_actuation_enabled</code></td><td><a href="../../../secure-face-access-3ddfa/src/face_access/config.py">config.py:232-236</a></td><td><span class="pill ok">KHÔNG ĐỤNG</span> Vẫn ném <code>ValueError</code>. Face node vĩnh viễn không có API mở cửa.</td></tr>
+<tr><td><code>threshold_calibrated</code></td><td>config.py:187-220, 244-248</td><td><span class="pill warn">LÀM THẬT</span> Chạy calibration thật với <code>target_fpir = 0.05</code>. Không bypass.</td></tr>
+<tr><td>PAD (<code>pad_result == "passed"</code>)</td><td>face_assertion.py:137 + protocol step 11</td><td><span class="pill no">HẠ, MỘT CÁCH ỒN ÀO</span> Cổng duy nhất bị hạ, sau hai cờ default-off.</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="callout danger">
+<span class="tag">Nói thẳng</span>
+<p>
+Với face đơn yếu tố + auto-trigger, <strong>hệ quả thực tế gần như là "face node mở cửa"</strong>.
+Ranh giới còn ý nghĩa ở chỗ node vẫn từ chối được một cách độc lập: sai <code>calibration_id</code>,
+sai <code>model_sha256</code>, hết TTL, trùng <code>assertion_id</code>, quá rate limit,
+hoặc <code>access_authorization_evaluate</code> không thuận. Spec này không tô vẽ ranh giới đó
+thành mạnh hơn thực tế.
+</p>
+</div>
+
+<h3><span class="num">0.4</span>Non-goals của Phase 1</h3>
+<ul>
+<li><strong>Không</strong> port sang AOSP <code>SmartHomeSystem</code>. Phase 2 có brainstorm → spec → plan riêng.</li>
+<li><strong>Không</strong> production passive PAD. Cờ prototype tồn tại chính vì chưa có.</li>
+<li><strong>Không</strong> emergency policy mở cửa khi face node offline. RFID và fingerprint <em>đã là</em> fallback.</li>
+<li><strong>Không</strong> persist challenge hay replay cache vào NVS. Mất hết sau reboot là đúng theo protocol.</li>
+<li><strong>Không</strong> OTA, không remote unlock qua gateway.</li>
+<li><strong>Không</strong> refactor <code>rfid_task</code> (227 dòng) — đó là việc riêng, không gộp vào feature này (§3.4).</li>
+<li><strong>Không</strong> đồng bộ bản sao <code>test_node_rfid_fp/node_rfid_finger_print/</code>. Nó sẽ lệch; bạn quyết định sau là xóa hay merge.</li>
+</ul>
+</section>
+
+<!-- ============================= 1 ============================= -->
+<section id="s1">
+<h2><span class="num">1</span>GATT service, UUID registry, state machine</h2>
+
+<h3><span class="num">1.1</span>Không có đụng độ BLE — đã kiểm kê toàn hệ thống</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Lớp định danh</th><th>Giá trị hiện có</th><th>Ai dùng</th><th>Đụng độ?</th></tr></thead>
+<tbody>
+<tr><td>GATT service UUID 128-bit</td><td><em>chưa từng có</em></td><td>—</td><td><span class="pill ok">Không</span></td></tr>
+<tr><td>SIG service <code>0x1827</code> (Mesh Provisioning)</td><td><code>00001827-0000-1000-8000-00805f9b34fb</code></td><td><code>BleMeshService.kt:27</code> scan filter; 3 node phát qua PB-GATT khi <em>chưa</em> provisioned</td><td><span class="pill ok">Không</span> — khác UUID, và node đã provisioned thì không phát nữa</td></tr>
+<tr><td>BLE Mesh CID</td><td><code>0x02E5</code> (Espressif)</td><td>cả 3 node, giống hệt nhau</td><td>Không liên quan — mesh phân biệt bằng unicast address</td></tr>
+<tr><td>Vendor model opcode</td><td><code>0x01</code>, <code>0x02</code></td><td>cả 3 node</td><td>Như trên</td></tr>
+<tr><td>Mesh <code>dev_uuid[16]</code></td><td><code>{0xdd, 0xdd, &lt;MAC 6 byte&gt;, 0…}</code></td><td>cả 3 node</td><td>Đã unique nhờ MAC</td></tr>
+<tr><td>GAP device name</td><td><em>chưa bao giờ được set</em></td><td>cả 3 node dùng mặc định ESP-IDF</td><td><span class="pill warn">Lỗ hổng tường minh có sẵn</span> — spec này lấp</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>node_camera</code> provisioning là SoftAP HTTP portal, không phải BLE GATT — cũng không đụng.</p>
+
+<h3><span class="num">1.2</span>Không gian UUID có cấu trúc, có registry</h3>
+<p>Một base UUID duy nhất cho toàn hệ thống, slot 16-bit ở nhóm đầu:</p>
+<pre><code>0000XXXX-5348-4453-9a1e-3f7c6b204d81
+     ^^^^
+     slot 16-bit</code></pre>
+<p>
+<code>5348</code> = ASCII <code>"SH"</code>. Nibble version (<code>4</code>) và variant (<code>9</code>)
+đúng RFC 4122 — well-formed, cùng lối Nordic UART Service dùng.
+</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Slot</th><th>UUID đầy đủ</th><th>Định danh</th><th>Thuộc tính</th></tr></thead>
+<tbody>
+<tr><td><code>0x0001</code></td><td><code>00000001-5348-4453-9a1e-3f7c6b204d81</code></td><td>Face Unlock <strong>Service</strong></td><td>—</td></tr>
+<tr><td><code>0x0002</code></td><td><code>00000002-5348-4453-9a1e-3f7c6b204d81</code></td><td><code>CHALLENGE</code></td><td>READ</td></tr>
+<tr><td><code>0x0003</code></td><td><code>00000003-5348-4453-9a1e-3f7c6b204d81</code></td><td><code>TOKEN</code></td><td>WRITE (with response)</td></tr>
+<tr><td><code>0x0004</code></td><td><code>00000004-5348-4453-9a1e-3f7c6b204d81</code></td><td><code>RESULT</code></td><td>READ + NOTIFY</td></tr>
+<tr><td><code>0x0005</code>–<code>0x00FF</code></td><td>—</td><td colspan="2"><strong>reserved</strong> — door node tương lai</td></tr>
+<tr><td><code>0x0100</code>–<code>0x01FF</code></td><td>—</td><td colspan="2"><strong>reserved</strong> — <code>node_sensor_enviroment</code></td></tr>
+<tr><td><code>0x0200</code>–<code>0x02FF</code></td><td>—</td><td colspan="2"><strong>reserved</strong> — <code>node_camera</code></td></tr>
+<tr><td><code>0x0300</code>–<code>0x03FF</code></td><td>—</td><td colspan="2"><strong>reserved</strong> — <code>SmartHomeSystem</code> gateway nếu sau này làm peripheral</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="callout">
+<span class="tag">Deliverable</span>
+<p>
+Bảng này thành file <strong><code>docs/BLE_UUID_REGISTRY.md</code></strong> ở gốc repo <code>smart_home/</code> —
+một nguồn sự thật. Node nào thêm BLE thì phải xin slot ở đó trước.
+Không được mint UUID rời rạc nữa.
+</p>
+</div>
+
+<h3><span class="num">1.3</span>Service UUID định danh <em>năng lực</em>, không định danh <em>node</em></h3>
+<p>
+Nếu mỗi cửa một service UUID riêng thì laptop không scan-filter tổng quát được, và mỗi lần
+thêm cửa lại phải sửa client. Đúng cách BLE là <strong>service = một hợp đồng năng lực</strong>.
+Mọi door node hỗ trợ face unlock đều dùng chung slot <code>0x0001</code>.
+</p>
+<p>Node được phân biệt ở ba lớp tách bạch:</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Lớp</th><th>Cơ chế</th><th>Chống được gì</th></tr></thead>
+<tbody>
+<tr><td>Khám phá</td><td>Service Data trong advertisement: <strong>4 byte đầu của <code>SHA-256(node_id)</code></strong> (= <code>node_handle</code>, 8 hex chars)</td><td>Laptop chọn đúng cửa khi có nhiều cửa</td></tr>
+<tr><td>Hiển thị</td><td>GAP name <code>SH-&lt;4 hex đầu của node_handle&gt;</code>, ví dụ <code>SH-a1b2</code> — set bằng <code>esp_ble_gap_set_device_name()</code>, lấp lỗ hổng tên mặc định ở §1.1</td><td>Người vận hành đọc log / nRF Connect biết đang nói chuyện với ai</td></tr>
+<tr><td><strong>Mật mã</strong></td><td><code>audience_controller_id</code> nằm trong payload đã ký + khóa HMAC riêng từng node</td><td><strong>Đây mới là thứ thật sự chống giả mạo</strong></td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Hai lớp trên là tiện lợi và giả mạo được — ai cũng đổi tên advertisement thành <code>SH-a1b2</code> được.
+Lớp thứ ba thì không: token ký cho controller A đưa sang node B fail ở step 7
+(<code>audience_controller_id</code> mismatch) và step 6 (khóa khác nhau).
+Vì vậy laptop <strong>không được</strong> tin advertisement để quyết định bất cứ điều gì
+ngoài việc chọn kết nối với ai.
+</p>
+<p>
+Cố ý <strong>không</strong> để chữ <code>DOOR</code> trong tên phát sóng — không quảng bá 24/7
+rằng "đây là ổ khóa".
+</p>
+
+<h3><span class="num">1.4</span>Framing trên <code>TOKEN</code></h3>
+<p>
+Token <code>fa1</code> dài <strong>936 byte</strong> (golden vector), ATT write payload tối đa
+<strong>514 byte</strong> với <code>ESP_GATT_MAX_MTU_SIZE 517</code>. Chunking là bắt buộc, không phải tùy chọn.
+Mỗi write là một frame <code>[opcode:u8][seq:u8][payload…]</code>:
+</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>opcode</th><th>seq</th><th>payload</th><th>Ý nghĩa</th></tr></thead>
+<tbody>
+<tr><td><code>0x01</code> BEGIN</td><td><code>0</code></td><td><code>total_len:u16 LE</code></td><td>Mở phiên lắp ráp</td></tr>
+<tr><td><code>0x02</code> CHUNK</td><td><code>1..N</code>, tăng đúng 1</td><td>≤ <code>MTU-5</code> byte</td><td>Mảnh token</td></tr>
+<tr><td><code>0x03</code> COMMIT</td><td><code>N+1</code></td><td>rỗng</td><td>Kích hoạt verify</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Node yêu cầu <code>esp_ble_gatt_set_local_mtu(517)</code> và <strong>từ chối phục vụ khi MTU
+thương lượng &lt; 100</strong> — tránh trường hợp 40+ frame làm cạn thời gian sống 4 giây của token.
+</p>
+<p>
+Buffer lắp ráp tĩnh <strong>1536 byte</strong> (token thực 936, chừa chỗ cho <code>node_id</code> /
+<code>subject_id</code> dài hơn). Đây là siết chặt hơn mức 8192 byte mà protocol cho phép —
+chặt hơn thì an toàn hơn, và RAM của S3 đang phải chia cho Wi-Fi + Bluedroid.
+</p>
+<div class="callout">
+<span class="tag">Hai trần khác nhau, đúng như vậy</span>
+<p>
+<strong>1536 byte</strong> là trần <em>transport</em> do <code>face_gatt.c</code> áp — vượt là
+<code>too_large</code>, không bao giờ tới verifier.
+<strong>8192 byte</strong> là trần <em>protocol</em> (step 1) mà <code>face_assertion_verify.c</code>
+tự kiểm tra độc lập — verifier là hàm thuần, không được giả định caller đã lọc,
+và test <code>ERR_SIZE</code> ở §6.3 kiểm chính trần này. Hai lớp, hai trần, không mâu thuẫn.
+</p>
+</div>
+<p>
+Sai <code>seq</code>, <code>total_len</code> vượt 1536, tổng byte không khớp <code>total_len</code>,
+hay CHUNK khi chưa BEGIN → <strong>xóa sạch buffer và hủy challenge</strong>. Không sửa lỗi cục bộ,
+không "cố hiểu" frame hỏng.
+</p>
+
+<h3><span class="num">1.5</span>State machine</h3>
+<pre><code>IDLE ──connect (tối đa 1)───────> CONNECTED
+CONNECTED ──READ CHALLENGE──────> CHALLENGE_ISSUED
+      esp_fill_random(16B) → base64url 22 ký tự
+      deadline = esp_timer_get_time() + 15s   (monotonic, KHÔNG phải wall clock)
+CHALLENGE_ISSUED ──BEGIN────────> ASSEMBLING ──CHUNK*──> ASSEMBLING
+      esp_timer one-shot 3s armed khi BEGIN, disarm khi COMMIT
+ASSEMBLING ──COMMIT─────────────> VERIFYING        (đẩy sang face_unlock task)
+VERIFYING ──pass────────────────> UNLOCKED: relay 5s, NOTIFY RESULT(granted)
+VERIFYING ──fail────────────────> NOTIFY RESULT(reason thô), HỦY challenge
+disconnect | timeout | reboot ──> IDLE, challenge + buffer memset 0</code></pre>
+
+<h4>Bốn quy tắc chốt lại tính an toàn</h4>
+<ol>
+<li><strong>Mỗi challenge chỉ một lần.</strong> Verify xong dù pass hay fail đều hủy. Muốn thử lại phải READ challenge mới → không brute-force được chữ ký trên cùng một nonce.</li>
+<li><strong>Một kết nối tại một thời điểm.</strong> Không <code>start_advertising</code> lại khi đang connected; link thứ hai bị <code>esp_ble_gatts_close</code>.</li>
+<li><strong>Verify không chạy trong GATT callback.</strong> Callback Bluedroid chạy trên BTC task; làm HMAC + đợi relay ở đó sẽ nghẽn BT stack. Callback chỉ copy vào queue cho <code>face_unlock</code> task.</li>
+<li><strong>Rate limit</strong> theo §5.4: <code>ACCESS_FACE_FAIL_LOCKOUT_COUNT</code> (default 8) lần fail liên tiếp → <code>esp_ble_gatts_close()</code> + chặn địa chỉ 30 giây. <code>RESULT</code> chỉ trả reason code đã giảm dữ liệu, không bao giờ trả token hay <code>subject_id</code>.</li>
+</ol>
+
+<h3><span class="num">1.6</span>Loại trừ tự nhiên với BLE Mesh</h3>
+<p>
+<code>face_gatt_init()</code> chỉ được gọi trong nhánh <code>s_provisioned</code> của
+<code>network_supervisor_task</code> (<a href="../../../node_rfid_finger_print/src/main.c">main.c:893-936</a>) —
+đúng chỗ <code>ble_mesh_handler_init()</code> <strong>không</strong> chạy.
+Node chưa provisioned thì mesh chạy, GATT tắt; đã provisioned thì ngược lại.
+Hai chế độ không bao giờ cùng bật, nên không phải giải bài toán coexistence với ESP-BLE-MESH.
+<code>CONFIG_BT_GATTS_ENABLE=y</code> đã có sẵn trong sdkconfig.
+</p>
+</section>
+
+<!-- ============================= 2 ============================= -->
+<section id="s2">
+<h2><span class="num">2</span>Prototype profile &amp; calibration</h2>
+
+<h3><span class="num">2.1</span>Cổng <code>threshold_calibrated</code> — làm thật</h3>
+<p>
+Repo có một lỗ hổng công cụ: <code>calibrate-scores</code> chỉ <em>tiêu thụ</em> CSV,
+không có lệnh nào <em>sinh</em> ra nó. Phase 1 phải thêm:
+</p>
+<div class="callout">
+<span class="tag">CLI mới</span>
+<p>
+<code>score-probes</code> — chạy pipeline trên thư mục ảnh probe đã gán nhãn, xuất đúng 6 cột mà
+<code>calibration.py:210-221</code> đòi:
+</p>
+<pre><code>split,probe_id,probe_session_id,probe_person_id,candidate_person_id,score</code></pre>
+</div>
+
+<p>Ràng buộc do code áp, không phải do spec bịa:</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Ràng buộc</th><th>Nguồn trong <code>calibration.py</code></th></tr></thead>
+<tbody>
+<tr><td>dev split cần ≥ <code>ceil(1/target_fpir)</code> probe unknown</td><td><code>_select_operating_point</code></td></tr>
+<tr><td>session của development và evaluation <strong>không được giao nhau</strong></td><td><code>_aggregate_probes</code></td></tr>
+<tr><td>mỗi split phải có <strong>cả</strong> known lẫn unknown</td><td><code>_metrics</code></td></tr>
+<tr><td><code>probe_person_id</code> của unknown = <code>__unknown__</code></td><td><code>UNKNOWN_PERSON_ID</code></td></tr>
+<tr><td>probe known phải có candidate đúng người trong danh sách</td><td><code>_aggregate_probes</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>
+<code>target_fpir = 0.001</code> (mặc định) → 1000 probe unknown, không khả thi tại nhà.
+<strong>Chốt <code>target_fpir = 0.05</code> → 20 probe unknown.</strong>
+</p>
+
+<div class="tablewrap">
+<table>
+<thead><tr><th>Split</th><th>Known</th><th>Unknown</th><th>Session</th></tr></thead>
+<tbody>
+<tr><td>development</td><td>≥ 30 (mỗi người ≥ 10, ≥ 3 người)</td><td><strong>≥ 20</strong></td><td>session A, B</td></tr>
+<tr><td>evaluation</td><td>≥ 15</td><td>≥ 10</td><td>session C, D — <strong>khác hẳn</strong> dev</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+"Session" = một buổi chụp riêng: khác ánh sáng, khác ngày, khác quần áo. Gộp chung một buổi rồi
+chia đôi thì <code>_aggregate_probes</code> sẽ chặn — và nó chặn đúng, vì gộp session làm số liệu
+đẹp giả tạo.
+</p>
+<p>
+<strong>Nguồn probe unknown:</strong> người thật trong nhà / bạn bè <em>không</em> được enroll.
+<code>README.md:245</code> cấm dùng LFW/CelebA làm <em>database nhân viên</em>; dùng làm probe
+impostor không rơi vào lệnh cấm đó, nhưng khuyến nghị vẫn là người thật — phân bố dữ liệu khớp
+webcam của bạn, và không vướng giấy phép dataset.
+</p>
+
+<div class="callout warn">
+<span class="tag">Chi tiết dễ sai</span>
+<p>
+<code>calibrate-scores</code> in ra console với <code>%.12g</code> (bị cắt), còn
+<code>config.py:203-214</code> so khớp <code>abs_tol=1e-12</code>. Phải
+<strong>copy <code>cosine_threshold</code> và <code>second_best_margin</code> từ file JSON artifact</strong>,
+không phải từ dòng console. Sai một chữ số cuối là app không khởi động được.
+</p>
+</div>
+
+<div class="callout danger">
+<span class="tag">Phải nói thẳng</span>
+<p>
+FPIR 0.05 nghĩa là <strong>cứ ~20 lần thử của người lạ thì ~1 lần lọt</strong>, đo trên vài chục mẫu
+nên khoảng tin cậy rất rộng. Artifact này làm cho hệ thống <strong>khởi động được</strong>,
+nó không làm hệ thống <strong>an toàn</strong>. Con số đó nằm vĩnh viễn trong
+<code>observed_fpir</code> của artifact.
+</p>
+</div>
+
+<h3><span class="num">2.2</span>Cổng PAD — cổng duy nhất bị hạ</h3>
+<p>
+Phía Python <strong>không cần sửa <code>authorization.py</code></strong>:
+<code>config.py:240</code> đã có sẵn <code>require_pad_for_assertion</code>, và
+<code>authorization.py:41</code> đã tôn trọng nó. Chỉ đặt <code>false</code> trong <code>config.yaml</code>
+(kèm ràng buộc mới ở §4.6).
+</p>
+<p>Phía node, Kconfig mới:</p>
+<pre><code>ACCESS_FACE_UNLOCK              bool, default n
+ACCESS_FACE_PROTOTYPE_NO_PAD    bool, default n, depends on ACCESS_FACE_UNLOCK
+ACCESS_FACE_FAIL_LOCKOUT_COUNT  int,  range 5 10, default 8</code></pre>
+<ul>
+<li><code>ACCESS_FACE_PROTOTYPE_NO_PAD = n</code> → step 11 giữ nguyên: <code>pad_result != "passed"</code> là từ chối.</li>
+<li><code>= y</code> → chấp nhận thêm <strong>đúng một</strong> giá trị <code>"not_run"</code>. Không có gì khác. <code>"failed"</code> vẫn bị từ chối.</li>
+</ul>
+<p>
+Wire format <code>fa1</code> <strong>không đổi một byte</strong> — cùng field, cùng kiểu, cùng thứ tự
+sort key. Golden vector vẫn pass. Chỉ tập giá trị được verifier chấp nhận là rộng ra,
+và chỉ khi cờ build bật.
+</p>
+
+<h3><span class="num">2.3</span>Xung đột liveness vs. hands-free — giữ PoseChallenge</h3>
+<p>
+<code>authorization.py:36</code> chặn khi <code>liveness_status != "passed"</code>. Mà
+<code>PoseChallenge</code> bắt buộc chuỗi <strong>nhìn thẳng → quay trái → quay phải</strong>.
+Đó không phải hands-free.
+</p>
+<p><strong>Quyết định: giữ PoseChallenge</strong>, không thêm chế độ tắt liveness.</p>
+<ul>
+<li>Tốn ~2 giây, nhưng chặn được ảnh in tĩnh — đúng thứ nguy hiểm nhất với một prototype.</li>
+<li>Không cần thêm bất kỳ knob config nào; pipeline đã wire sẵn.</li>
+<li>Phase 2 trên Pi có màn hình để hiện prompt, mang sang nguyên vẹn.</li>
+</ul>
+<p>Nên ba field PAD được điền <strong>trung thực</strong>:</p>
+<pre><code>"pad_provider": "pose_challenge",
+"pad_version":  "prototype",
+"pad_result":   "not_run"</code></pre>
+<p>
+Có một challenge đã chạy — nhưng nó <em>không phải</em> PAD, nên <code>not_run</code> là sự thật.
+<strong>Không bao giờ ghi <code>"passed"</code> cho thứ không phải PAD.</strong>
+Cả ba giá trị đều hợp lệ với <code>_IDENTIFIER_RE = ^[A-Za-z0-9._:-]{1,128}$</code>.
+</p>
+
+<h3><span class="num">2.4</span>Prototype mode phải ồn ào ở ba nơi</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Nơi</th><th>Biểu hiện</th></tr></thead>
+<tbody>
+<tr><td>Python</td><td>Banner <code>logging.warning</code> một lần khi khởi động + cảnh báo mỗi lần phát assertion</td></tr>
+<tr><td>Node</td><td><code>ESP_LOGW</code> mỗi lần boot <strong>và</strong> mỗi lần unlock; OLED hiện <code>PROTOTYPE</code></td></tr>
+<tr><td>Audit</td><td>Event đẩy lên gateway mang <code>pad_result: "not_run"</code> — bản ghi trung thực vĩnh viễn</td></tr>
+</tbody>
+</table>
+</div>
+<p>Không có chế độ "tắt cảnh báo". Nếu cảnh báo phiền thì đó là tín hiệu nên làm PAD thật.</p>
+</section>
+
+<!-- ============================= 3 ============================= -->
+<section id="s3">
+<h2><span class="num">3</span>Ranh giới module firmware</h2>
+
+<div class="callout warn">
+<span class="tag">Ràng buộc mở đầu</span>
+<p>
+<code>node_rfid_finger_print/src/main.c</code> đang <strong>1025 dòng</strong> — đã vượt giới hạn 800.
+Toàn bộ logic face nằm trong module mới; <code>main.c</code> chỉ nhận thêm ~6 dòng.
+Nguyên nhân thật của quá khổ là <code>rfid_task</code> 227 dòng — refactor riêng, không gộp vào đây.
+</p>
+</div>
+
+<h3><span class="num">3.1</span><code>face_assertion_verify.c/.h</code> — verifier thuần</h3>
+<p>
+Không phụ thuộc BLE, FreeRTOS, NVS, <code>esp_timer</code>. Chỉ <code>&lt;stdint.h&gt;</code>,
+<code>&lt;string.h&gt;</code> và crypto seam. Ước lượng ~380 dòng.
+</p>
+<pre><code>typedef enum {
+    FACE_VERIFY_OK = 0,
+    FACE_VERIFY_ERR_SIZE, FACE_VERIFY_ERR_SEGMENTS, FACE_VERIFY_ERR_PREFIX,
+    FACE_VERIFY_ERR_BASE64, FACE_VERIFY_ERR_SCHEMA, FACE_VERIFY_ERR_UNKNOWN_KEY,
+    FACE_VERIFY_ERR_SIGNATURE, FACE_VERIFY_ERR_ISSUER, FACE_VERIFY_ERR_AUDIENCE,
+    FACE_VERIFY_ERR_CHALLENGE, FACE_VERIFY_ERR_EXPIRED, FACE_VERIFY_ERR_SKEW,
+    FACE_VERIFY_ERR_MODEL, FACE_VERIFY_ERR_CALIBRATION,
+    FACE_VERIFY_ERR_CLAIMS, FACE_VERIFY_ERR_PAD,
+} face_verify_result_t;
+
+face_verify_result_t face_assertion_verify(const char *token, size_t token_len,
+                                           const face_verify_params_t *params,
+                                           face_verify_claims_t *out_claims);</code></pre>
+
+<h4>Bốn quyết định thiết kế</h4>
+<ul>
+<li><strong>Reason code ánh xạ 1:1 với step 1→11</strong> của <code>FACE_ASSERTION_PROTOCOL.md</code>. Mỗi bước fail-closed trở thành một assert riêng trong host test, thay vì một boolean "hợp lệ / không".</li>
+<li><strong>Không có clock bên trong.</strong> Caller truyền <code>now_epoch_s</code>. Test pin <code>now_epoch</code> từ golden vector → cả nhánh accept lẫn nhánh expiry đều deterministic, không cần fake time.</li>
+<li><strong>JSON scanner tự viết, không dùng cJSON.</strong> Schema là closed-world 21 field, signer sort key tăng dần (normative trong protocol doc), không nesting. Scanner theo thứ tự cố định tự nhiên reject thiếu / thừa / trùng / sai-thứ-tự — đúng yêu cầu closed-world — và loại một parser cấp phát heap khỏi attack surface <em>trước khi</em> xác thực chữ ký. Chữ ký tính trên exact bytes nên yêu cầu thứ tự chặt không tốn gì.</li>
+<li><strong>Crypto seam theo đúng pattern đã có</strong> trong <code>access_credential_privacy.c:5-9</code>: <code>#ifdef ESP_PLATFORM</code> → <code>psa/crypto.h</code>, <code>#else</code> → <code>&lt;openssl/hmac.h&gt;</code>. <code>test/CMakeLists.txt</code> đã có sẵn <code>find_package(OpenSSL REQUIRED)</code>. Không phát minh gì mới.</li>
+</ul>
+<p>
+So sánh chữ ký (step 6) và <code>challenge_id</code> (step 8) dùng <code>ct_memcmp</code>
+cộng dồn <code>volatile</code> — <strong>không</strong> dùng <code>memcmp</code>.
+</p>
+
+<h3><span class="num">3.2</span><code>face_gatt.c/.h</code> — Bluedroid peripheral</h3>
+<p>
+Sở hữu: GATTS app register, attribute table (§1.2), MTU, connection lifecycle, ghép chunk.
+<strong>Không</strong> verify, <strong>không</strong> chạm relay, <strong>không</strong> đọc key.
+</p>
+<p>
+Callback Bluedroid chạy trên BTC task. HMAC + parse + relay + NVS + I2C display trong callback
+sẽ chặn BT stack. Nên:
+</p>
+<ul>
+<li>Callback ghép chunk vào buffer static 1536 byte → <code>xQueueSend</code> → return ngay.</li>
+<li>Write response trả <code>ESP_GATT_OK</code> nghĩa là <em>"đã nhận để xử lý"</em>, không phải "đã mở cửa". Quyết định về qua NOTIFY trên <code>RESULT</code>.</li>
+<li><strong>Một connection tại một thời điểm</strong> — link thứ hai bị <code>esp_ble_gatts_close</code>. Hai writer trên một buffer ghép là lỗi correctness, và cửa chỉ có một người dùng.</li>
+<li><code>esp_timer</code> one-shot 3 giây armed khi BEGIN, disarm khi COMMIT. Hết hạn → reset buffer + NOTIFY <code>timeout</code>. Callback <code>esp_timer</code> chỉ memset + notify, an toàn.</li>
+</ul>
+
+<h3><span class="num">3.3</span><code>face_unlock.c/.h</code> — glue &amp; policy</h3>
+<p>
+Module duy nhất biết cả verifier lẫn cửa. Task riêng <code>face_unlock</code>, stack 4096
+(bằng <code>rfid</code> / <code>fingerprint</code>), pin <code>LOCAL_TASK_CORE</code> —
+cùng core với relay owner và <code>access_ui</code>.
+</p>
+<p>Sở hữu ba thứ có state:</p>
+<ul>
+<li><strong>Challenge</strong>: 16 byte <code>esp_fill_random</code>, base64url 22 ký tự, chỉ RAM, mỗi transaction một cái, hủy khi consume / timeout / disconnect / reboot.</li>
+<li><strong>Replay cache</strong>: bounded 8 entry. Đầy mà tất cả còn active → từ chối, <strong>không evict entry active</strong> (evict active = tạo cửa sổ replay).</li>
+<li><strong>Assertion key</strong>: NVS namespace <code>access_auth</code>, key <code>face_hmac_key</code> — <strong>secret thứ ba</strong>, độc lập với <code>auth_key</code> (gateway ingest) và <code>hmac_key</code> (credential privacy). Theo đúng tiền lệ <code>CONFIG_REQUIRED.md §4.2</code>.</li>
+</ul>
+<p>
+Thread-safety của replay cache: chỉ task <code>face_unlock</code> chạm vào nó —
+invariant bằng cấu trúc, không cần mutex. Ghi rõ trong header.
+</p>
+
+<h4>Sau khi verifier trả OK — mirror <code>process_fingerprint_attempt</code></h4>
+<p><code>face_unlock</code> chạy step 12→15 rồi dùng lại chính primitive đã có:</p>
+<pre><code>access_authorization_decision_t decision =
+        access_authorization_evaluate(sensor_status, subject_accepted);</code></pre>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Tình huống</th><th><code>sensor_status</code></th><th>allowlisted</th><th>Kết quả</th></tr></thead>
+<tbody>
+<tr><td>Verifier OK</td><td><code>ACCESS_SENSOR_CREDENTIAL</code></td><td><code>true</code></td><td>granted</td></tr>
+<tr><td>Token sai cấu trúc / chữ ký</td><td><code>ACCESS_SENSOR_MALFORMED</code></td><td><code>false</code></td><td>denied</td></tr>
+<tr><td>Challenge sai / hết hạn</td><td><code>ACCESS_SENSOR_TIMEOUT</code></td><td><code>false</code></td><td>denied</td></tr>
+<tr><td>Chưa sync SNTP, key thiếu</td><td><code>ACCESS_SENSOR_MISSING</code></td><td><code>false</code></td><td>sensor_error</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Rồi đúng chuỗi relay của fingerprint: <code>relay_hold_on_while_card_present()</code> →
+<code>relay_release_after_5000_ms()</code>. <code>RELAY_REQUEST_FAILED</code> ở bất kỳ bước nào →
+<code>relay_force_off()</code> + <code>SENSOR_ERROR</code>. <code>RELAY_REQUEST_ALREADY_SATISFIED</code>
+là duplicate idempotent, vẫn granted.
+</p>
+
+<h4>Không có allowlist <code>subject_id</code> trên node</h4>
+<p>
+HMAC + audience binding đã chứng minh token đến từ đúng face node của bạn; face node sở hữu
+enrollment DB. Nhân bản allowlist lên ESP32 tạo hai nguồn sự thật sẽ trôi lệch.
+Step 14 (bind subject với factor khác) là chuyện multi-factor, mà quyết định nền là single-factor.
+</p>
+
+<h4>Hai trường bắt buộc đúng định dạng</h4>
+<ul>
+<li><code>confidence</code> = <code>score_ppm / 10000</code> → 0..100, đúng thang mà RFID dùng 100 và fingerprint lấy từ sensor.</li>
+<li><code>hashed_credential_id</code>: <code>access_control_pipeline.c:17-21</code> <strong>bắt buộc</strong> chuỗi 71 ký tự prefix <code>sha256:</code> khi granted. Dùng lại <code>access_credential_hmac_sha256()</code> trên bytes của <code>subject_id</code> với chính <code>access_auth/hmac_key</code> — cùng scheme băm với RFID/fingerprint.</li>
+</ul>
+
+<h3><span class="num">3.4</span><code>record_access_attempt</code> — dependency injection</h3>
+<p>
+Hàm này <code>static</code> trong <code>main.c</code>, 3 call site (fingerprint + 2 RFID).
+Ba lựa chọn đã cân:
+</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Phương án</th><th>Đánh giá</th></tr></thead>
+<tbody>
+<tr><td>(a) export qua header</td><td><span class="pill no">Loại</span> main.c phải export state nội bộ; mời gọi phụ thuộc chiều ngược.</td></tr>
+<tr><td>(b) tách <code>access_attempt_report.c/.h</code></td><td><span class="pill no">Loại</span> giảm main.c chỉ 38 dòng (1025→987, vẫn vượt 187) nhưng phải mổ đường audit đang chạy tốt của cả ba loại credential. Không giải quyết được vấn đề nó viện dẫn.</td></tr>
+<tr><td><strong>(c) dependency injection</strong></td><td><span class="pill ok">CHỌN</span> Lý do chính là <strong>testability</strong>: <code>face_unlock.c</code> link và chạy host test mà không cần <code>main.c</code>. Với (b) nó phải link <code>access_attempt_report.c</code>, kéo theo <code>nvs_config</code> + <code>display_ssd1306</code> + gateway queue → một đống stub.</td></tr>
+</tbody>
+</table>
+</div>
+<pre><code>typedef void (*face_unlock_report_fn)(access_result_t result,
+                                      const char *credential_hash,
+                                      int confidence, bool unlock_commanded);
+
+bool face_unlock_init(face_unlock_report_fn report);</code></pre>
+<p>
+<code>main.c</code> thêm đúng 4 dòng wrapper gọi
+<code>record_access_attempt(ACCESS_CREDENTIAL_FACE, ...)</code>. Không trùng lặp, không rủi ro hồi quy
+trên đường RFID/fingerprint. Giữ mũi tên phụ thuộc một chiều <code>main.c → face_unlock</code>.
+Để (b) lại cho lúc xuất hiện credential kind thứ tư.
+</p>
+<p>Relay thì <code>face_unlock</code> gọi thẳng — <code>relay.h</code> đã là public API, có task sở hữu, và idempotent.</p>
+
+<h3><span class="num">3.5</span>Thay đổi trên file hiện có — đầy đủ 8 chỗ</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>#</th><th>File</th><th>Thay đổi</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>include/access_control_pipeline.h</code></td><td>thêm <code>ACCESS_CREDENTIAL_FACE = 2</code></td></tr>
+<tr><td>2</td><td><code>src/access_control_pipeline.c:29</code></td><td><strong>bug tiềm ẩn</strong> — xem dưới</td></tr>
+<tr><td>3</td><td><code>src/display_ssd1306.c:435</code></td><td>ternary tương tự → thêm nhánh <code>"FACE"</code></td></tr>
+<tr><td>4</td><td><code>src/main.c:263</code></td><td>ternary log tương tự trong <code>record_access_attempt</code></td></tr>
+<tr><td>5</td><td><code>src/Kconfig.projbuild</code></td><td>3 symbol mới (§2.2)</td></tr>
+<tr><td>6</td><td><code>src/main.c</code> — <code>app_main</code></td><td><code>face_unlock_init(face_report)</code></td></tr>
+<tr><td>7</td><td><code>src/main.c</code> — <code>network_supervisor_task</code>, nhánh <code>s_provisioned</code></td><td><code>face_gatt_init()</code></td></tr>
+<tr><td>8</td><td><code>test/CMakeLists.txt</code></td><td>target <code>face_assertion_tests</code>, <code>face_replay_cache_tests</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="callout danger">
+<span class="tag">Bug tiềm ẩn #2</span>
+<p>Dòng hiện tại trong <code>access_control_pipeline.c</code>:</p>
+<pre><code>const char *kind = attempt-&gt;credential_kind == ACCESS_CREDENTIAL_FINGERPRINT
+        ? "fingerprint" : "rfid";</code></pre>
+<p>
+Thêm <code>FACE = 2</code> sẽ khiến <strong>mọi event face bị ghi audit là <code>"rfid"</code></strong> —
+hỏng dữ liệu audit một cách im lặng. Thay bằng <code>switch</code> tường minh,
+<code>default: return 0</code> (từ chối event). Fail-closed, và credential kind tiếp theo
+sẽ gây lỗi test chứ không âm thầm sai. Ba chỗ #2, #3, #4 cùng một lỗi hình dạng.
+</p>
+</div>
+
+<div class="callout ok">
+<span class="tag">Đã kiểm chứng</span>
+<p>
+<strong>Phía Android không cần sửa gì.</strong>
+<code>HomeSnapshotParser.kt:127-132</code> đọc <code>credential.kind</code> như chuỗi tự do với
+fallback <code>?: "unknown"</code>, nên <code>"face"</code> đi qua nguyên vẹn.
+</p>
+</div>
+
+<h3><span class="num">3.6</span>Sơ đồ phụ thuộc</h3>
+<pre><code>face_gatt.c ──queue──&gt; face_unlock.c ──&gt; face_assertion_verify.c
+   │ (Bluedroid)          │                  (thuần, host-testable)
+   │                      ├──&gt; relay.h
+   │                      ├──&gt; access_authorization.h
+   │                      ├──&gt; access_credential_privacy.h
+   │                      └──&gt; report callback ──&gt; main.c: record_access_attempt
+   └──NOTIFY RESULT&lt;──────┘</code></pre>
+<p>
+Không có mũi tên nào đi ngược vào <code>face_assertion_verify.c</code>.
+Đó là điều kiện để nó chạy được trên host.
+</p>
+</section>
+
+<!-- ============================= 4 ============================= -->
+<section id="s4">
+<h2><span class="num">4</span>Module &amp; config phía laptop</h2>
+
+<h3><span class="num">4.1</span>Threading — ràng buộc trung tâm</h3>
+<p>
+<code>pipeline.process()</code> chạy đồng bộ trong vòng lặp cv2 của <code>cmd_run</code>.
+<code>bleak</code> là asyncio. Một transaction BLE (scan/connect → read CHALLENGE → 2 chunk write → notify)
+mất hàng trăm ms đến vài giây. Chặn vòng lặp ở đó sẽ đóng băng camera và
+<strong>phá vỡ temporal consensus lẫn PoseChallenge</strong> — cả hai đo bằng <code>time.monotonic()</code>.
+</p>
+<p>
+Nên: <code>ble_controller.py</code> chạy asyncio loop riêng trong <strong>daemon thread</strong>.
+Pipeline → <code>queue.Queue(maxsize=1)</code> → BLE thread. <code>put_nowait()</code> bắt
+<code>queue.Full</code> rồi bỏ qua. Pipeline không bao giờ block, không bao giờ <code>await</code>.
+</p>
+<p>
+Kết quả quay về qua một status object thread-safe (<code>last_outcome</code>, <code>last_outcome_at</code>)
+mà preview đọc để hiển thị — <strong>chỉ để hiển thị</strong>, không quay lại policy.
+</p>
+
+<h3><span class="num">4.2</span>Bố cục module</h3>
+<ul>
+<li><strong><code>src/face_access/door.py</code></strong> — <code>DoorController</code> Protocol + dataclass + <code>NullDoorController</code>. Không import thư viện bên thứ ba nào.</li>
+<li><strong><code>src/face_access/ble_controller.py</code></strong> — <code>BleDoorController</code>, file <strong>duy nhất</strong> import <code>bleak</code>.</li>
+</ul>
+<pre><code>@dataclass(frozen=True, slots=True)
+class UnlockRequest:
+    subject_id: str
+    score_ppm: int
+    camera_id: str
+    requested_at: float          # time.monotonic()
+
+class DoorController(Protocol):
+    def request_unlock(self, request: UnlockRequest) -&gt; bool: ...
+    def close(self) -&gt; None: ...</code></pre>
+<p>
+<code>request_unlock</code> trả <code>bool</code> nghĩa là <strong>"đã nhận vào hàng đợi"</strong>,
+không phải "đã mở cửa" — cùng tinh thần với <code>ESP_GATT_OK</code> ở §3.2.
+</p>
+<p>
+<code>pipeline.py</code> chỉ import <code>door.py</code>. <code>bleak</code> không thành hard dependency
+của pipeline → test chạy được trên máy không có BT adapter, và Phase 2 (Kotlin) chỉ phải hiện thực lại
+<strong>một interface</strong>.
+</p>
+
+<h3><span class="num">4.3</span>Điểm móc vào pipeline</h3>
+<p><code>pipeline.py:178-179</code> hiện tại:</p>
+<pre><code>if auth.face_assertion_eligible:
+    label = f"{label} | FACE FACTOR ELIGIBLE"</code></pre>
+<p>
+Giữ nguyên label, thêm <code>self.door.request_unlock(...)</code> có cooldown chặn.
+Cooldown dùng lại <code>AttendanceCooldown</code> (<code>attendance.py</code>) với instance riêng,
+event key <code>"unlock"</code> — không viết code cooldown mới.
+</p>
+<p>
+<code>RecognitionPipeline.__init__</code> nhận thêm <code>door: DoorController = NullDoorController()</code>.
+Mặc định null → hành vi hiện tại không đổi một chút nào.
+</p>
+
+<h3><span class="num">4.4</span>Ký token nằm ở BLE thread, không ở pipeline</h3>
+<p>
+TTL ≤ 5s và challenge là per-transaction, mà challenge chỉ biết được <strong>sau khi</strong> connect
+và đọc <code>CHALLENGE</code>. Ký ở pipeline nghĩa là ký khi chưa có challenge.
+Vậy: pipeline gửi identity + score; BLE thread connect → đọc challenge → dựng claims →
+<code>sign_face_assertion</code> → chunk → write.
+</p>
+<pre><code>issued_at_epoch  = int(time.time())
+expires_at_epoch = issued_at_epoch + 4</code></pre>
+<p>Dưới trần 5s, chừa 1s biên so với mức skew 2s mà ESP32 cho phép.</p>
+
+<h3><span class="num">4.5</span>Bức tường thực thi thứ hai — <code>pad_result</code></h3>
+<p>Phát hiện: <code>face_assertion.py:137</code></p>
+<pre><code>if pad_result != "passed":
+    raise FaceAssertionError("a production PAD pass is required")</code></pre>
+<p>
+<code>sign_face_assertion</code> đi qua <code>claims_from_dict</code>, nên
+<strong>signer Python hiện từ chối ký assertion prototype</strong>.
+Đây là bức tường thứ hai sau <code>door_actuation_enabled</code> trong <code>config.py</code>.
+</p>
+<p>Thay đổi tối thiểu, mặc định vẫn nghiêm:</p>
+<pre><code>def claims_from_dict(raw, *, maximum_ttl_seconds, allow_prototype_pad: bool = False)
+def sign_face_assertion(claims, *, secret, maximum_ttl_seconds=5, allow_prototype_pad=False)</code></pre>
+<p>
+Mặc định <code>False</code> → golden vector, security test hiện có, và <code>FaceAssertionVerifier</code>
+<strong>không đổi và vẫn strict</strong>. Chỉ đường ký prototype truyền <code>True</code>.
+Khi <code>allow_prototype_pad=True</code>, giá trị được nới thêm <strong>đúng một</strong>:
+<code>"not_run"</code>. <code>"failed"</code> vẫn bị từ chối.
+</p>
+
+<h3><span class="num">4.6</span>Config</h3>
+<pre><code>recognition:
+  threshold_calibrated: true
+  calibration_file: data/calibration/home-2026-08.json
+  calibration_sha256: &lt;64 hex&gt;
+  cosine_threshold:   &lt;copy CHÍNH XÁC từ artifact JSON, không phải từ console&gt;
+  second_best_margin: &lt;copy CHÍNH XÁC từ artifact JSON&gt;
+
+authorization:
+  attendance_cooldown_seconds: 60
+  face_assertion_enabled: true
+  prototype_profile: true                 # PROTOTYPE — không bao giờ bật ở production
+  require_pad_for_assertion: false        # chỉ hợp lệ khi prototype_profile: true
+  # door_actuation_enabled: vắng mặt, vĩnh viễn
+
+controller_link:                          # section MỚI
+  enabled: true
+  transport: ble
+  controller_id: door_node_1              # == audience_controller_id == node_id trong NVS ESP32
+  issuer_id: face-node-laptop
+  device_address: ""                      # rỗng → discover theo service UUID
+  service_uuid: 00000001-5348-4453-9a1e-3f7c6b204d81
+  node_handle: &lt;8 hex = 4 byte đầu của sha256(node_id)&gt;
+  key_id: face-key-1
+  key_file: secrets/face_assertion_key.hex   # 64 hex chars → 32 byte, chmod 0600
+  scan_timeout_seconds: 10.0
+  connect_timeout_seconds: 10.0
+  unlock_cooldown_seconds: 10.0</code></pre>
+<p>
+Đặt tên <code>controller_link</code> chứ không phải <code>door_*</code> là có chủ ý — để không ai nhầm nó
+với <code>door_actuation_enabled</code>. Đây là cấu hình <strong>đường truyền</strong>,
+không phải công tắc mở cửa.
+</p>
+
+<div class="callout">
+<span class="tag">Về các giá trị <code>&lt;…&gt;</code></span>
+<p>
+Mọi placeholder dạng <code>&lt;…&gt;</code> trong spec này là <strong>giá trị chỉ biết được lúc triển khai</strong>
+(sinh khóa, chạy calibration, băm <code>node_id</code>) — <em>không phải</em> quyết định thiết kế còn treo.
+Cách tính từng giá trị đã được nêu tại chỗ. Không còn câu hỏi thiết kế nào mở trong tài liệu này.
+</p>
+</div>
+
+<h4>Bốn validation mới trong <code>config.py</code></h4>
+<ol>
+<li><code>require_pad_for_assertion: false</code> <strong>chỉ</strong> được phép khi <code>prototype_profile: true</code>; ngược lại <code>ValueError</code>. Đây chính là "prototype profile tường minh".</li>
+<li><code>prototype_profile: true</code> → <code>logging.warning</code> to, một lần lúc khởi động.</li>
+<li><code>controller_link.enabled: true</code> bắt buộc <code>face_assertion_enabled: true</code> — mà điều này đã transitively bắt buộc <code>threshold_calibrated: true</code> (<code>config.py:244-248</code>).</li>
+<li><code>key_file</code> kiểm qua <code>permissions.py</code> (mode nghiêm ngặt), nội dung ≥32 byte, và <strong>phải khác</strong> <code>security.master_key_file</code> (AES-GCM master key).</li>
+</ol>
+
+<h4>Hai việc dọn dẹp kèm theo</h4>
+<ul>
+<li><code>run</code> CLI nhận thêm <code>--controller / --no-controller</code> để override <code>controller_link.enabled</code> khi thử nghiệm.</li>
+<li>Xóa <code>src/face_access/cli.py.orig</code> (8.7K) — leftover merge artifact đang nằm trong import path.</li>
+</ul>
+</section>
+
+<!-- ============================= 5 ============================= -->
+<section id="s5">
+<h2><span class="num">5</span>Xử lý lỗi &amp; fail-closed</h2>
+
+<h3><span class="num">5.1</span>Nguyên tắc nền</h3>
+<div class="callout ok">
+<span class="tag">Bất biến</span>
+<p>
+Face là <strong>đường cộng thêm</strong>. RFID và fingerprint không đi qua một dòng code mới nào.
+Nếu Bluedroid không init được, nếu <code>face_hmac_key</code> thiếu, nếu heap không đủ —
+node vẫn đúng là node hôm nay.
+</p>
+</div>
+<p>
+Cụ thể: <code>face_gatt_init()</code> và <code>face_unlock_init()</code> trả <code>bool</code>,
+caller log lỗi rồi <strong>đi tiếp</strong>. <strong>Không <code>ESP_ERROR_CHECK</code></strong> ở bất kỳ đâu
+trên đường face — một <code>abort()</code> ở đó sẽ biến lỗi BLE thành cửa chết.
+</p>
+<p>
+Điều này thoả yêu cầu <em>"Mất kết nối face node không được biến thành fail-open"</em>
+một cách tự nhiên, vì face không thay thế gì cả.
+</p>
+
+<h3><span class="num">5.2</span>Bảng fail-closed</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Sự cố</th><th>Phát hiện ở</th><th>Node làm gì</th><th>RESULT</th><th>Audit</th></tr></thead>
+<tbody>
+<tr><td>Chưa provisioned</td><td><code>network_supervisor_task</code></td><td>không init GATT</td><td><em>không advertise</em></td><td>—</td></tr>
+<tr><td>Bluedroid init fail / thiếu heap</td><td><code>face_gatt_init()</code></td><td>log ERROR, boot tiếp</td><td>—</td><td>—</td></tr>
+<tr><td><code>face_hmac_key</code> thiếu hoặc &lt;32B</td><td><code>face_unlock_init()</code></td><td>không arm face, không advertise</td><td>—</td><td>—</td></tr>
+<tr><td>Clock chưa sync SNTP</td><td><code>ingest_auth_time_is_valid()</code></td><td>từ chối <strong>trước</strong> khi verify</td><td><code>unavailable</code></td><td><code>SENSOR_ERROR</code></td></tr>
+<tr><td>BEGIN không có COMMIT trong 3s</td><td><code>esp_timer</code> one-shot</td><td>reset buffer</td><td><code>timeout</code></td><td>—</td></tr>
+<tr><td>Token &gt; 1536 byte</td><td>reassembly</td><td>huỷ buffer, close link</td><td><code>too_large</code></td><td>—</td></tr>
+<tr><td>Verify fail step 1-11</td><td><code>face_assertion_verify</code></td><td>không chạm relay</td><td><code>denied</code></td><td><code>DENIED</code></td></tr>
+<tr><td><code>assertion_id</code> đã dùng</td><td>replay cache</td><td>không chạm relay</td><td><code>denied</code></td><td><code>DENIED</code></td></tr>
+<tr><td>Cache đầy, mọi entry còn active</td><td>replay cache</td><td><strong>từ chối</strong>, không evict</td><td><code>busy</code></td><td><code>DENIED</code></td></tr>
+<tr><td>Challenge đã consume / hết hạn</td><td><code>face_unlock</code></td><td>không chạm relay</td><td><code>denied</code></td><td><code>DENIED</code></td></tr>
+<tr><td><code>relay_hold_*</code> trả FAILED</td><td><code>face_unlock</code></td><td><code>relay_force_off()</code></td><td><code>error</code></td><td><code>SENSOR_ERROR</code></td></tr>
+<tr><td><code>relay_release_*</code> trả FAILED</td><td><code>face_unlock</code></td><td><code>relay_force_off()</code></td><td><code>error</code></td><td><code>SENSOR_ERROR</code></td></tr>
+<tr><td>Ngắt kết nối giữa chừng</td><td>GATTS DISCONNECT</td><td>huỷ challenge <strong>và</strong> buffer</td><td>—</td><td>—</td></tr>
+<tr><td>Gateway offline</td><td><code>queue_gateway_event</code></td><td>cơ chế sẵn có</td><td>—</td><td>local vẫn ghi</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Hàng áp chót là yêu cầu tường minh của protocol doc:
+<em>"Hủy challenge khi timeout, reboot, factor thất bại hoặc transaction kết thúc."</em>
+</p>
+<p>
+Hàng cuối: <code>main.c:242-255</code> đã in <code>"local path unaffected"</code> —
+upload audit hỏng <strong>không bao giờ</strong> ảnh hưởng cửa. Face dùng lại đúng cơ chế đó, không thêm gì.
+</p>
+
+<h3><span class="num">5.3</span>RESULT nói thô, log nói chi tiết</h3>
+<p>
+<code>RESULT</code> chỉ có <strong>7 mã</strong>:
+<code>granted</code> / <code>denied</code> / <code>timeout</code> / <code>too_large</code> /
+<code>busy</code> / <code>unavailable</code> / <code>error</code>.
+</p>
+<p>
+17 giá trị của <code>face_verify_result_t</code> <strong>chỉ vào <code>ESP_LOGW</code> cục bộ và audit local</strong>,
+không lên BLE. Lý do không phải vì chúng là bí mật lớn, mà vì một oracle chi tiết cho attacker biết
+chính xác bước nào fail — phân biệt được "sai chữ ký" với "sai challenge" là đủ để dò dần.
+</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th></th><th>Nội dung</th></tr></thead>
+<tbody>
+<tr><td><span class="pill no">Không log</span></td><td>token, <code>subject_id</code> đầy đủ, bất kỳ key nào</td></tr>
+<tr><td><span class="pill ok">Có log</span></td><td><code>assertion_id</code>, reason code, 8 ký tự đầu của <code>sha256:</code> hash</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3><span class="num">5.4</span>Rate limiting trên GATT</h3>
+<p>
+Không có rate limit thì bất kỳ ai trong tầm sóng cũng ép ESP32 tính HMAC-SHA256 liên tục —
+DoS rẻ tiền nhắm vào một cái cửa.
+</p>
+<ul>
+<li>Tối đa <strong>1 token đang xử lý</strong>. Queue depth 1; token thứ hai khi đầy → <code>busy</code>, không xếp hàng.</li>
+<li><strong><code>ACCESS_FACE_FAIL_LOCKOUT_COUNT</code> lần verify fail liên tiếp</strong> (range 5-10, <strong>default 8</strong>) → <code>esp_ble_gatts_close()</code> + chặn địa chỉ đó 30 giây.</li>
+<li>Tối đa 1 challenge sống tại một thời điểm, chỉ sinh khi có ai đọc <code>CHALLENGE</code>.</li>
+</ul>
+<div class="callout">
+<span class="tag">Vì sao 8</span>
+<p>
+Laptop hợp lệ chỉ sinh ~1 fail mỗi lần nhận diện (§5.5 không retry), mà cooldown là 10s —
+8 lần fail nghĩa là đã hỏng liên tục hơn 80 giây, lúc đó 30s chặn thêm chẳng đáng kể.
+Attacker không có key thì fail mọi lần và chạm ngưỡng trong ~5-8 giây.
+</p>
+</div>
+
+<h3><span class="num">5.5</span>Phía laptop</h3>
+<p>Kết nối thường trực bắt buộc phải có backoff, nếu không sẽ spin reconnect và chiếm CPU.</p>
+<ul>
+<li>Backoff mũ: 1s → 2s → 4s → 8s → trần 30s, jitter ±20%.</li>
+<li>Bắt đúng ba loại: <code>BleakError</code>, <code>asyncio.TimeoutError</code>, <code>OSError</code>. <strong>Không</strong> <code>except Exception:</code> trần.</li>
+<li>Chưa kết nối được → <code>request_unlock</code> trả <code>False</code> <strong>ngay</strong>, pipeline không đợi. Preview hiện <code>DOOR: offline</code>.</li>
+<li><strong>Không retry một unlock request.</strong> Token đã ký gắn với một challenge cụ thể và TTL 4s. Retry sau khi mất kết nối nghĩa là ký lại với challenge mới, nhưng lúc đó ý định của người đứng trước camera đã cũ. Bỏ request; lần nhận diện kế tiếp (sau cooldown 10s) tự sinh request mới.</li>
+</ul>
+</section>
+
+<!-- ============================= 6 ============================= -->
+<section id="s6">
+<h2><span class="num">6</span>Chiến lược test</h2>
+
+<h3><span class="num">6.1</span>Ba tầng, ba nơi chạy</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Tầng</th><th>Nơi</th><th>Công cụ</th><th>Cover</th></tr></thead>
+<tbody>
+<tr><td>Host C</td><td><code>node_rfid_finger_print/test/</code></td><td>cmake + ctest, assert-based, OpenSSL</td><td>verifier, replay cache</td></tr>
+<tr><td>Python</td><td><code>secure-face-access-3ddfa/tests/</code></td><td>pytest 8.3.4</td><td>signer, config, door, pipeline hook</td></tr>
+<tr><td>Phần cứng</td><td>bring-up thủ công</td><td>checklist đo được</td><td>GATT, relay, heap, coexistence</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3><span class="num">6.2</span>Golden vector là khớp nối liên ngôn ngữ</h3>
+<p>
+<code>docs/face_assertion_v1_test_vector.json</code> (token 936 byte, challenge 22 ký tự) chạy ở
+<strong>cả hai</strong> phía: Python đã có <code>test_face_assertion_cross_language_golden_vector</code>;
+C có <code>face_assertion_tests</code> mới đọc <strong>cùng file đó</strong>.
+</p>
+<p>
+Vấn đề: test C không nên kéo cJSON vào để đọc fixture. Giải pháp: script
+<code>tools/gen_test_vector_header.py</code> sinh <code>test/face_assertion_vector.h</code>
+(mảng byte + hằng số) từ JSON; commit cả hai;
+<strong>và một test Python assert header vẫn khớp JSON</strong>.
+</p>
+<div class="callout">
+<span class="tag">Điểm đáng thiết kế</span>
+<p>Không có cái assert đồng bộ đó, header sẽ mục dần mà C test vẫn xanh.</p>
+</div>
+
+<h3><span class="num">6.3</span><code>face_assertion_tests</code> — mỗi reason code một test</h3>
+<p>TDD: viết RED trước, từng bước fail-closed một.</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Đầu vào</th><th>Kỳ vọng</th></tr></thead>
+<tbody>
+<tr><td>golden vector, params đúng, <code>now</code> = epoch fixture</td><td><code>OK</code> + claims khớp từng field</td></tr>
+<tr><td>lật 1 bit trong payload segment</td><td><code>ERR_SIGNATURE</code></td></tr>
+<tr><td>lật 1 bit trong signature segment</td><td><code>ERR_SIGNATURE</code></td></tr>
+<tr><td><code>fa1</code> → <code>fa2</code></td><td><code>ERR_PREFIX</code></td></tr>
+<tr><td>2 hoặc 4 segment</td><td><code>ERR_SEGMENTS</code></td></tr>
+<tr><td>token 8193 byte</td><td><code>ERR_SIZE</code></td></tr>
+<tr><td>base64 có padding <code>=</code></td><td><code>ERR_BASE64</code></td></tr>
+<tr><td>bỏ 1 field / thêm field lạ / đảo thứ tự 2 key</td><td><code>ERR_SCHEMA</code></td></tr>
+<tr><td><code>key_id</code> ngoài allowlist</td><td><code>ERR_UNKNOWN_KEY</code></td></tr>
+<tr><td>sai <code>issuer_id</code> / <code>audience_controller_id</code></td><td><code>ERR_ISSUER</code> / <code>ERR_AUDIENCE</code></td></tr>
+<tr><td>challenge lệch 1 ký tự</td><td><code>ERR_CHALLENGE</code></td></tr>
+<tr><td><code>now = expires_at + 1</code></td><td><code>ERR_EXPIRED</code></td></tr>
+<tr><td><code>now = issued_at - 3</code></td><td><code>ERR_SKEW</code></td></tr>
+<tr><td><code>model_sha256</code> / <code>calibration_id</code> ngoài allowlist</td><td><code>ERR_MODEL</code> / <code>ERR_CALIBRATION</code></td></tr>
+<tr><td><code>pad_result=not_run</code>, <code>require_pad=true</code></td><td><code>ERR_PAD</code></td></tr>
+<tr><td><code>pad_result=not_run</code>, <code>require_pad=false</code></td><td><strong><code>OK</code></strong></td></tr>
+<tr><td><strong>vừa sai chữ ký vừa hết hạn</strong></td><td><strong><code>ERR_SIGNATURE</code></strong> (step 6 trước step 9), không phải <code>ERR_EXPIRED</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Hai hàng <code>not_run</code> là bằng chứng Kconfig prototype đúng theo <strong>cả hai chiều</strong> —
+bật mới cho qua, tắt là chặn. Hàng cuối khoá <strong>thứ tự</strong> fail-closed; không có nó thì
+thứ tự trôi mà không ai biết.
+</p>
+<p>
+Và <code>face_replay_cache_tests</code>: insert → duplicate bị chặn → đầy-mà-còn-active thì từ chối →
+entry hết hạn thì slot tái dùng được.
+</p>
+
+<h3><span class="num">6.4</span>Test Python mới</h3>
+<ul>
+<li><strong><code>test_face_assertion.py</code></strong> (bổ sung): ký được <code>not_run</code> khi <code>allow_prototype_pad=True</code>. <strong>Không sửa</strong> <code>test_face_assertion_requires_production_pad_and_strong_key</code> ở dòng 156 — nó chạy nguyên vẹn và chính là bằng chứng mặc định vẫn strict.</li>
+<li><strong><code>tests/test_door_controller.py</code></strong> (mới): <code>FakeDoorController</code> ghi lại request. Pipeline gọi đúng 1 lần khi eligible, 0 lần khi không, cooldown chặn lần thứ hai trong 10s.</li>
+<li><strong><code>tests/test_config_controller.py</code></strong> (mới): <code>require_pad_for_assertion: false</code> không kèm <code>prototype_profile: true</code> → <code>ValueError</code>; <code>controller_link.enabled</code> không kèm <code>face_assertion_enabled</code> → <code>ValueError</code>; <code>key_file</code> trùng master key → <code>ValueError</code>; file mode 0644 → <code>ValueError</code>.</li>
+</ul>
+<div class="callout warn">
+<span class="tag">Không mock bleak</span>
+<p>
+<code>BleDoorController</code> chỉ test phần thuần: chunk framing, lịch backoff, dựng claims.
+Phần I/O nằm sau một async transport seam để bơm fake. <strong>Không mock cả thư viện <code>bleak</code></strong> —
+mock thư viện bên thứ ba cho ra test xanh trong khi thực tế đỏ.
+</p>
+</div>
+
+<h3><span class="num">6.5</span>Coverage</h3>
+<p>
+Quy tắc 80% áp cho code mới host-testable: <code>face_assertion_verify.c</code>,
+<code>face_unlock.c</code> (phần policy), <code>door.py</code>, phần thuần của <code>ble_controller.py</code>.
+</p>
+<p>
+<strong>Không</strong> áp cho <code>face_gatt.c</code> — nó là adapter Bluedroid, không build được trên host.
+Nói thẳng: đó là chỗ <em>duy nhất</em> không có test tự động, và đó chính là lý do §3.2 bắt nó phải mỏng
+nhất có thể (chỉ ghép chunk + đẩy queue). Nó được cover bằng checklist phần cứng.
+</p>
+
+<h3><span class="num">6.6</span>Checklist bring-up phần cứng</h3>
+<p>Thủ công, ghi kết quả <em>đo được</em> vào plan:</p>
+<ol>
+<li>Node đã provisioned boot lên; <code>esp_get_free_heap_size()</code> trước và sau <code>face_gatt_init()</code></li>
+<li>nRF Connect thấy advertise: đúng service UUID, đúng device name <code>SH-&lt;4 hex&gt;</code></li>
+<li>Đọc <code>CHALLENGE</code> trả 22 ký tự; hai lần đọc phải khác nhau</li>
+<li>Ghi token golden vector vào → <code>denied</code> (sai challenge) — <strong>chứng minh verifier chạy thật trên thiết bị</strong></li>
+<li>Laptop unlock end-to-end → relay kêu; bấm đồng hồ 5.0s ±0.2s</li>
+<li>Rút Wi-Fi router → face unlock <strong>vẫn chạy</strong>, log cảnh báo gateway</li>
+<li><strong>Tắt hẳn laptop → RFID và fingerprint vẫn mở cửa</strong></li>
+<li>Reboot node đúng lúc relay đang mở → relay về OFF</li>
+<li><code>uxTaskGetStackHighWaterMark()</code> sau 50 lần unlock</li>
+<li>Đo trễ từ lúc hiện <code>FACE FACTOR ELIGIBLE</code> tới lúc relay kêu</li>
+</ol>
+<div class="callout ok">
+<span class="tag">Quan trọng nhất</span>
+<p>Mục 7 là bằng chứng trực tiếp cho bất biến ở §5.1.</p>
+</div>
+</section>
+
+<!-- ============================= 7 ============================= -->
+<section id="s7">
+<h2><span class="num">7</span>Mâu thuẫn đã hợp nhất</h2>
+<p>
+Sáu section được duyệt tuần tự, vài con số bị nêu hai lần với hai giá trị khác nhau.
+Bảng này chốt giá trị cuối cùng — <strong>spec này là nguồn sự thật, không phải lịch sử hội thoại.</strong>
+</p>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Hạng mục</th><th>Đã từng nói</th><th>Chốt</th><th>Lý do</th></tr></thead>
+<tbody>
+<tr><td>UUID</td><td>4 UUID ngẫu nhiên rời rạc</td><td><strong>Slot-allocated <code>0000XXXX-5348-4453-9a1e-3f7c6b204d81</code></strong> + registry file</td><td>Bạn yêu cầu tường minh, có registry</td></tr>
+<tr><td>Ngưỡng khoá</td><td>§1: 5 fail → 60s · §5.4: 3 fail → 30s</td><td><strong>8 fail → 30s</strong>, Kconfig range 5-10</td><td>Bạn chọn trực tiếp</td></tr>
+<tr><td><code>unlock_cooldown_seconds</code></td><td>§2: 60</td><td><strong>10</strong></td><td>Bạn chọn trực tiếp</td></tr>
+<tr><td><code>pad_version</code></td><td>§2: <code>"1"</code></td><td><strong><code>"prototype"</code></strong></td><td>§4 sau, và tự mô tả rõ hơn</td></tr>
+<tr><td>Tên section config</td><td>§4: <code>controller:</code></td><td><strong><code>controller_link:</code></strong></td><td>§2 có lý do tường minh: tránh nhầm với <code>door_actuation_enabled</code>. §4 dùng tên ngắn mà không bàn.</td></tr>
+<tr><td><code>key_file</code></td><td>§2: <code>.b64</code></td><td><strong><code>secrets/face_assertion_key.hex</code></strong></td><td>Khớp tiền lệ <code>hex2bin</code> ở <code>CONFIG_REQUIRED.md §4.2</code></td></tr>
+<tr><td><code>controller_id</code></td><td>§4: <code>node-rfid-fp-1</code></td><td><strong><code>door_node_1</code></strong></td><td>Đã kiểm chứng: đúng <code>node_id</code> trong <code>CONFIG_REQUIRED.md §4.2</code></td></tr>
+<tr><td>Buffer lắp ráp</td><td>§1: 1536 · §3.2/§5.2: 1024</td><td><strong>1536 byte</strong>, ngưỡng <code>too_large</code> = 1536</td><td>1024 chỉ chừa 88 byte trên token 936; identifier dài hợp lệ tới 128 ký tự mỗi trường. Chọn số lớn hơn để không từ chối token hợp lệ; vẫn chặt hơn nhiều so với trần 8192 của protocol.</td></tr>
+<tr><td>GAP name / service data</td><td>§1: local name từ <code>node_id</code></td><td><strong>Service Data = 4 byte đầu <code>sha256(node_id)</code>; GAP name <code>SH-&lt;4 hex&gt;</code></strong></td><td>Không phát <code>node_id</code> thô, không có chữ <code>DOOR</code></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================= 8 ============================= -->
+<section id="s8">
+<h2><span class="num">8</span>Rủi ro phải đo, không được giả định</h2>
+<ol>
+<li>
+  <strong>Heap khi Bluedroid và Wi-Fi cùng sống.</strong>
+  Node hiện chỉ chạy Wi-Fi; Bluedroid chỉ sống ở nhánh <em>chưa</em> provisioned.
+  Chạy đồng thời là cấu hình <strong>chưa từng chạy trên node này</strong>.
+  Đo <code>esp_get_free_heap_size()</code> và
+  <code>heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)</code>, dùng lại pattern
+  <code>maybe_log_stack</code> ở <code>main.c:132</code>.
+  <em>Nếu thiếu:</em> hạ <code>CONFIG_BT_ACL_CONNECTIONS</code> về 1, loại BLE Mesh khỏi build khi đã provisioned.
+</li>
+<li>
+  <strong>Coexistence 2.4 GHz.</strong> Wi-Fi và BLE chung radio.
+  Đo độ trễ unlock end-to-end và tỉ lệ gateway upload fail, trước/sau khi bật face.
+</li>
+<li>
+  <strong>Stack cao nhất của <code>face_unlock</code>.</strong> HMAC + JSON scan chạy trên stack.
+  <code>uxTaskGetStackHighWaterMark()</code>, khởi điểm 4096 words.
+</li>
+<li>
+  <strong>Chất lượng calibration.</strong> <code>observed_fpir</code> đo trên vài chục mẫu có khoảng tin cậy rất rộng (§2.1).
+  Ghi con số thật vào plan, không làm tròn đẹp.
+</li>
+</ol>
+<p>
+Bốn hạng mục này là <strong>đo lường trong plan</strong>, không phải giả định trong spec.
+Nếu số đo không đạt, thiết kế phải sửa chứ không phải nới yêu cầu.
+</p>
+</section>
+
+<!-- ============================= 9 ============================= -->
+<section id="s9">
+<h2><span class="num">9</span>Danh sách file bàn giao</h2>
+
+<h4>Tạo mới — firmware</h4>
+<div class="tablewrap">
+<table>
+<thead><tr><th>File</th><th>Vai trò</th></tr></thead>
+<tbody>
+<tr><td><code>node_rfid_finger_print/src/face_assertion_verify.c</code> + <code>include/face_assertion_verify.h</code></td><td>Verifier thuần, host-testable, ~380 dòng</td></tr>
+<tr><td><code>node_rfid_finger_print/src/face_gatt.c</code> + <code>include/face_gatt.h</code></td><td>Bluedroid peripheral, mỏng nhất có thể</td></tr>
+<tr><td><code>node_rfid_finger_print/src/face_unlock.c</code> + <code>include/face_unlock.h</code></td><td>Task glue/policy, sở hữu challenge + replay cache + key</td></tr>
+<tr><td><code>node_rfid_finger_print/test/face_assertion_vector.h</code></td><td>Sinh từ golden vector JSON, commit</td></tr>
+</tbody>
+</table>
+</div>
+
+<h4>Tạo mới — face app (Python)</h4>
+<div class="tablewrap">
+<table>
+<thead><tr><th>File</th><th>Vai trò</th></tr></thead>
+<tbody>
+<tr><td><code>secure-face-access-3ddfa/src/face_access/door.py</code></td><td>Protocol + <code>UnlockRequest</code> + <code>NullDoorController</code>, zero third-party import</td></tr>
+<tr><td><code>secure-face-access-3ddfa/src/face_access/ble_controller.py</code></td><td>File duy nhất import <code>bleak</code></td></tr>
+<tr><td><code>secure-face-access-3ddfa/tests/test_door_controller.py</code></td><td>Pipeline hook + cooldown</td></tr>
+<tr><td><code>secure-face-access-3ddfa/tests/test_config_controller.py</code></td><td>4 validation mới</td></tr>
+<tr><td><code>tools/gen_test_vector_header.py</code></td><td>JSON → header C, chạy trong CI-check đồng bộ</td></tr>
+</tbody>
+</table>
+</div>
+
+<h4>Tạo mới — tài liệu</h4>
+<ul>
+<li><code>docs/BLE_UUID_REGISTRY.md</code> (gốc repo <code>smart_home/</code>) — nguồn sự thật cho slot UUID</li>
+</ul>
+
+<h4>Sửa file có sẵn</h4>
+<ul>
+<li>Firmware: 8 chỗ liệt kê đầy đủ ở §3.5</li>
+<li>Python: <code>face_assertion.py</code> (thêm <code>allow_prototype_pad</code>), <code>config.py</code> (<code>controller_link</code> + 4 validation), <code>pipeline.py</code> (hook <code>door</code>), <code>cli.py</code> (lệnh <code>score-probes</code>, cờ <code>--controller</code>), <code>tests/test_face_assertion.py</code> (bổ sung, không sửa dòng 156)</li>
+<li>Xóa: <code>secure-face-access-3ddfa/src/face_access/cli.py.orig</code></li>
+<li>Config mẫu: <code>config.example.yaml</code>, <code>CONFIG_REQUIRED.md §4.2</code> (thêm <code>face_hmac_key</code>)</li>
+</ul>
+
+<div class="callout danger">
+<span class="tag">Secret — không bao giờ commit</span>
+<p>
+Ba secret <strong>độc lập</strong> trên node: <code>storage/auth_key</code> (gateway ingest),
+<code>access_auth/hmac_key</code> (credential privacy), <code>access_auth/face_hmac_key</code> (assertion).
+Không tái sử dụng giá trị giữa chúng. Phía laptop: <code>secrets/face_assertion_key.hex</code>
+chmod 0600, <strong>phải khác</strong> AES-GCM master key của biometric template.
+Tất cả nạp lúc runtime từ NVS / file, không hardcode.
+</p>
+</div>
+</section>
+
+<footer class="doc">
+  <p>
+    <strong>Phase 2 (AOSP <code>SmartHomeSystem</code> trên Raspberry Pi 4 + camera 5MP)</strong>
+    được hoãn có chủ ý sang một chu trình brainstorm → spec → plan riêng, sau khi Phase 1 chạy thật.
+    Thiết kế Phase 1 đã chừa sẵn đường: Kotlin chỉ phải hiện thực lại đúng interface
+    <code>DoorController</code> (§4.2) trên <code>BluetoothGatt</code>; protocol, verifier firmware,
+    và UUID registry dùng lại nguyên vẹn.
+  </p>
+  <p style="margin-bottom:0">
+    Spec này là output của <code>superpowers:brainstorming</code>. Bước tiếp theo duy nhất là
+    <code>writing-plans</code>.
+  </p>
+</footer>
+
+</div>
+</body>
+</html>

@@ -5,6 +5,7 @@ out/
 .gradle/
 .cxx/
 .externalNativeBuild/
+.worktrees/
 *.apk
 *.aab
 *.elf

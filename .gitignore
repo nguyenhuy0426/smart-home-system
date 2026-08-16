@@ -1,5 +1,6 @@
 # Build outputs
 build/
+build_test/
 out/
 .pio/
 .gradle/

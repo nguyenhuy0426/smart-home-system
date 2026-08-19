@@ -14,8 +14,8 @@ idf_component_register(
         esp_driver_spi
         esp_driver_uart
         esp_event
-        esp_lcd
         esp_http_client
+        esp_http_server
         esp_netif
         esp_timer
         esp_wifi

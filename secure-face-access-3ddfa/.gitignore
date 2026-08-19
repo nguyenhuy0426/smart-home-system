@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.superpowers/
+.worktrees/
+*.egg-info/
+*.pyc
+config.yaml
+.env
+secrets/*
+!secrets/.gitkeep
+data/*
+!data/.gitkeep
+models/*.onnx
+third_party/3DDFA_V2/
+firmware/*/include/secrets.h
+firmware/*/.pio/

@@ -1,8 +1,10 @@
 #ifndef DISPLAY_ST7789_H
 #define DISPLAY_ST7789_H
 
+#include "access_status_link.h"
 #include "environment_sensor_pipeline.h"
 
+#include <stdint.h>
 #include <stdbool.h>
 
 typedef enum {
@@ -42,5 +44,19 @@ void display_st7789_render_sample(
         bool wifi_connected,
         bool provisioned,
         bool ble_mesh_ready);
+
+/* Render the same real environmental sample together with the latest access
+ * node snapshot. `access_status_stale` is explicit so a silent peer is shown
+ * as stale rather than mistaken for a live all-offline node. The snapshot is
+ * copied by the renderer and may be zero-filled when no frame was received. */
+void display_st7789_render_sample_with_access(
+        const environment_raw_sensor_sample_t *sample,
+        bool wifi_connected,
+        bool provisioned,
+        bool ble_mesh_ready,
+        const access_status_snapshot_t *access_status,
+        bool access_status_stale,
+        int64_t access_status_age_ms,
+        int8_t access_status_rssi);
 
 #endif /* DISPLAY_ST7789_H */

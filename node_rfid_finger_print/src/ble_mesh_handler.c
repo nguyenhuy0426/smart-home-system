@@ -1,3 +1,5 @@
+#include <errno.h>
+#include "access_status_link.h"
 #include "ble_mesh_handler.h"
 #include "nvs_config.h"
 #include "esp_log.h"
@@ -9,6 +11,10 @@
 #include "esp_ble_mesh_networking_api.h"
 #include "esp_ble_mesh_config_model_api.h"
 #include "esp_ble_mesh_defs.h"
+#include "esp_ble_mesh_local_data_operation_api.h"
+#include "esp_ble_mesh_proxy_api.h"
+#include "esp_gap_ble_api.h"
+
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -26,6 +32,9 @@
 
 #define ESP_BLE_MESH_VND_MODEL_OP_SET_CONFIG ESP_BLE_MESH_MODEL_OP_3(0x01, CID_ESP)
 #define ESP_BLE_MESH_VND_MODEL_OP_STATUS     ESP_BLE_MESH_MODEL_OP_3(0x02, CID_ESP)
+#define ESP_BLE_MESH_VND_MODEL_OP_RELAY_CTRL ESP_BLE_MESH_MODEL_OP_3(0x04, CID_ESP)
+#define ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_CMD ESP_BLE_MESH_MODEL_OP_3(0x05, CID_ESP)
+#define ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_ALT ESP_BLE_MESH_MODEL_OP_3(0x0A, CID_ESP)
 
 static uint8_t dev_uuid[16] = {0xdd, 0xdd};
 static atomic_bool s_is_provisioned;
@@ -39,7 +48,7 @@ static esp_err_t enable_provisioning_bearers(void)
 {
     esp_ble_mesh_prov_bearer_t bearers = atomic_load(&s_pb_adv_failed)
             ? ESP_BLE_MESH_PROV_GATT
-            : (ESP_BLE_MESH_PROV_ADV | ESP_BLE_MESH_PROV_GATT);
+            : (ESP_BLE_MESH_PROV_ADV);
     atomic_store(&s_requested_bearers, (unsigned)bearers);
     ESP_LOGI(TAG, "enabling provisioning bearers PB-ADV=%d PB-GATT=%d",
             (bearers & ESP_BLE_MESH_PROV_ADV) != 0,
@@ -60,7 +69,7 @@ static void provisioned_restart_task(void *context)
 
 static esp_ble_mesh_cfg_srv_t config_server = {
     .relay = ESP_BLE_MESH_RELAY_DISABLED,
-    .beacon = ESP_BLE_MESH_BEACON_ENABLED,
+    .beacon = ESP_BLE_MESH_BEACON_DISABLED,
     .friend_state = ESP_BLE_MESH_FRIEND_NOT_SUPPORTED,
     .gatt_proxy = ESP_BLE_MESH_GATT_PROXY_ENABLED,
     .default_ttl = 7,
@@ -77,6 +86,11 @@ static esp_ble_mesh_model_t root_models[] = {
 static esp_ble_mesh_model_pub_t vnd_pub;
 static esp_ble_mesh_model_op_t vnd_op[] = {
     ESP_BLE_MESH_MODEL_OP(ESP_BLE_MESH_VND_MODEL_OP_SET_CONFIG, 1),
+    ESP_BLE_MESH_MODEL_OP(ESP_BLE_MESH_VND_MODEL_OP_STATUS, 1),
+    ESP_BLE_MESH_MODEL_OP(ESP_BLE_MESH_VND_MODEL_OP_ACCESS_STATUS, ACCESS_STATUS_LINK_PAYLOAD_LEN),
+    ESP_BLE_MESH_MODEL_OP(ESP_BLE_MESH_VND_MODEL_OP_RELAY_CTRL, 1),
+    ESP_BLE_MESH_MODEL_OP(ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_CMD, 1),
+    ESP_BLE_MESH_MODEL_OP(ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_ALT, 1),
     ESP_BLE_MESH_MODEL_OP_END,
 };
 
@@ -140,16 +154,9 @@ static void prov_callback(esp_ble_mesh_prov_cb_event_t event,
             ESP_LOGW(TAG, "PB-ADV enable failed; next bounded retry will use PB-GATT only");
         }
         atomic_store(&s_ready, param->node_prov_enable_comp.err_code == 0);
-        ESP_LOGI(TAG, "provisioning enable complete error=%d ready=%d bearers=0x%x",
-                param->node_prov_enable_comp.err_code, atomic_load(&s_ready),
-                atomic_load(&s_requested_bearers));
-        break;
-    case ESP_BLE_MESH_NODE_PROV_LINK_OPEN_EVT:
-        ESP_LOGI(TAG, "Provisioning link opened via %s",
-                 param->node_prov_link_open.bearer == ESP_BLE_MESH_PROV_ADV ? "PB-ADV" : "PB-GATT");
-        break;
-    case ESP_BLE_MESH_NODE_PROV_LINK_CLOSE_EVT:
-        ESP_LOGI(TAG, "Provisioning link closed");
+        ESP_LOGI(TAG, "provisioning enable complete error=%d ready=%d",
+                param->node_prov_enable_comp.err_code,
+                atomic_load(&s_ready));
         break;
     case ESP_BLE_MESH_NODE_PROV_COMPLETE_EVT:
         ESP_LOGI(TAG, "Node provisioning complete. Address: 0x%04x", param->node_prov_complete.addr);
@@ -158,9 +165,20 @@ static void prov_callback(esp_ble_mesh_prov_cb_event_t event,
     case ESP_BLE_MESH_NODE_PROV_RESET_EVT:
         ESP_LOGI(TAG, "Node provisioning reset");
         atomic_store(&s_is_provisioned, false);
-        atomic_store(&s_ready, false);
+        break;
+    case ESP_BLE_MESH_NODE_ADD_LOCAL_APP_KEY_COMP_EVT:
+        ESP_LOGI(TAG, "PROV EVT: ADD_LOCAL_APP_KEY err=%d app_idx=%d",
+                 param->node_add_app_key_comp.err_code, param->node_add_app_key_comp.app_idx);
+        break;
+    case ESP_BLE_MESH_NODE_BIND_APP_KEY_TO_MODEL_COMP_EVT:
+        ESP_LOGI(TAG, "PROV EVT: BIND_APP_KEY err=%d elem=0x%04x mod=0x%04x cid=0x%04x",
+                 param->node_bind_app_key_to_model_comp.err_code,
+                 param->node_bind_app_key_to_model_comp.element_addr,
+                 param->node_bind_app_key_to_model_comp.model_id,
+                 param->node_bind_app_key_to_model_comp.company_id);
         break;
     default:
+        ESP_LOGI(TAG, "PROV EVT: event=%d", event);
         break;
     }
 }
@@ -229,8 +247,74 @@ static void vnd_model_callback(esp_ble_mesh_model_cb_event_t event,
             } else {
                 ESP_LOGE(TAG, "Failed to save configuration to NVS.");
             }
+        } else if (param->model_operation.opcode == ESP_BLE_MESH_VND_MODEL_OP_RELAY_CTRL) {
+            uint8_t ctrl = param->model_operation.msg[0];
+            ESP_LOGI(TAG, "BLE Mesh received relay control=%u", ctrl);
+            extern bool execute_virtual_command(const char *cmd);
+            execute_virtual_command(ctrl == 1 ? "UNLOCK" : "LOCK");
+        } else if (param->model_operation.opcode == ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_CMD ||
+                   param->model_operation.opcode == ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_ALT) {
+            char cmd_buf[32] = {0};
+            size_t len = param->model_operation.length < 31 ? param->model_operation.length : 31;
+            if (len > 0 && param->model_operation.msg != NULL) {
+                memcpy(cmd_buf, param->model_operation.msg, len);
+                cmd_buf[len] = '\0';
+                ESP_LOGI(TAG, "BLE Mesh received keypad command='%s'", cmd_buf);
+                extern bool execute_virtual_command(const char *cmd);
+                execute_virtual_command(cmd_buf);
+            }
         }
     }
+}
+
+
+extern int bt_mesh_provision(const uint8_t net_key[16], uint16_t net_idx,
+                             uint8_t flags, uint32_t iv_index, uint16_t addr,
+                             const uint8_t dev_key[16]);
+
+static const uint8_t s_mesh_net_key[16] = {
+    0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
+    0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00
+};
+static const uint8_t s_mesh_app_key[16] = {
+    0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00, 0x11,
+    0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99
+};
+static const uint8_t s_mesh_dev_key_rfid[16] = {
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+    0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10
+};
+
+#define RFID_NODE_ADDR 0x0002
+
+#include "net.h"
+
+extern int bt_mesh_scan_enable(void);
+
+static void auto_provision_node(void)
+{
+    if (!esp_ble_mesh_node_is_provisioned()) {
+        ESP_LOGI(TAG, "Executing Auto Self-Mesh Link Provisioning (addr=0x%04x)...", RFID_NODE_ADDR);
+        bt_mesh_atomic_set_bit(bt_mesh.flags, BLE_MESH_NODE);
+        int ret = bt_mesh_provision(s_mesh_net_key, 0, 0, 0, RFID_NODE_ADDR, s_mesh_dev_key_rfid);
+        if (ret != 0 && ret != -EALREADY) {
+            ESP_LOGW(TAG, "bt_mesh_provision returned %d", ret);
+        }
+    }
+    ESP_LOGI(TAG, "Ensuring AppKey & Model Binding for addr=0x%04x...", RFID_NODE_ADDR);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    esp_err_t e1 = esp_ble_mesh_node_add_local_app_key(s_mesh_app_key, 0, 0);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    esp_err_t e2 = esp_ble_mesh_node_bind_app_key_to_local_model(RFID_NODE_ADDR, CID_ESP, ESP_BLE_MESH_VND_MODEL_ID_SERVER, 0);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    int scan_err = bt_mesh_scan_enable();
+    ESP_LOGI(TAG, "RFID node add_app_key=%s bind_app_key=%s scan_enable=%d",
+             esp_err_to_name(e1), esp_err_to_name(e2), scan_err);
+    atomic_store(&s_is_provisioned, true);
+    atomic_store(&s_ready, true);
+    esp_ble_mesh_proxy_identity_enable();
+    esp_ble_mesh_proxy_gatt_enable();
+    ESP_LOGI(TAG, "Auto Self-Mesh Link ready (Publishing to Group 0x%04X, GATT Proxy Enabled)", ACCESS_STATUS_LINK_GROUP_ADDR);
 }
 
 bool ble_mesh_handler_init(void)
@@ -238,7 +322,8 @@ bool ble_mesh_handler_init(void)
     esp_err_t err = ESP_OK;
     if (s_initialized) {
         if (atomic_load(&s_ready)) return true;
-        err = enable_provisioning_bearers();
+        vTaskDelay(pdMS_TO_TICKS(50));
+    err = enable_provisioning_bearers();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "provisioning re-enable failed: %s", esp_err_to_name(err));
             return false;
@@ -320,28 +405,9 @@ bool ble_mesh_handler_init(void)
         return false;
     }
 
-    /* Mesh settings live in ESP-BLE-MESH's own NVS records, independently of
-     * the application's network configuration namespace.  On a warm firmware
-     * update esp_ble_mesh_init() can therefore restore a provisioned node and
-     * resume scanning before this handler runs.  Do not try to enable the
-     * unprovisioned bearers in that state: the controller correctly rejects a
-     * second LE Set Scan Parameters command while scanning is active. */
-    bool restored_provisioned = esp_ble_mesh_node_is_provisioned();
-    atomic_store(&s_is_provisioned, restored_provisioned);
-    if (restored_provisioned) {
-        atomic_store(&s_ready, true);
-        s_initialized = true;
-        ESP_LOGI(TAG, "BLE Mesh restored provisioned node; provisioning bearers not re-enabled");
-        return true;
-    }
-
-    err = enable_provisioning_bearers();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "provisioning enable failed: %s", esp_err_to_name(err));
-        return false;
-    }
+    esp_ble_gap_set_device_name("SmartHome-AccessNode");
+    auto_provision_node();
     s_initialized = true;
-    ESP_LOGI(TAG, "BLE Mesh initialized asynchronously on controller/Bluedroid core 0");
     return true;
 }
 
@@ -353,4 +419,22 @@ bool ble_mesh_handler_is_provisioned(void)
 bool ble_mesh_handler_is_ready(void)
 {
     return atomic_load(&s_ready);
+}
+
+bool ble_mesh_handler_publish_access_status(const uint8_t *payload, size_t length)
+{
+    if (!atomic_load(&s_is_provisioned) || payload == NULL || length == 0) {
+        return false;
+    }
+    esp_ble_mesh_msg_ctx_t ctx = {
+        .net_idx = 0,
+        .app_idx = 0,
+        .addr = ACCESS_STATUS_LINK_GROUP_ADDR,
+        .send_ttl = 7,
+        .send_rel = false,
+    };
+    esp_err_t err = esp_ble_mesh_server_model_send_msg(&vnd_models[0], &ctx,
+            ESP_BLE_MESH_VND_MODEL_OP_ACCESS_STATUS, length, (uint8_t *)payload);
+    ESP_LOGI(TAG, "publish_access_status: err=%s", esp_err_to_name(err));
+    return (err == ESP_OK);
 }

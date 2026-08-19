@@ -6,7 +6,8 @@
 
 typedef enum {
     ACCESS_CREDENTIAL_FINGERPRINT = 0,
-    ACCESS_CREDENTIAL_RFID = 1
+    ACCESS_CREDENTIAL_RFID = 1,
+    ACCESS_CREDENTIAL_KEYPAD = 2,
 } access_credential_kind_t;
 
 typedef enum {

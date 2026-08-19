@@ -1,6 +1,6 @@
 # UniFace Recognition Backend Migration + AOSP Enrollment Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Swap the Android face pipeline's recognizer (SFace→ArcFace 512-d) and PAD engine (anti-spoof-mn3→MiniFASNet V1SE+V2 ensemble), add a second-best-margin anti-collision check, bump credential storage to v2, wire the first working on-device enrollment path gated by the ESP32 master-PIN BLE Mesh flow, and get `SmartHomeSystem` building green under Soong for KonstaKANG AOSP 15 / Raspberry Pi 4.
 
@@ -68,7 +68,7 @@ packages/apps/SmartHomeSystem/
 **Interfaces:**
 - Produces: a working `m SmartHomeSystem` invocation every later task's "run tests"/"build" steps depend on.
 
-- [ ] **Step 1: Create the build wrapper**
+- [x] **Step 1: Create the build wrapper**
 
 ```bash
 # /home/huynn/aosp/source/scripts/build_smarthome.sh
@@ -83,7 +83,7 @@ m -j"${J:-6}" "${@:-SmartHomeSystem}"
 chmod +x /home/huynn/aosp/source/scripts/build_smarthome.sh
 ```
 
-- [ ] **Step 2: Run the baseline build (unmodified source) to confirm a green starting point**
+- [x] **Step 2: Run the baseline build (unmodified source) to confirm a green starting point**
 
 Run:
 ```bash
@@ -94,7 +94,7 @@ systemd-run --user --scope \
 ```
 Expected: build succeeds (`#### build completed successfully ####`), zero source changes yet. If it fails, stop and fix the baseline before proceeding — every later task assumes this succeeds first.
 
-- [ ] **Step 3: Commit the wrapper script**
+- [x] **Step 3: Commit the wrapper script**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -112,7 +112,7 @@ git commit -m "chore: add oomd-safe SmartHomeSystem build wrapper"
 **Interfaces:**
 - Produces: `LICENSES/UNIFACE-MIT.txt`, referenced by `license_file` in `MODEL_MANIFEST.json` v2 (Task 5) for the `arcface-mnet-w600k-mbf`, `minifasnet-v1se`, and `minifasnet-v2` model entries.
 
-- [ ] **Step 1: Write the license file**
+- [x] **Step 1: Write the license file**
 
 ```text
 MIT License
@@ -138,7 +138,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- [ ] **Step 2: Commit**
+- [x] **Step 2: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -159,7 +159,7 @@ git commit -m "docs: vendor UniFace MIT license for ArcFace/MiniFASNet weights"
 **Interfaces:**
 - Produces: hash-verified files at the exact paths `ArcFaceRecognizer.kt` (Task 7) and `MiniFasNetPadEngine.kt` (Task 8) load by asset path.
 
-- [ ] **Step 1: Verify SHA-256 of each staged file matches the pinned values**
+- [x] **Step 1: Verify SHA-256 of each staged file matches the pinned values**
 
 Run:
 ```bash
@@ -177,14 +177,14 @@ If any line mismatches, re-download from the canonical source before continuing:
 - `minifasnet_v1se.onnx` ← `https://github.com/yakhyo/face-anti-spoofing/releases/download/weights/MiniFASNetV1SE.onnx`
 - `minifasnet_v2.onnx` ← `https://github.com/yakhyo/face-anti-spoofing/releases/download/weights/MiniFASNetV2.onnx`
 
-- [ ] **Step 2: Delete the superseded model files**
+- [x] **Step 2: Delete the superseded model files**
 
 ```bash
 cd /home/huynn/aosp/source/packages/apps/SmartHomeSystem/models/face
 rm -f sface_2021dec_int8.onnx anti-spoof-mn3.onnx
 ```
 
-- [ ] **Step 3: Commit the staged weights and deletions**
+- [x] **Step 3: Commit the staged weights and deletions**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -209,7 +209,7 @@ git commit -m "feat: stage ArcFace + MiniFASNet V1SE/V2 weights, drop SFace/anti
 - Consumes: nothing (pure Java, no deps on other new files).
 - Produces: `public final class FaceMatchPolicy(double cosineThreshold, double secondBestMargin)`, inner `public static final class Candidate { public final long identityId; public final double score; public Candidate(long identityId, double score) }`, inner `public static final class Match { public final long identityId; public final double score; }`, method `public Match evaluate(List<Candidate> candidates)` returning `null` when no candidate clears both the threshold and the margin. Consumed by `FaceCredentialRepository.kt` v2 (Task 9).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```java
 // tests/com/android/smarthome/face/FaceMatchPolicyTest.java
@@ -278,12 +278,12 @@ public class FaceMatchPolicyTest {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: FAIL — `FaceMatchPolicy` does not exist yet (compilation error).
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 ```java
 // src/com/android/smarthome/face/FaceMatchPolicy.java
@@ -346,7 +346,7 @@ public final class FaceMatchPolicy {
 }
 ```
 
-- [ ] **Step 4: Add the file to the host test target**
+- [x] **Step 4: Add the file to the host test target**
 
 In `Android.bp`, in the `java_test_host` block's `srcs` list, add a line after `"src/com/android/smarthome/face/HeadTurnChallenge.java",`:
 
@@ -354,12 +354,12 @@ In `Android.bp`, in the `java_test_host` block's `srcs` list, add a line after `
         "src/com/android/smarthome/face/FaceMatchPolicy.java",
 ```
 
-- [ ] **Step 5: Run test to verify it passes**
+- [x] **Step 5: Run test to verify it passes**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: PASS, all 6 `FaceMatchPolicyTest` cases green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -382,7 +382,7 @@ git commit -m "feat: add FaceMatchPolicy second-best-margin anti-collision check
 - Consumes: `org.json.JSONObject`/`JSONException` (already a `java_test_host` static_lib via `json-prebuilt`).
 - Produces: `public final class FaceModelManifest` with `public static FaceModelManifest parse(String json)`, and accessors `boolean faceUnlockEnabled()`, `byte[] modelSetHash()` (clone-returning), `double cosineThreshold()`, `double secondBestMargin()`, `double padRealThreshold()`, `double identityEnterThreshold()`, `double identityKeepThreshold()`, `int padSamplesMin()`, `int padSamplesMax()`, `long padWindowMsMin()`, `long padWindowMsMax()`. Consumed by `FacePipelineController.kt` v2 (Task 10) and `SmartHomeGatewayService.kt` (Task 13) for `FaceCredentialRepository`/`FaceMatchPolicy` construction and `TemporalConsensus` parameters.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```java
 // tests/com/android/smarthome/face/FaceModelManifestTest.java
@@ -451,12 +451,12 @@ public class FaceModelManifestTest {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: FAIL — `FaceModelManifest` does not exist yet.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 ```java
 // src/com/android/smarthome/face/FaceModelManifest.java
@@ -550,7 +550,7 @@ public final class FaceModelManifest {
 }
 ```
 
-- [ ] **Step 4: Add the file to the host test target**
+- [x] **Step 4: Add the file to the host test target**
 
 In `Android.bp`, in the `java_test_host` block's `srcs` list, add a line after the `FaceMatchPolicy.java` line added in Task 3:
 
@@ -558,12 +558,12 @@ In `Android.bp`, in the `java_test_host` block's `srcs` list, add a line after t
         "src/com/android/smarthome/face/FaceModelManifest.java",
 ```
 
-- [ ] **Step 5: Run test to verify it passes**
+- [x] **Step 5: Run test to verify it passes**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: PASS, all 5 `FaceModelManifestTest` cases green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -583,7 +583,7 @@ git commit -m "feat: add FaceModelManifest to load recognition/pad/consensus thr
 **Interfaces:**
 - Produces: the exact JSON `FaceModelManifest.parse()` (Task 4) reads at runtime via `assets.open("face/MODEL_MANIFEST.json")`, and that `tools/verify_face_models.py` v2 (Task 6) validates at build time.
 
-- [ ] **Step 1: Replace the file contents**
+- [x] **Step 1: Replace the file contents**
 
 ```json
 {
@@ -669,12 +669,12 @@ git commit -m "feat: add FaceModelManifest to load recognition/pad/consensus thr
 }
 ```
 
-- [ ] **Step 2: Validate it's syntactically valid JSON**
+- [x] **Step 2: Validate it's syntactically valid JSON**
 
 Run: `python3 -c "import json; json.load(open('/home/huynn/aosp/source/packages/apps/SmartHomeSystem/models/face/MODEL_MANIFEST.json'))"`
 Expected: no output, exit code 0.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -693,7 +693,7 @@ git commit -m "feat: bump MODEL_MANIFEST.json to schema v2 for ArcFace/MiniFASNe
 - Consumes: `models/face/MODEL_MANIFEST.json` v2 (Task 5), the 4 `.onnx` files verified/staged in Task 2.
 - Produces: a build-time integrity check (not consumed by any Android code — this is a standalone dev tool).
 
-- [ ] **Step 1: Apply the diff**
+- [x] **Step 1: Apply the diff**
 
 Update the schema version check:
 ```python
@@ -728,12 +728,12 @@ for index, expected_scale in ((2, 4.0), (3, 2.7)):
 
 Keep the existing per-model hash+license verification loop and `model_set_hash` computation (`hashlib.sha256(b"".join(hashes))` over the 4 models in manifest order) unchanged — it already generalizes to 4 models without modification since it iterates `for model in models`.
 
-- [ ] **Step 2: Run the verifier**
+- [x] **Step 2: Run the verifier**
 
 Run: `cd /home/huynn/smart_home/secure-face-access-3ddfa && .venv/bin/python /home/huynn/aosp/source/packages/apps/SmartHomeSystem/tools/verify_face_models.py`
 Expected: exits 0, prints confirmation that all 4 models' hashes, licenses, and ONNX contracts match, and that `model_set_hash_sha256` equals `4295c60a994031d029532ac7d373299bb0221b15b9f5bdb3c8f0e6121bd0c695`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -754,7 +754,7 @@ git commit -m "feat: update verify_face_models.py for schema v2 (ArcFace + MiniF
 - Consumes: `OrtModelSession(context, asset, expectedSha256, inputName, outputNames, inputShape)` (existing, unchanged), `FaceImageUtils.aligned112(source, landmarks): Bitmap` (existing, unchanged).
 - Produces: `class ArcFaceRecognizer(context: Context) : AutoCloseable { fun extract(source: Bitmap, landmarks: DoubleArray): FloatArray; override fun close() }` returning a 512-element L2-normalized `FloatArray`. Consumed by `FacePipelineController.kt` v2 (Task 10).
 
-- [ ] **Step 1: Add `rgbNchw` to `FaceImageUtils.kt`**
+- [x] **Step 1: Add `rgbNchw` to `FaceImageUtils.kt`**
 
 Add this function to the existing `internal object FaceImageUtils` (it already imports `kotlin.math.max`/`min`; add this alongside the existing `bgrNchw`):
 
@@ -776,13 +776,13 @@ Add this function to the existing `internal object FaceImageUtils` (it already i
 
 (`android.graphics.Color` and `java.nio.FloatBuffer` are already imported in this file for the existing `bgrNchw`.)
 
-- [ ] **Step 2: Delete `SFaceRecognizer.kt`**
+- [x] **Step 2: Delete `SFaceRecognizer.kt`**
 
 ```bash
 rm /home/huynn/aosp/source/packages/apps/SmartHomeSystem/src/com/android/smarthome/face/SFaceRecognizer.kt
 ```
 
-- [ ] **Step 3: Write `ArcFaceRecognizer.kt`**
+- [x] **Step 3: Write `ArcFaceRecognizer.kt`**
 
 ```kotlin
 // src/com/android/smarthome/face/ArcFaceRecognizer.kt
@@ -816,12 +816,12 @@ class ArcFaceRecognizer(context: Context) : AutoCloseable {
 }
 ```
 
-- [ ] **Step 4: Build to confirm compilation**
+- [x] **Step 4: Build to confirm compilation**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: FAILS at this point — `FacePipelineController.kt` still references `SFaceRecognizer`. This is expected; Task 10 fixes it. Confirm the failure is specifically an unresolved reference to `SFaceRecognizer`, not a different error, then proceed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -844,7 +844,7 @@ git commit -m "feat: replace SFaceRecognizer with ArcFaceRecognizer (512-d embed
 - Consumes: `OrtModelSession` (existing), `FaceObservation` (existing, fields `x`, `y`, `width`, `height` as floats).
 - Produces: `class MiniFasNetPadEngine(context: Context) : AutoCloseable { fun liveScore(source: Bitmap, face: FaceObservation): Double; override fun close() }` returning the average real-probability across both MiniFASNet models. Consumed by `FacePipelineController.kt` v2 (Task 10).
 
-- [ ] **Step 1: Replace `crop128` with `scaledCrop` in `FaceImageUtils.kt`**
+- [x] **Step 1: Replace `crop128` with `scaledCrop` in `FaceImageUtils.kt`**
 
 Delete the existing `crop128(source: Bitmap, face: FaceObservation): Bitmap` function entirely, and add in its place:
 
@@ -871,13 +871,13 @@ Delete the existing `crop128(source: Bitmap, face: FaceObservation): Bitmap` fun
 
 (`max`/`min` from `kotlin.math` are already imported in this file.)
 
-- [ ] **Step 2: Delete `PadEngine.kt`**
+- [x] **Step 2: Delete `PadEngine.kt`**
 
 ```bash
 rm /home/huynn/aosp/source/packages/apps/SmartHomeSystem/src/com/android/smarthome/face/PadEngine.kt
 ```
 
-- [ ] **Step 3: Write `MiniFasNetPadEngine.kt`**
+- [x] **Step 3: Write `MiniFasNetPadEngine.kt`**
 
 ```kotlin
 // src/com/android/smarthome/face/MiniFasNetPadEngine.kt
@@ -924,12 +924,12 @@ class MiniFasNetPadEngine(context: Context) : AutoCloseable {
 }
 ```
 
-- [ ] **Step 4: Build to confirm compilation**
+- [x] **Step 4: Build to confirm compilation**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: still FAILS — `FacePipelineController.kt` still references `SFaceRecognizer`/`PadEngine`. Confirm the failure only mentions those two unresolved references, then proceed to Task 9/10.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -950,7 +950,7 @@ git commit -m "feat: replace PadEngine with MiniFasNetPadEngine (V1SE+V2 ensembl
 - Consumes: `FaceMatchPolicy` (Task 3), `FaceMatchPolicy.Candidate`/`Match`.
 - Produces: `class FaceCredentialRepository(context: Context, policy: FaceMatchPolicy, modelHash: ByteArray)` with `data class Match(val identityId: Long, val score: Double)`, `fun identities(): Set<Long>`, `fun match(candidate: FloatArray): Match?`, `fun replace(identityId: Long, samples: List<FloatArray>)` (requires `samples.size in 3..8`, each `FloatArray` size 512). Consumed by `FacePipelineController.kt` v2 (Task 10), `FaceEnrollmentController.kt` (Task 12), and constructed once in `SmartHomeGatewayService.kt` (Task 13).
 
-- [ ] **Step 1: Replace the file contents**
+- [x] **Step 1: Replace the file contents**
 
 ```kotlin
 // src/com/android/smarthome/face/FaceCredentialRepository.kt
@@ -1091,12 +1091,12 @@ class FaceCredentialRepository(
 }
 ```
 
-- [ ] **Step 2: Build to confirm compilation**
+- [x] **Step 2: Build to confirm compilation**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: still FAILS in `FacePipelineController.kt` (old constructor call `FaceCredentialRepository(context)` no longer matches, plus the `SFaceRecognizer`/`PadEngine` references from Task 7/8). Fixed by Task 10.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -1115,7 +1115,7 @@ git commit -m "feat: bump FaceCredentialRepository to v2 (512-d, FaceMatchPolicy
 - Consumes: `ArcFaceRecognizer` (Task 7), `MiniFasNetPadEngine` (Task 8), `FaceCredentialRepository` v2 (Task 9), `FaceModelManifest` (Task 4).
 - Produces: `class FacePipelineController(context: Context, credentials: FaceCredentialRepository, manifest: FaceModelManifest, listener: Listener) : AutoCloseable` with `@Volatile var enrollmentSink: ((FaceObservation, FloatArray) -> Unit)?`. Consumed by `DashboardActivity.kt` (Task 13); `enrollmentSink` consumed by `FaceEnrollmentController.onSample` (Task 12) via `SmartHomeGatewayService.onFaceEnrollmentSample` (Task 13).
 
-- [ ] **Step 1: Replace the file contents**
+- [x] **Step 1: Replace the file contents**
 
 ```kotlin
 // src/com/android/smarthome/face/FacePipelineController.kt
@@ -1220,12 +1220,12 @@ class FacePipelineController(
 }
 ```
 
-- [ ] **Step 2: Build to confirm compilation**
+- [x] **Step 2: Build to confirm compilation**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: still FAILS — `DashboardActivity.kt` still calls the old 3-arg `FacePipelineController(this, FaceCredentialRepository(this), listener)` constructor. Fixed by Task 13. Confirm the failure is now confined to `DashboardActivity.kt`, then proceed.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -1246,7 +1246,7 @@ git commit -m "feat: source FacePipelineController thresholds from FaceModelMani
 - Consumes: nothing (pure Java).
 - Produces: `public final class FaceEnrollmentSession(long identityId, int targetSamples, long timeoutMillis)` with `public enum Result { WAITING, READY, EXPIRED }`, `public long identityId()`, `public Result onSample(float[] embedding, long nowMillis)`, `public List<float[]> samples()` (throws `IllegalStateException` unless `result() == READY`), `public Result result()`. `targetSamples` bounds (3..8) match `FaceCredentialRepository.replace()`'s requirement exactly. Consumed by `FaceEnrollmentController.kt` (Task 12).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```java
 // tests/com/android/smarthome/face/FaceEnrollmentSessionTest.java
@@ -1310,12 +1310,12 @@ public class FaceEnrollmentSessionTest {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: FAIL — `FaceEnrollmentSession` does not exist yet.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 ```java
 // src/com/android/smarthome/face/FaceEnrollmentSession.java
@@ -1370,7 +1370,7 @@ public final class FaceEnrollmentSession {
 }
 ```
 
-- [ ] **Step 4: Add the file to the host test target**
+- [x] **Step 4: Add the file to the host test target**
 
 In `Android.bp`, in the `java_test_host` block's `srcs` list, add a line after the `FaceModelManifest.java` line added in Task 4:
 
@@ -1378,12 +1378,12 @@ In `Android.bp`, in the `java_test_host` block's `srcs` list, add a line after t
         "src/com/android/smarthome/face/FaceEnrollmentSession.java",
 ```
 
-- [ ] **Step 5: Run test to verify it passes**
+- [x] **Step 5: Run test to verify it passes**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: PASS, all 5 `FaceEnrollmentSessionTest` cases green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -1404,7 +1404,7 @@ git commit -m "feat: add FaceEnrollmentSession pose-diverse sample collector"
 - Consumes: `FaceCredentialRepository.replace(identityId, samples)` (Task 9), `FaceEnrollmentSession` (Task 11), `FaceObservation` (existing, field `timestampMillis: Long`), `BleMeshService.addVendorListener/removeVendorListener/sendVendor` (existing), `MeshMessages.Enrollment` (existing: `ACTION_START=0, ACTION_ACCEPTED=1, ACTION_DENIED=2, ACTION_CANCEL=3`, `requestId(): ByteArray`), `MeshVendorCodec.OP_FACE_ENROLLMENT`/`encodeEnrollment` (existing opcode framework, same pattern as `FaceAssertionCoordinator`).
 - Produces: `class FaceEnrollmentController(context: Context, credentials: FaceCredentialRepository, status: (String) -> Unit) : AutoCloseable` with `fun onSample(observation: FaceObservation, embedding: FloatArray)` (signature matches `FacePipelineController.enrollmentSink`'s type exactly) and `fun attach(service: BleMeshService?)`. Constructed and attached by `SmartHomeGatewayService.kt` (Task 13).
 
-- [ ] **Step 1: Write the implementation**
+- [x] **Step 1: Write the implementation**
 
 Mesh vendor replies in this codebase are always addressed back to the message's `source` node (see `FaceAssertionCoordinator.kt`'s `mesh?.sendVendor(source, ...)` pattern) — never a broadcast constant. This controller follows the same pattern.
 
@@ -1494,12 +1494,12 @@ class FaceEnrollmentController(
 }
 ```
 
-- [ ] **Step 2: Build to confirm compilation**
+- [x] **Step 2: Build to confirm compilation**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: still FAILS — nothing constructs `FaceEnrollmentController` yet, and `DashboardActivity.kt`/`SmartHomeGatewayService.kt` still reference old constructors. Fixed by Task 13.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -1521,7 +1521,7 @@ git commit -m "feat: add FaceEnrollmentController gated by BLE Mesh master-PIN e
 - Consumes: `FaceModelManifest.parse` (Task 4), `FaceMatchPolicy` (Task 3), `FaceCredentialRepository` v2 (Task 9), `FaceEnrollmentController` (Task 12), `FacePipelineController` v2 (Task 10).
 - Produces: `SmartHomeGatewayService.faceModelManifest: FaceModelManifest`, `SmartHomeGatewayService.faceCredentialRepository: FaceCredentialRepository`, `fun onFaceEnrollmentSample(observation: FaceObservation, embedding: FloatArray)`.
 
-- [ ] **Step 1: Modify `SmartHomeGatewayService.kt`**
+- [x] **Step 1: Modify `SmartHomeGatewayService.kt`**
 
 Add imports after the existing `import com.android.smarthome.security.OAuthBackendHandler` line:
 ```kotlin
@@ -1581,7 +1581,7 @@ In `onDestroy()`, add after `if (::faceAssertionCoordinator.isInitialized) faceA
         if (::faceEnrollmentController.isInitialized) faceEnrollmentController.close()
 ```
 
-- [ ] **Step 2: Modify `DashboardActivity.kt`**
+- [x] **Step 2: Modify `DashboardActivity.kt`**
 
 Add import after `import com.android.smarthome.face.FacePipelineController`:
 ```kotlin
@@ -1664,12 +1664,12 @@ to:
         facePipelineController?.close()
 ```
 
-- [ ] **Step 3: Build to confirm compilation**
+- [x] **Step 3: Build to confirm compilation**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: `#### build completed successfully ####`. If any error remains, it must be resolved before Task 14 — no task in this plan after this point compiles otherwise.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 cd /home/huynn/aosp/source
@@ -1688,22 +1688,22 @@ git commit -m "feat: gateway service owns FaceModelManifest/FaceCredentialReposi
 **Interfaces:**
 - Consumes: everything built in Tasks 0–13.
 
-- [ ] **Step 1: Run the full host test suite**
+- [x] **Step 1: Run the full host test suite**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto bash scripts/build_smarthome.sh SmartHomeSystemUnitTests`
 Expected: PASS — all pre-existing suites plus `FaceMatchPolicyTest`, `FaceModelManifestTest`, `FaceEnrollmentSessionTest` green.
 
-- [ ] **Step 2: Rebuild `SmartHomeSystem` from clean to confirm no stale-incremental false positives**
+- [x] **Step 2: Rebuild `SmartHomeSystem` from clean to confirm no stale-incremental false positives**
 
 Run: `cd /home/huynn/aosp/source && systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto J=8 bash scripts/build_smarthome.sh SmartHomeSystem`
 Expected: `#### build completed successfully ####`.
 
-- [ ] **Step 3: Verify the model manifest one more time end-to-end**
+- [x] **Step 3: Verify the model manifest one more time end-to-end**
 
 Run: `cd /home/huynn/smart_home/secure-face-access-3ddfa && .venv/bin/python /home/huynn/aosp/source/packages/apps/SmartHomeSystem/tools/verify_face_models.py`
 Expected: exits 0.
 
-- [ ] **Step 4: Install onto physical hardware (manual — requires the RPi4 booted and adb-reachable)**
+- [x] **Step 4: Install onto physical hardware (manual — requires the RPi4 booted and adb-reachable)**
 
 ```bash
 adb root && adb remount

@@ -1,69 +1,46 @@
 #ifndef DISPLAY_SSD1306_H
 #define DISPLAY_SSD1306_H
 
-#include "access_control_pipeline.h" /* access_result_t, access_credential_kind_t */
-#include "fingerprint_maintenance.h" /* fp_maintenance_ui_t */
-
+#include "access_i2c_bus.h"
 #include <stdbool.h>
+#include <stdint.h>
 
-/*
- * Minimal SSD1306 128x64 I2C status-display abstraction (esp_lcd based).
- *
- * Failure policy (PHASE 04 requirement): the display must NEVER take down or
- * delay the fail-closed access-control path. If bring-up fails for any reason
- * (wiring absent, I2C/panel error, allocation failure) display_ssd1306_init()
- * logs the cause once, releases everything it allocated, returns false, and all
- * later show_* calls become no-ops. No show_* function ever influences the
- * authorization decision or the relay.
- *
- * Data policy: only REAL runtime states are rendered. There are no fake or
- * simulated values, no fake authentication states, and no unsafe auto-grant
- * hint anywhere in the render path. The result screen reflects the exact
- * decision.result already produced by access_authorization_evaluate() and the
- * relay outcome.
- *
- * Concurrency/blocking: the module keeps a shadow framebuffer and only pushes
- * over I2C when the composed screen actually changes, so repeatedly calling
- * show_ready() from the idle poll loop performs no I2C traffic. The underlying
- * esp_lcd I2C transfer is bounded by the driver's own timeouts.
- */
+#define SSD1306_WIDTH   128
+#define SSD1306_HEIGHT  64
 
-/* Bring up the I2C master bus, probe the supported addresses, and initialize
- * the configured SSD1306 panel. A failed instance is torn down so a later
- * bounded recovery attempt can call this again. */
-bool display_ssd1306_init(void);
+typedef enum {
+    DISPLAY_ENROLL_NONE = 0,
+    DISPLAY_ENROLL_RFID,
+    DISPLAY_ENROLL_FP,
+    DISPLAY_ENROLL_FACE,
+    DISPLAY_ENROLL_DELETE,
+} display_enroll_type_t;
+
+typedef struct {
+    bool rfid_ready;
+    bool fp_ready;
+    bool wifi_ready;
+    bool door_unlocked;
+    char ip_str[16];
+    char event_title[24];
+    char event_detail[24];
+    char event_result[24];
+    int64_t event_expiry_ms;
+
+    /* Dedicated Enrollment Mode state */
+    bool enroll_active;
+    display_enroll_type_t enroll_type;
+    int enroll_stage;
+    char enroll_prompt[32];
+    int64_t enroll_deadline_ms;
+} display_state_t;
+
+bool display_ssd1306_init(i2c_master_bus_handle_t bus);
 bool display_ssd1306_is_ready(void);
-
-/* Firmware bring-up screen. */
-void display_ssd1306_show_boot(void);
-
-/* Node is unprovisioned and BLE Mesh provisioning is running. Local readers
- * keep operating (fail-closed), so the REAL reader readiness is shown too. */
-void display_ssd1306_show_provisioning(bool rfid_ready, bool fingerprint_ready,
-                                       bool ble_ready);
-
-/* No credential reader is available; the relay is held OFF (fail-closed). */
-void display_ssd1306_show_no_reader(void);
-
-/* Idle screen: waiting for a card / fingerprint. Shows the REAL reader
- * readiness and Wi-Fi link state. Cheap to call every poll iteration. */
-void display_ssd1306_show_ready(bool rfid_ready, bool fingerprint_ready,
-                                bool wifi_connected);
-
-/* RFID enrollment window is open; present a card. */
-void display_ssd1306_show_enroll_open(void);
-
-/* Result of an RFID enrollment attempt (all three are real outcomes of
- * credential_store_enroll_rfid). */
-void display_ssd1306_show_enroll_result(bool succeeded, bool already_enrolled);
-
-/* Access attempt outcome. `kind` and `result` are the exact values already
- * decided by the access-control pipeline for this attempt. */
-void display_ssd1306_show_result(access_credential_kind_t kind,
-                                 access_result_t result);
-
-/* Fingerprint maintenance (GPIO5 3C3R enrollment) progress screen. `state` is
- * the exact fp_maintenance_ui_t the maintenance engine emitted. */
-void display_ssd1306_show_fp_maintenance(fp_maintenance_ui_t state);
+void display_ssd1306_clear(void);
+void display_ssd1306_refresh(const display_state_t *state);
+void display_ssd1306_set_event(display_state_t *state, const char *title, const char *detail, const char *result, uint32_t duration_ms);
+void display_ssd1306_set_enroll_mode(display_state_t *state, display_enroll_type_t type, int stage, const char *prompt, uint32_t duration_ms);
+void display_ssd1306_clear_enroll_mode(display_state_t *state);
 
 #endif /* DISPLAY_SSD1306_H */

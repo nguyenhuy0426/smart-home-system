@@ -1,0 +1,62 @@
+camera:
+  # Webcam: "0". ESP32-CAM later: use an RTSP URL or set FACE_ACCESS_CAMERA_SOURCE.
+  source: "0"
+  camera_id: "laptop-webcam"
+  width: 1280
+  height: 720
+  reconnect_delay_seconds: 2.0
+
+uniface:
+  # Directory holding the pre-downloaded UniFace ONNX weights. The pipeline runs
+  # fully offline: nothing under this path is fetched at runtime.
+  cache_dir: models/uniface_cache
+  # Minimum averaged MiniFASNet V1SE+V2 "real" probability required to upgrade
+  # liveness_security from "challenge_only" to "pad" (see PassiveLivenessDetector).
+  pad_real_threshold: 0.85
+
+recognition:
+  model_path: models/uniface_cache/arcface_mnet.onnx
+  model_name: arcface
+  model_version: w600k_mbf
+  # Placeholder pending calibration against the deployment population; not an
+  # OpenCV-Zoo-style reference value like the old SFace default was.
+  cosine_threshold: 0.40
+  second_best_margin: 0.05
+  threshold_calibrated: false
+  # Required when threshold_calibrated is true. Pin the printed artifact SHA-256.
+  # calibration_file: calibration/arcface-production.json
+  # calibration_sha256: REPLACE_WITH_64_LOWERCASE_HEX
+  temporal_window: 5
+  temporal_hits: 3
+  min_face_size: 96
+  max_abs_yaw: 35.0
+  max_abs_pitch: 25.0
+  max_abs_roll: 25.0
+  # Illumination-normalized sharpness (raw Laplacian variance / (contrast^2 + 1)),
+  # not raw Laplacian variance. Raw lapvar scales with camera gain, so a dark-but-sharp
+  # frame reads as "blurry" under a fixed raw threshold; normalizing by contrast fixes that.
+  blur_variance_threshold: 0.02
+
+  min_face_brightness: 45.0
+  max_face_brightness: 210.0
+  min_face_contrast: 20.0
+  enrollment_center_abs_yaw: 10.0
+  enrollment_side_yaw: 15.0
+  enrollment_min_yaw_span: 30.0
+security:
+  master_key_file: secrets/master_key.b64
+  require_private_key_permissions: true
+  # Pinned sha256 of every model weight, verified before each load.
+  # Paths inside it are relative to the directory holding this config file.
+  model_checksum_file: models/checksums.sha256
+
+database:
+  # For PostgreSQL, prefer FACE_ACCESS_DATABASE_URL so credentials are not committed.
+  url: sqlite:///data/face_access.db
+
+authorization:
+  attendance_cooldown_seconds: 60
+  # This never opens a relay. It only permits a signed factor for the ESP32 controller.
+  face_assertion_enabled: false
+  # Pose challenge is not production PAD. Keep this true.
+  require_pad_for_assertion: true

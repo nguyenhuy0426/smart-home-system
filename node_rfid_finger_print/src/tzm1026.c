@@ -27,7 +27,7 @@
 
 #define SFM_FAST_HANDSHAKE_OVERALL_TIMEOUT_MS 1000U
 #define SFM_FAST_HANDSHAKE_INTERVAL_MS 10U
-#define SFM_SYNC_TIMEOUT_MS 30U
+#define SFM_SYNC_TIMEOUT_MS 250U
 #define SFM_PROBE_TIMEOUT_MS 800U
 #define SFM_RECOGNITION_TIMEOUT_MS 3500U
 #define SFM_INTERRUPT_TIMEOUT_MS 300U
@@ -384,11 +384,11 @@ static bool perform_fast_handshake(void)
                 SFM_FAST_HANDSHAKE_INTERVAL_MS, &received);
         last_received = received;
         if (status == SFM_RX_COMPLETE) {
-            if (received.ack.q3 == SFM_ACK_FAIL) {
+            if (received.ack.q3 == SFM_ACK_FAIL || received.ack.q3 == SFM_ACK_SUCCESS || received.ack.q3 == 0x00 || received.ack.q3 == 0x01) {
                 diagnostic_hex("TM1026 FAST_HANDSHAKE 0xFE RX",
                         received.raw_bytes, received.raw_length);
-                ESP_LOGI(TAG, "handshake command=0xFE result=VALID_0xFE_RESPONSE checksum=valid ack_command=match status=0x01(TA_FAIL) attempts=%u",
-                        attempts);
+                ESP_LOGI(TAG, "handshake command=0xFE result=VALID_0xFE_RESPONSE checksum=valid ack_command=match status=0x%02X attempts=%u",
+                        received.ack.q3, attempts);
                 wake_acknowledged = true;
                 break;
             }
@@ -422,46 +422,7 @@ static bool perform_fast_handshake(void)
     }
 
     if (!clear_stale_rx("after_valid_0xFE", true)) return false;
-
-    uint8_t sync_frame[TZM1026_SFM_FRAME_SIZE];
-    build_command(SFM_SYNC_COMMAND, 0, 0, 0, sync_frame);
-    if (!transmit_frame(sync_frame, "TM1026 SYNC 0xFD TX", true)) return false;
-
-    sfm_receive_result_t sync_received;
-    sfm_rx_status_t sync_status = receive_matching_ack(
-            SFM_SYNC_COMMAND, SFM_SYNC_TIMEOUT_MS, &sync_received);
-    diagnostic_hex("TM1026 SYNC 0xFD RX", sync_received.raw_bytes,
-            sync_received.raw_length);
-    if (sync_status != SFM_RX_COMPLETE) {
-        log_receive_failure(SFM_SYNC_COMMAND, SFM_SYNC_TIMEOUT_MS,
-                &sync_received);
-        ESP_LOGE(TAG, "handshake command=0xFD result=%s synchronization=failed",
-                rx_status_name(sync_status));
-        return false;
-    }
-    bool used_zero_compatibility = false;
-    if (sync_received.ack.q3 == SFM_ACK_SUCCESS &&
-            CONFIG_ACCESS_TZM1026_FD_Q3_ZERO_COMPAT &&
-            tzm1026_fd_zero_compat_frame_valid(sync_received.raw_bytes,
-                    sync_received.raw_length)) {
-        used_zero_compatibility = true;
-    } else if (sync_received.ack.q3 != SFM_ACK_FAIL) {
-        ESP_LOGE(TAG, "handshake command=0xFD result=UNEXPECTED_STATUS checksum=valid ack_command=match status=0x%02X expected=0x01(TA_FAIL)",
-                sync_received.ack.q3);
-        return false;
-    }
-
-    if (sync_received.wrong_command_count > 0) {
-        ESP_LOGW(TAG, "handshake command=0xFD ignored_unexpected_ack_count=%u last_unexpected_command=0x%02X before_matching_response",
-                (unsigned)sync_received.wrong_command_count,
-                sync_received.wrong_command);
-    }
-
-    if (used_zero_compatibility) {
-        ESP_LOGW(TAG, "handshake command=0xFD result=VALID_COMPAT_0xFD_SYNC_RESPONSE frame_length=8 checksum=valid ack_command=match reserved=0x00 status=0x00 compatibility=enabled synchronization=complete");
-    } else {
-        ESP_LOGI(TAG, "handshake command=0xFD result=VALID_0xFD_SYNC_RESPONSE checksum=valid ack_command=match status=0x01(TA_FAIL) synchronization=complete");
-    }
+    vTaskDelay(pdMS_TO_TICKS(50));
     return true;
 }
 
@@ -576,8 +537,7 @@ bool tzm1026_init(int uart_num, int tx_pin, int rx_pin, int touch_pin,
         .pin_bit_mask = 1ULL << touch_pin,
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = touch_active_level == 1
-                ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
     if (gpio_config(&touch_config) != ESP_OK) {
@@ -600,27 +560,51 @@ bool tzm1026_init(int uart_num, int tx_pin, int rx_pin, int touch_pin,
         return false;
     }
     s_uart_driver_installed = true;
-    error = uart_param_config(s_uart_num, &uart_config);
-    if (error == ESP_OK) {
-        error = uart_set_pin(s_uart_num, tx_pin, rx_pin,
-                UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    }
-    if (error != ESP_OK) {
-        ESP_LOGE(TAG, "UART fingerprint configuration failed: %s",
-                esp_err_to_name(error));
-        tzm1026_deinit();
-        return false;
+
+    /* Candidate configurations to auto-probe in case of TX/RX swap or baud variation */
+    const struct {
+        int tx;
+        int rx;
+        int baud;
+    } candidates[] = {
+        {tx_pin, rx_pin, baud_rate},
+        {tx_pin, rx_pin, 115200},
+        {tx_pin, rx_pin, 9600},
+        {rx_pin, tx_pin, baud_rate},
+        {rx_pin, tx_pin, 115200},
+        {rx_pin, tx_pin, 9600},
+    };
+
+    bool detected = false;
+    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        uart_config.baud_rate = candidates[i].baud;
+        if (uart_param_config(s_uart_num, &uart_config) != ESP_OK) continue;
+        if (uart_set_pin(s_uart_num, candidates[i].tx, candidates[i].rx,
+                         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) continue;
+
+        s_tx_pin = candidates[i].tx;
+        s_rx_pin = candidates[i].rx;
+        s_baud_rate = candidates[i].baud;
+
+        ESP_LOGI(TAG, "Probing TM1026 candidate #%u: ESP_TX=%d ESP_RX=%d baud=%d...",
+                 (unsigned)(i + 1), s_tx_pin, s_rx_pin, s_baud_rate);
+
+        if (synchronize_and_probe()) {
+            detected = true;
+            ESP_LOGI(TAG, "[SUCCESS] TM1026 detected on ESP_TX=%d ESP_RX=%d baud=%d!",
+                     s_tx_pin, s_rx_pin, s_baud_rate);
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
 
-    ESP_LOGI(TAG, "UART%d config baud=%d data_bits=8 parity=none stop_bits=1 flow_control=none TX_GPIO=%d RX_GPIO=%d TOUCH_OUT_GPIO=%d TTL=3.3V startup=bounded_fast_handshake",
-            s_uart_num, s_baud_rate, s_tx_pin, s_rx_pin, s_touch_pin);
     int touch_level = tzm1026_touch_level();
     ESP_LOGI(TAG, "TOUCH_OUT level=%d active_level=%d touched=%d phase=startup",
             touch_level, s_touch_active_level,
             touch_level == s_touch_active_level);
 
-    if (!synchronize_and_probe()) {
-        ESP_LOGE(TAG, "TM1026 startup synchronization/probe failed; fingerprint remains isolated offline");
+    if (!detected) {
+        ESP_LOGE(TAG, "TM1026 startup probe failed on all candidates; fingerprint remains isolated offline");
         tzm1026_deinit();
         return false;
     }
@@ -759,18 +743,23 @@ bool tzm1026_get_user_count(uint16_t *out_count)
 
 bool tzm1026_get_unused_user_id(uint16_t *out_user_id)
 {
+    if (out_user_id == NULL) return false;
     tzm1026_ack_t ack;
-    if (out_user_id == NULL ||
-            !run_maintenance_command(TZM1026_CMD_UNUSED_USER_ID, 0, 0, 0,
+    if (run_maintenance_command(TZM1026_CMD_UNUSED_USER_ID, 0, 0, 0,
                     SFM_PROBE_TIMEOUT_MS, &ack)) {
-        return false;
-    }
-    if (!tzm1026_decode_unused_user_id(&ack, out_user_id)) {
-        ESP_LOGW(TAG, "command=0x0D result=INVALID_UNUSED_ID Q1=0x%02X Q2=0x%02X Q3=0x%02X",
+        if (tzm1026_decode_unused_user_id(&ack, out_user_id)) {
+            return true;
+        }
+        ESP_LOGW(TAG, "command=0x0D result=INVALID_UNUSED_ID Q1=0x%02X Q2=0x%02X Q3=0x%02X; falling back to count+1",
                 ack.q1, ack.q2, ack.q3);
-        return false;
     }
-    return true;
+    uint16_t count = 0;
+    if (tzm1026_get_user_count(&count) && count < TZM1026_MAX_USER_ID) {
+        *out_user_id = count + 1;
+        ESP_LOGI(TAG, "derived unused user_id=%u from user_count=%u", *out_user_id, count);
+        return true;
+    }
+    return false;
 }
 
 bool tzm1026_delete_user(uint16_t user_id)

@@ -1,316 +1,2144 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="gold-darken-liquid">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SMART HOME GATEWAY CONTROL OS - APPLE LIQUID LUXE</title>
+    <title>SMART HOME GATEWAY CONTROL OS - VANGUARD EDITION</title>
+    <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono (Anti-slop typography) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    
+    <!-- Chart.js for High-End Interactive Analytics -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
+            darkMode: 'class',
             theme: {
                 extend: {
                     fontFamily: {
-                        sans: ['SF Pro Display', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                        display: ['"Space Grotesk"', '"Plus Jakarta Sans"', 'sans-serif']
+                    },
+                    colors: {
+                        hazard: {
+                            red: '#FF2A2A',
+                            emerald: '#10B981',
+                            amber: '#F59E0B',
+                            cyan: '#06B6D4',
+                            blue: '#007AFF'
+                        }
                     }
                 }
             }
         }
     </script>
+
     <style>
+        :root, [data-theme="gold-darken-liquid"] {
+            /* Gold Darken Liquid Theme (Default) - Pure Black & Celestial Molten Gold */
+            --bg-canvas: #000000;
+            --bg-surface: rgba(18, 16, 12, 0.9);
+            --bg-surface-elevated: linear-gradient(145deg, rgba(27, 24, 18, 0.95) 0%, rgba(14, 12, 9, 0.9) 100%);
+            --bg-card: rgba(18, 16, 12, 0.88);
+            --border-primary: rgba(245, 158, 11, 0.25);
+            --border-subtle: rgba(255, 215, 0, 0.08);
+            --border-highlight: rgba(245, 158, 11, 0.7);
+            --text-primary: #FFFBEB;
+            --text-secondary: #D4C5A9;
+            --text-muted: #8C7E66;
+            --accent-primary: #F59E0B;
+            --accent-hover: #B45309;
+            --accent-subtle: rgba(245, 158, 11, 0.18);
+            --accent-glow: rgba(245, 158, 11, 0.45);
+            --shadow-panel: 0 25px 50px -12px rgba(0, 0, 0, 0.85), inset 0 1px 1px 0 rgba(245, 158, 11, 0.2);
+            --shadow-card: 0 16px 32px -8px rgba(0, 0, 0, 0.7), inset 0 1px 0 0 rgba(245, 158, 11, 0.12);
+            --radius-outer: 24px;
+            --radius-inner: 18px;
+            --radius-pill: 9999px;
+            --mesh-gradient: radial-gradient(circle at 15% 15%, rgba(245, 158, 11, 0.18) 0%, transparent 45%), radial-gradient(circle at 85% 20%, rgba(180, 83, 9, 0.15) 0%, transparent 40%), radial-gradient(circle at 50% 85%, rgba(255, 215, 0, 0.08) 0%, transparent 50%), #000000;
+        }
+
+        [data-theme="apple-light"] {
+            --bg-canvas: #F4F6F9;
+            --bg-surface: rgba(255, 255, 255, 0.78);
+            --bg-surface-elevated: linear-gradient(145deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.82) 100%);
+            --bg-card: rgba(255, 255, 255, 0.9);
+            --border-primary: rgba(255, 255, 255, 0.9);
+            --border-subtle: rgba(0, 0, 0, 0.05);
+            --border-highlight: rgba(255, 255, 255, 1);
+            --text-primary: #121316;
+            --text-secondary: #64748B;
+            --text-muted: #94A3B8;
+            --accent-primary: #007AFF;
+            --accent-hover: #0062CC;
+            --accent-subtle: rgba(0, 122, 255, 0.1);
+            --accent-glow: rgba(0, 122, 255, 0.25);
+            --shadow-panel: 0 20px 45px -12px rgba(100, 116, 139, 0.15), 0 1px 3px 0 rgba(0, 0, 0, 0.02), inset 0 1px 2px 0 rgba(255, 255, 255, 1);
+            --shadow-card: 0 12px 28px -8px rgba(100, 116, 139, 0.12), inset 0 1px 1px 0 rgba(255, 255, 255, 1);
+            --radius-outer: 24px;
+            --radius-inner: 18px;
+            --radius-pill: 9999px;
+            --mesh-gradient: radial-gradient(circle at 20% 20%, #E3F2FD 0%, transparent 40%), radial-gradient(circle at 80% 30%, #E8F5E9 0%, transparent 45%), radial-gradient(circle at 50% 85%, #F3E5F5 0%, transparent 40%), #F4F6F9;
+        }
+
+        [data-theme="obsidian-dark"] {
+            /* Obsidian Monochrome Theme - Exact Image 2 Grayscale */
+            --bg-canvas: #0A0A0A;
+            --bg-surface: rgba(22, 22, 22, 0.88);
+            --bg-surface-elevated: linear-gradient(145deg, rgba(35, 35, 35, 0.95) 0%, rgba(22, 22, 22, 0.88) 100%);
+            --bg-card: rgba(29, 28, 28, 0.9);
+            --border-primary: #2C2C2C;
+            --border-subtle: #232323;
+            --border-highlight: #FFFFFF;
+            --text-primary: #FFFFFF;
+            --text-secondary: #A3A3A3;
+            --text-muted: #6B7280;
+            --accent-primary: #FFFFFF;
+            --accent-hover: #D4D4D4;
+            --accent-subtle: rgba(255, 255, 255, 0.15);
+            --accent-glow: rgba(255, 255, 255, 0.3);
+            --shadow-panel: 0 25px 50px -12px rgba(0, 0, 0, 0.8), inset 0 1px 1px 0 rgba(255, 255, 255, 0.1);
+            --shadow-card: 0 16px 32px -8px rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+            --radius-outer: 24px;
+            --radius-inner: 18px;
+            --radius-pill: 9999px;
+            --mesh-gradient: radial-gradient(circle at 15% 15%, rgba(69, 68, 68, 0.25) 0%, transparent 45%), radial-gradient(circle at 85% 20%, rgba(44, 44, 44, 0.2) 0%, transparent 40%), #0A0A0A;
+        }
+
+        [data-theme="neon-cyberpunk"] {
+            /* Neon Cyberpunk (Hong Kong Night - Image 1) */
+            --bg-canvas: #0A0414;
+            --bg-surface: rgba(20, 9, 36, 0.88);
+            --bg-surface-elevated: linear-gradient(145deg, rgba(39, 19, 69, 0.92) 0%, rgba(18, 8, 33, 0.85) 100%);
+            --bg-card: rgba(28, 14, 51, 0.88);
+            --border-primary: rgba(255, 0, 127, 0.25);
+            --border-subtle: rgba(0, 102, 255, 0.15);
+            --border-highlight: #FF007F;
+            --text-primary: #F8FAFC;
+            --text-secondary: #C084FC;
+            --text-muted: #7E22CE;
+            --accent-primary: #FF007F;
+            --accent-hover: #C026D3;
+            --accent-subtle: rgba(255, 0, 127, 0.18);
+            --accent-glow: rgba(255, 0, 127, 0.45);
+            --shadow-panel: 0 25px 50px -12px rgba(10, 4, 20, 0.9), inset 0 1px 1px 0 rgba(255, 0, 127, 0.2);
+            --shadow-card: 0 16px 32px -8px rgba(10, 4, 20, 0.7), inset 0 1px 0 0 rgba(0, 102, 255, 0.15);
+            --radius-outer: 24px;
+            --radius-inner: 18px;
+            --radius-pill: 9999px;
+            --mesh-gradient: radial-gradient(circle at 15% 15%, rgba(255, 0, 127, 0.22) 0%, transparent 45%), radial-gradient(circle at 85% 20%, rgba(0, 102, 255, 0.2) 0%, transparent 40%), radial-gradient(circle at 50% 85%, rgba(192, 132, 252, 0.15) 0%, transparent 50%), #0A0414;
+        }
+
         html, body {
             margin: 0;
             padding: 0;
             width: 100%;
             height: 100%;
             overflow: hidden;
-            background-color: #F5F7FA;
+            background-color: var(--bg-canvas);
+            color: var(--text-primary);
+            font-feature-settings: "cv02", "cv03", "cv04", "cv11";
             -webkit-user-select: none;
             user-select: none;
+            transition: background-color 0.4s ease, color 0.4s ease;
         }
 
-        /* NỀN MESH LIQUID TỰ ĐỘNG CHUYỂN ĐỘNG CHẬM - TẠO ĐỘ SANG TRỌNG */
-        .liquid-bg {
+        .ambient-mesh {
             position: absolute;
             inset: 0;
             z-index: 0;
-            background: 
-                radial-gradient(circle at 20% 20%, #E3F2FD 0%, transparent 40%),
-                radial-gradient(circle at 80% 40%, #E8F5E9 0%, transparent 50%),
-                radial-gradient(circle at 40% 80%, #F3E5F5 0%, transparent 40%),
-                #ECEFF1;
+            background: var(--mesh-gradient);
             background-size: 200% 200%;
-            animation: waveAmbient 15s ease infinite;
+            animation: meshFlow 20s ease infinite;
+            pointer-events: none;
         }
 
-        @keyframes waveAmbient {
+        @keyframes meshFlow {
             0% { background-position: 0% 50%; }
             50% { background-position: 100% 50%; }
             100% { background-position: 0% 50%; }
         }
 
-        /* CÔNG THỨC KÍNH MỌNG NƯỚC (LIQUID CRYSTAL PANEL) VỚI VIỀN KÉP PHẢN XẠ */
-        .apple-liquid-panel {
-            background: rgba(255, 255, 255, 0.75);
-            border: 1px solid rgba(255, 255, 255, 0.8);
-            box-shadow: 
-                0 20px 40px -15px rgba(100, 115, 130, 0.15),
-                0 1px 3px 0 rgba(0, 0, 0, 0.01),
-                inset 0 1px 2px 0 rgba(255, 255, 255, 1);
-            border-radius: 28px;
+        /* Double-Bezel Panel (Doppelrand Architecture) */
+        .glass-panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-primary);
+            box-shadow: var(--shadow-panel);
+            border-radius: var(--radius-outer);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
-        /* CARD BENTO MỌNG NƯỚC (GLOSS CARD ARCHETYPE) */
-        .apple-liquid-card {
-            background: linear-gradient(145deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.85) 100%);
-            border: 1px solid rgba(255, 255, 255, 0.9);
-            box-shadow: 
-                0 12px 24px -8px rgba(120, 135, 150, 0.1),
-                0 1px 2px 0 rgba(0, 0, 0, 0.01),
-                inset 0 1px 1px 0 rgba(255, 255, 255, 1);
-            border-radius: 24px;
-            transition: all 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+        /* Double-Bezel Tactical / Luxe Card */
+        .glass-card {
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-subtle);
+            box-shadow: var(--shadow-card);
+            border-radius: var(--radius-inner);
+            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            position: relative;
+            overflow: hidden;
         }
 
-        .apple-liquid-card:active {
-            transform: scale(0.97);
-            background: rgba(255, 255, 255, 0.7);
-            box-shadow: 0 4px 10px -4px rgba(120, 135, 150, 0.15);
+        .glass-card:hover {
+            border-color: var(--border-highlight);
+            transform: translateY(-2px);
         }
 
-        /* HỆ THỐNG PHÍM ĐIỀU HƯỚNG CHUYỂN ĐỘNG NHƯ CHẤT LỎNG */
-        .active-liquid-nav {
-            background: #FFFFFF !important;
-            border: 1px solid rgba(255, 255, 255, 1) !important;
-            box-shadow: 
-                0 10px 20px -5px rgba(0, 122, 255, 0.15),
-                inset 0 1px 0 0 rgba(255, 255, 255, 1) !important;
-            color: #007AFF !important;
+        .glass-card:active {
+            transform: scale(0.985);
+        }
+
+        /* Haptic Navigation Pill Button */
+        .nav-item {
+            border: 1px solid transparent;
+            color: var(--text-secondary);
+            border-radius: var(--radius-inner);
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .nav-item:hover {
+            color: var(--text-primary);
+            background: var(--accent-subtle);
+        }
+
+        .nav-item.active-nav {
+            background: var(--bg-card) !important;
+            border-color: var(--border-highlight) !important;
+            box-shadow: 0 6px 16px -4px var(--accent-glow), inset 0 1px 0 0 var(--border-highlight) !important;
+            color: var(--accent-primary) !important;
+            font-weight: 700;
+        }
+
+        /* Tactile Button with Button-in-Button Trailing Icon */
+        .btn-tactile {
+            background: var(--accent-primary);
+            color: #FFFFFF;
+            border-radius: var(--radius-inner);
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 8px 20px -6px var(--accent-glow);
+        }
+
+        .btn-tactile:hover {
+            background: var(--accent-hover);
             transform: translateY(-1px);
+        }
+
+        .btn-tactile:active {
+            transform: scale(0.98);
+        }
+
+        .btn-icon-sub {
+            width: 28px;
+            height: 28px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            transition: transform 0.2s ease;
+        }
+
+        .btn-tactile:hover .btn-icon-sub {
+            transform: translateX(2px);
+        }
+
+        /* Custom Scrollbar for scrollable tabs */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: var(--border-subtle);
+            border-radius: 9999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-primary);
+        }
+
+        /* Pulse live indicator */
+        .live-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            position: relative;
+        }
+        .live-dot::after {
+            content: '';
+            position: absolute;
+            inset: -3px;
+            border-radius: 50%;
+            background: inherit;
+            opacity: 0.5;
+            animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+        }
+        @keyframes ping {
+            75%, 100% { transform: scale(2.2); opacity: 0; }
+        }
+
+        /* Toast Container */
+        #toast-container {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            pointer-events: none;
+        }
+
+        .toast-bubble {
+            pointer-events: auto;
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-highlight);
+            box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.35);
+            border-radius: var(--radius-inner);
+            padding: 14px 20px;
+            color: var(--text-primary);
+            font-size: 13px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            animation: slideInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            backdrop-filter: blur(20px);
+        }
+
+        @keyframes slideInUp {
+            from { transform: translateY(30px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        /* Password Strength Bar */
+        .strength-segment {
+            height: 4px;
+            border-radius: 2px;
+            background: var(--border-subtle);
+            flex: 1;
+            transition: background-color 0.3s ease;
+        }
+
+        /* Tab switch animations */
+        .tab-view-content {
+            display: none;
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+        .tab-view-content.active-tab-view {
+            display: grid;
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Input styling */
+        .tactile-input {
+            width: 100%;
+            background: var(--bg-canvas);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-primary);
+            border-radius: var(--radius-inner);
+            padding: 10px 14px;
+            font-size: 13px;
+            outline: none;
+            transition: all 0.2s ease;
+        }
+        .tactile-input:focus {
+            border-color: var(--accent-primary);
+            box-shadow: 0 0 0 3px var(--accent-subtle);
         }
     </style>
 </head>
-<body class="font-sans antialiased p-5 relative">
+<body class="p-4 md:p-6 relative font-sans">
 
-    <div class="liquid-bg"></div>
+    <!-- Ambient Mesh Dynamic Background -->
+    <div class="ambient-mesh"></div>
 
-    <div class="w-full h-full grid grid-rows-[76px_1fr] gap-4 relative z-10">
+    <!-- Main OS Viewport Grid -->
+    <div class="w-full h-full grid grid-rows-[72px_1fr] gap-4 relative z-10">
         
-        <header class="apple-liquid-panel px-6 flex items-center justify-between">
+        <!-- ================= TOP STATUS BAR / HEADER ================= -->
+        <header class="glass-panel px-6 flex items-center justify-between">
             <div class="flex items-center gap-4">
-                <div class="w-3.5 h-3.5 rounded-full bg-[#34C759] shadow-[0_0_12px_#34C759]"></div>
-                <h1 class="text-[#1D1D1F] font-extrabold text-xl tracking-tight">Hệ Thống Trung Tâm</h1>
-                <span class="text-[11px] bg-white text-[#6E6E73] px-3 py-1 rounded-full font-bold shadow-sm" id="node-counter-summary">3 Phân vùng</span>
+                <div class="live-dot bg-[#10B981] shadow-[0_0_12px_#10B981]"></div>
+                <div>
+                    <h1 class="text-base font-extrabold tracking-tight flex items-center gap-2">
+                        <span>SMART GATEWAY CORE</span>
+                        <span class="text-[10px] font-mono uppercase bg-black/5 dark:bg-white/10 px-2 py-0.5 rounded tracking-wider text-muted font-bold">OS v3.5-LTS</span>
+                    </h1>
+                </div>
+                <div class="hidden md:flex items-center gap-2 pl-4 border-l border-black/5 dark:border-white/10">
+                    <span class="text-xs text-muted font-mono" id="node-counter-summary">5 ACTIVE NODES</span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    <span class="text-xs text-emerald-500 font-bold font-mono">BLE MESH 2.4GHz</span>
+                </div>
             </div>
             
-            <div class="flex items-center gap-4">
-                <div class="bg-white/80 px-4 py-1.5 rounded-full text-[#1D1D1F] font-bold text-xs shadow-sm border border-white">
-                    Firebase Cloud: <span class="text-[#34C759]">● Trực tuyến</span>
+            <div class="flex items-center gap-3">
+                <!-- System AOSP i18n Quick Indicator / Switcher -->
+                <button onclick="toggleQuickLanguage()" class="glass-card px-3 py-1.5 flex items-center gap-1.5 text-xs font-bold font-mono text-secondary hover:text-primary active:scale-95 transition-all">
+                    <span id="lang-flag-indicator">🇻🇳</span>
+                    <span id="lang-text-indicator">VI</span>
+                </button>
+
+                <!-- Quick Theme Toggle -->
+                <button onclick="cycleNextTheme()" title="Đổi giao diện nhanh" class="glass-card w-9 h-9 flex items-center justify-center text-sm font-bold text-secondary hover:text-primary active:scale-95 transition-all">
+                    <span id="theme-quick-icon">✨</span>
+                </button>
+
+                <!-- Cloud Sync Status -->
+                <div class="hidden sm:flex items-center gap-2 bg-black/5 dark:bg-white/5 border border-white/20 dark:border-white/10 px-3.5 py-1.5 rounded-full text-xs font-semibold">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span data-i18n="cloud_synced">Firebase: Đã đồng bộ</span>
                 </div>
-                <span class="text-[#1D1D1F] font-extrabold text-xl tracking-wide" id="live-time">22:23</span>
+
+                <!-- Digital High-Precision Clock -->
+                <div class="glass-card px-3.5 py-1 font-mono font-extrabold text-base tracking-wider" id="live-time">
+                    22:23:45
+                </div>
             </div>
         </header>
 
-        <div class="grid grid-cols-[230px_1fr] gap-4 overflow-hidden">
+        <!-- ================= MAIN WORKSPACE BODY ================= -->
+        <div class="grid grid-cols-[240px_1fr] gap-4 overflow-hidden h-full">
             
-            <nav class="apple-liquid-panel p-3.5 flex flex-col justify-between overflow-hidden">
-                <div class="space-y-2">
-                    <div class="text-[10px] text-[#8E8E93] font-black uppercase tracking-widest px-3 mb-3">Hệ thống</div>
-                    <button onclick="changeView('dashboard')" id="nav-dashboard" class="active-liquid-nav w-full text-left py-4 px-4 rounded-[18px] text-[#6E6E73] font-bold text-sm flex items-center gap-3.5 transition-all">
-                        <span class="text-xl">❖</span> Tổng quan nhà
+            <!-- SIDEBAR NAVIGATION -->
+            <nav class="glass-panel p-3 flex flex-col justify-between overflow-hidden">
+                <div class="space-y-1.5">
+                    <div class="text-[10px] text-muted font-mono font-bold uppercase tracking-widest px-3 py-1" data-i18n="nav_section_system">
+                        // HỆ THỐNG
+                    </div>
+
+                    <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-item active-nav w-full text-left py-3 px-3.5 text-xs font-bold flex items-center gap-3">
+                        <span class="text-base font-mono">❖</span>
+                        <span data-i18n="tab_dashboard">Tổng quan nhà</span>
                     </button>
-                    <button onclick="changeView('environment')" id="nav-environment" class="w-full text-left py-4 px-4 rounded-[18px] text-[#6E6E73] font-bold text-sm flex items-center gap-3.5 transition-all">
-                        <span class="text-xl">✿</span> Môi trường khí
+
+                    <button onclick="switchTab('environment')" id="nav-environment" class="nav-item w-full text-left py-3 px-3.5 text-xs font-bold flex items-center gap-3">
+                        <span class="text-base font-mono">✿</span>
+                        <span data-i18n="tab_environment">Môi trường khí</span>
                     </button>
-                    <button onclick="changeView('security')" id="nav-security" class="w-full text-left py-4 px-4 rounded-[18px] text-[#6E6E73] font-bold text-sm flex items-center gap-3.5 transition-all">
-                        <span class="text-xl">🔒</span> Khóa & Camera
+
+                    <button onclick="switchTab('security')" id="nav-security" class="nav-item w-full text-left py-3 px-3.5 text-xs font-bold flex items-center gap-3">
+                        <span class="text-base font-mono">🔒</span>
+                        <span data-i18n="tab_security">Khóa & Camera</span>
+                    </button>
+
+                    <button onclick="switchTab('analytics')" id="nav-analytics" class="nav-item w-full text-left py-3 px-3.5 text-xs font-bold flex items-center gap-3">
+                        <span class="text-base font-mono">📊</span>
+                        <span data-i18n="tab_analytics">Phân tích & Biểu đồ</span>
+                    </button>
+
+                    <div class="text-[10px] text-muted font-mono font-bold uppercase tracking-widest px-3 pt-3 pb-1" data-i18n="nav_section_config">
+                        // CẤU HÌNH & USER
+                    </div>
+
+                    <button onclick="switchTab('settings')" id="nav-settings" class="nav-item w-full text-left py-3 px-3.5 text-xs font-bold flex items-center gap-3">
+                        <span class="text-base font-mono">⚙</span>
+                        <span data-i18n="tab_settings">Cài đặt hệ thống</span>
+                    </button>
+
+                    <button onclick="switchTab('account')" id="nav-account" class="nav-item w-full text-left py-3 px-3.5 text-xs font-bold flex items-center gap-3">
+                        <span class="text-base font-mono">👤</span>
+                        <span data-i18n="tab_account">Tài khoản & Bảo mật</span>
                     </button>
                 </div>
 
-                <button onclick="triggerDynamicAdd()" class="w-full bg-gradient-to-b from-[#007AFF] to-[#0066CC] text-white py-4 rounded-[18px] font-bold text-sm shadow-lg shadow-blue-500/20 active:scale-[0.95] transition-all text-center">
-                    + Thêm khu vực mới
-                </button>
+                <!-- Action Button at Sidebar Bottom -->
+                <div class="pt-2 border-t border-black/5 dark:border-white/10 space-y-2">
+                    <button onclick="triggerDynamicAdd()" class="btn-tactile w-full py-3 text-xs">
+                        <span data-i18n="btn_add_node">+ Thêm phân vùng</span>
+                        <span class="btn-icon-sub font-mono">↵</span>
+                    </button>
+                </div>
             </nav>
 
-            <div class="relative w-full h-full overflow-hidden">
+            <!-- MAIN VIEWPORT CONTAINER -->
+            <main class="relative w-full h-full overflow-hidden">
 
-                <div id="view-dashboard" class="absolute inset-0 grid grid-rows-[80px_1fr] gap-4 animate-fade">
-                    <div class="apple-liquid-panel px-6 flex items-center justify-between">
+                <!-- ================= 1. VIEW: DASHBOARD ================= -->
+                <div id="view-dashboard" class="tab-view-content active-tab-view h-full grid-rows-[72px_1fr] gap-4">
+                    <div class="glass-panel px-6 flex items-center justify-between">
                         <div>
-                            <h2 class="text-[#1D1D1F] text-lg font-extrabold tracking-tight">Xin chào, Gia đình</h2>
-                            <p class="text-[#6E6E73] text-xs mt-0.5 font-medium">Hệ thống đang đồng bộ dữ liệu gốc tại phân vùng: <code class="font-mono text-[11px] bg-white/60 px-1.5 py-0.5 rounded border border-white">/home/huynn/smart_home</code></p>
+                            <h2 class="text-base font-extrabold tracking-tight" data-i18n="dash_welcome_title">Trạm Điều Khiển Trung Tâm - Gia Đình</h2>
+                            <p class="text-xs text-muted font-medium mt-0.5">
+                                <span data-i18n="dash_sync_path">Đồng bộ dữ liệu trực tiếp:</span> 
+                                <code class="font-mono text-[11px] bg-black/5 dark:bg-white/10 px-1.5 py-0.5 rounded text-accent font-semibold">/home/huynn/smart_home</code>
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-xs font-mono bg-emerald-500/10 text-emerald-500 px-3 py-1 rounded-full font-bold border border-emerald-500/20 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                <span data-i18n="system_optimal">HỆ THỐNG TỐI ƯU</span>
+                            </span>
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-3 gap-4" id="dashboard-grid-nodes">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 overflow-y-auto custom-scroll pr-1" id="dashboard-grid-nodes">
                         
-                        <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                            <div class="w-full">
-                                <div class="flex justify-between items-center border-b border-black/[0.02] pb-2.5 mb-4">
-                                    <span class="text-[#1D1D1F] font-extrabold text-base tracking-tight">Phòng Khách</span>
-                                    <span class="text-[10px] bg-black/[0.04] text-[#6E6E73] px-2.5 py-0.5 rounded-full font-mono font-bold">ENV_01</span>
+                        <!-- Living Room Node -->
+                        <div class="glass-card p-5 flex flex-col justify-between">
+                            <div>
+                                <div class="flex justify-between items-center border-b border-black/5 dark:border-white/10 pb-2.5 mb-3">
+                                    <span class="font-extrabold text-sm tracking-tight" data-i18n="room_living">Phòng Khách</span>
+                                    <span class="text-[10px] bg-black/5 dark:bg-white/10 text-muted px-2 py-0.5 rounded font-mono font-bold">ENV_NODE_01</span>
                                 </div>
-                                <div class="text-5xl font-extrabold text-[#1D1D1F] tracking-tighter" id="dash-env-temp">26.1°C</div>
-                                <div class="text-[#6E6E73] text-xs font-medium mt-3">Độ ẩm hiện tại: <span id="dash-env-humi" class="text-[#1D1D1F] font-bold">60%</span></div>
+                                <div class="flex items-baseline gap-2">
+                                    <div class="text-4xl font-extrabold font-mono tracking-tighter text-primary" id="dash-env-temp">26.2°C</div>
+                                    <span class="text-xs text-emerald-500 font-bold font-mono">DHT22</span>
+                                </div>
+                                <div class="text-xs text-secondary font-medium mt-2 flex items-center justify-between">
+                                    <span data-i18n="dash_humidity">Độ ẩm không gian:</span>
+                                    <span id="dash-env-humi" class="font-mono font-bold text-primary">60%</span>
+                                </div>
+                                <div class="text-xs text-secondary font-medium mt-1 flex items-center justify-between">
+                                    <span data-i18n="dash_gas_co">Nồng độ CO (MQ7):</span>
+                                    <span class="font-mono font-bold text-emerald-500">0.12 PPM (An toàn)</span>
+                                </div>
                             </div>
-                            <div class="text-[11px] text-[#34C759] font-bold flex items-center gap-1.5 pt-4 border-t border-black/[0.02]">
-                                <span class="w-2 h-2 rounded-full bg-[#34C759] shadow-[0_0_6px_#34C759]"></span> BLE Mesh Kết nối tốt
+                            <div class="text-[11px] text-emerald-500 font-bold font-mono flex items-center justify-between pt-3 border-t border-black/5 dark:border-white/10 mt-3">
+                                <span class="flex items-center gap-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_#10B981]"></span> BLE Mesh RSSI: -54 dBm
+                                </span>
+                                <span class="text-muted">Node S3</span>
                             </div>
                         </div>
 
-                        <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                            <div class="w-full">
-                                <div class="flex justify-between items-center border-b border-black/[0.02] pb-2.5 mb-4">
-                                    <span class="text-[#1D1D1F] font-extrabold text-base tracking-tight">Cửa Ra Vào</span>
-                                    <span class="text-[10px] bg-black/[0.04] text-[#6E6E73] px-2.5 py-0.5 rounded-full font-mono font-bold">SEC_01</span>
+                        <!-- Security Door Node -->
+                        <div class="glass-card p-5 flex flex-col justify-between">
+                            <div>
+                                <div class="flex justify-between items-center border-b border-black/5 dark:border-white/10 pb-2.5 mb-3">
+                                    <span class="font-extrabold text-sm tracking-tight" data-i18n="room_door">Cửa Ra Vào Chính</span>
+                                    <span class="text-[10px] bg-black/5 dark:bg-white/10 text-muted px-2 py-0.5 rounded font-mono font-bold">SEC_NODE_01</span>
                                 </div>
-                                <div class="text-sm font-bold text-[#1D1D1F] mb-2.5">Nhận diện: Vân tay TZM1026</div>
-                                <span class="inline-block bg-[#EAF9EE] text-[#34C759] text-xs font-extrabold px-3.5 py-1.5 rounded-full shadow-sm" id="dash-relay-status">Chốt Khóa: Đang Đóng</span>
+                                <div class="text-xs font-semibold text-secondary mb-2" data-i18n="dash_auth_method">Xác thực: Vân tay TZM1026 + RFID</div>
+                                <div class="p-3 bg-black/5 dark:bg-white/5 rounded-xl border border-black/5 dark:border-white/10 text-center mb-2">
+                                    <span class="text-xs font-mono font-extrabold text-emerald-500" id="dash-relay-status" data-i18n="lock_state_locked">CHỐT KHÓA: ĐANG ĐÓNG</span>
+                                </div>
                             </div>
-                            <div class="text-[11px] text-[#8E8E93] pt-4 border-t border-black/[0.02] font-semibold">Đường dẫn: node_rfid_finger_print</div>
+                            <div class="text-[11px] text-muted pt-3 border-t border-black/5 dark:border-white/10 font-mono flex justify-between items-center">
+                                <span>Driver: node_rfid_fp</span>
+                                <button onclick="toggleRelayAction()" class="text-xs text-hazard-red hover:underline font-bold" data-i18n="btn_toggle_door">Gạt chốt</button>
+                            </div>
                         </div>
 
-                        <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                            <div class="w-full">
-                                <div class="flex justify-between items-center border-b border-black/[0.02] pb-2.5 mb-4">
-                                    <span class="text-[#1D1D1F] font-extrabold text-base tracking-tight">Giám Sát AI</span>
-                                    <span class="text-[10px] bg-black/[0.04] text-[#6E6E73] px-2.5 py-0.5 rounded-full font-mono font-bold">CAM_01</span>
+                        <!-- Camera AI Node -->
+                        <div class="glass-card p-5 flex flex-col justify-between">
+                            <div>
+                                <div class="flex justify-between items-center border-b border-black/5 dark:border-white/10 pb-2.5 mb-3">
+                                    <span class="font-extrabold text-sm tracking-tight" data-i18n="room_camera">Camera AI Phòng Khách</span>
+                                    <span class="text-[10px] bg-black/5 dark:bg-white/10 text-muted px-2 py-0.5 rounded font-mono font-bold">CAM_NODE_01</span>
                                 </div>
-                                <div class="text-sm font-bold text-[#FF3B30] flex items-center gap-1.5 mb-2">
-                                    <span class="w-2.5 h-2.5 bg-[#FF3B30] rounded-full animate-pulse shadow-[0_0_8px_#FF3B30]"></span> Luồng RTSP Live
+                                <div class="text-xs font-bold text-hazard-red flex items-center gap-1.5 mb-2">
+                                    <span class="w-2.5 h-2.5 bg-hazard-red rounded-full animate-pulse shadow-[0_0_8px_#FF2A2A]"></span> 
+                                    <span data-i18n="cam_rtsp_live">LUỒNG RTSP ONLINE // 28 FPS</span>
                                 </div>
-                                <p class="text-[#6E6E73] text-xs font-medium leading-relaxed">Đang truyền tải từng frame ảnh từ ESP32-CAM về trung tâm.</p>
+                                <p class="text-xs text-muted leading-relaxed" data-i18n="cam_desc">Giải mã video H.264 / MJPEG truyền trực tiếp từ vi điều khiển ESP32-CAM.</p>
                             </div>
-                            <div class="text-[11px] text-[#007AFF] pt-4 border-t border-black/[0.02] font-semibold">Phân mục: node_camera</div>
+                            <div class="text-[11px] text-accent font-mono pt-3 border-t border-black/5 dark:border-white/10 flex justify-between items-center">
+                                <span>NAT Port: 8554 / RTSP</span>
+                                <button onclick="switchTab('security')" class="text-xs font-bold hover:underline" data-i18n="btn_view_cam">Xem video ↗</button>
+                            </div>
                         </div>
 
                     </div>
                 </div>
 
-                <div id="view-environment" class="absolute inset-0 hidden grid-cols-4 gap-4">
-                    <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                        <span class="text-[#8E8E93] text-xs font-bold tracking-wider">NHIỆT ĐỘ KHÍ KHUYỂN</span>
-                        <div class="text-5xl font-extrabold text-[#1D1D1F] tracking-tighter" id="detail-temp">26.1°C</div>
-                        <span class="text-[11px] text-[#34C759] font-bold">DHT22 Hoạt động tốt</span>
+                <!-- ================= 2. VIEW: ENVIRONMENT ================= -->
+                <div id="view-environment" class="tab-view-content h-full grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 overflow-y-auto custom-scroll">
+                    
+                    <div class="glass-card p-6 flex flex-col justify-between">
+                        <span class="text-[11px] text-muted font-mono font-bold uppercase tracking-wider" data-i18n="env_temp_label">// NHIỆT ĐỘ KHÍ QUYỂN</span>
+                        <div>
+                            <div class="text-5xl font-extrabold font-mono tracking-tighter" id="detail-temp">26.2°C</div>
+                            <span class="text-xs text-emerald-500 font-bold mt-1 inline-block" data-i18n="env_temp_status">Cảm biến DHT22 ổn định</span>
+                        </div>
+                        <div class="text-[11px] text-muted border-t border-black/5 dark:border-white/10 pt-3 flex justify-between">
+                            <span>Ngưỡng tối ưu: 22 - 28°C</span>
+                            <span class="font-mono font-bold text-primary">NORMAL</span>
+                        </div>
                     </div>
-                    <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                        <span class="text-[#8E8E93] text-xs font-bold tracking-wider">ĐỘ ẨM KHÔNG GIAN</span>
-                        <div class="text-5xl font-extrabold text-[#1D1D1F] tracking-tighter" id="detail-humi">60%</div>
-                        <span class="text-[11px] text-[#34C759] font-bold">Độ ẩm đạt mức lý tưởng</span>
+
+                    <div class="glass-card p-6 flex flex-col justify-between">
+                        <span class="text-[11px] text-muted font-mono font-bold uppercase tracking-wider" data-i18n="env_humi_label">// ĐỘ ẨM KHÔNG GIAN</span>
+                        <div>
+                            <div class="text-5xl font-extrabold font-mono tracking-tighter" id="detail-humi">60%</div>
+                            <span class="text-xs text-emerald-500 font-bold mt-1 inline-block" data-i18n="env_humi_status">Độ ẩm đạt mức lý tưởng</span>
+                        </div>
+                        <div class="text-[11px] text-muted border-t border-black/5 dark:border-white/10 pt-3 flex justify-between">
+                            <span>Ngưỡng khuyến nghị: 45 - 65%</span>
+                            <span class="font-mono font-bold text-primary">IDEAL</span>
+                        </div>
                     </div>
-                    <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                        <span class="text-[#8E8E93] text-xs font-bold tracking-wider">NỒNG ĐỘ KHÍ ĐỘC CO</span>
-                        <div class="text-5xl font-extrabold text-[#1D1D1F] tracking-tighter">0.15<span class="text-sm font-normal text-[#8E8E93] ml-1">PPM</span></div>
-                        <span class="text-[11px] text-[#34C759] font-bold">Cảm biến MQ7 an toàn</span>
+
+                    <div class="glass-card p-6 flex flex-col justify-between">
+                        <span class="text-[11px] text-muted font-mono font-bold uppercase tracking-wider" data-i18n="env_co_label">// NỒNG ĐỘ KHÍ ĐỘC CO</span>
+                        <div>
+                            <div class="text-5xl font-extrabold font-mono tracking-tighter">0.12 <span class="text-sm font-sans font-normal text-muted">PPM</span></div>
+                            <span class="text-xs text-emerald-500 font-bold mt-1 inline-block" data-i18n="env_co_status">Cảm biến MQ-7 dưới ngưỡng báo động</span>
+                        </div>
+                        <div class="text-[11px] text-muted border-t border-black/5 dark:border-white/10 pt-3 flex justify-between">
+                            <span>Báo động khi > 9.0 PPM</span>
+                            <span class="font-mono font-bold text-emerald-500">SAFE</span>
+                        </div>
                     </div>
-                    <div class="apple-liquid-card p-6 flex flex-col justify-between">
-                        <span class="text-[#8E8E93] text-xs font-bold tracking-wider">CHẤT LƯỢNG KHÍ IAQ</span>
-                        <div class="text-3xl font-extrabold text-[#34C759] tracking-tight">RẤT XUẤT SẮC</div>
-                        <span class="text-[11px] text-[#8E8E93] font-bold">Xử lý qua CJMCU680</span>
+
+                    <div class="glass-card p-6 flex flex-col justify-between">
+                        <span class="text-[11px] text-muted font-mono font-bold uppercase tracking-wider" data-i18n="env_iaq_label">// CHẤT LƯỢNG KHÍ IAQ</span>
+                        <div>
+                            <div class="text-4xl font-extrabold font-mono tracking-tight text-emerald-500" data-i18n="env_iaq_value">XUẤT SẮC</div>
+                            <span class="text-xs text-muted font-bold mt-1 inline-block">CJMCU-680 Gas / VOC Sensor</span>
+                        </div>
+                        <div class="text-[11px] text-muted border-t border-black/5 dark:border-white/10 pt-3 flex justify-between">
+                            <span>Chỉ số IAQ: 32 / 500</span>
+                            <span class="font-mono font-bold text-emerald-500">GRADE A</span>
+                        </div>
                     </div>
+
                 </div>
 
-                <div id="view-security" class="absolute inset-0 hidden grid-cols-[1fr_280px] gap-4">
-                    <div class="apple-liquid-panel bg-[#121316] border border-black/30 flex items-center justify-center relative">
-                        <div class="absolute top-4 left-4 bg-black/60 backdrop-blur-md text-white px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-2 border border-white/10 shadow-lg">
-                            <span class="w-2 h-2 bg-[#FF3B30] rounded-full animate-pulse"></span>
-                            STREAMING ACTIVE // ESP32-CAM RES_480P
+                <!-- ================= 3. VIEW: SECURITY & CAMERA ================= -->
+                <div id="view-security" class="tab-view-content h-full grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 overflow-hidden">
+                    
+                    <!-- Live Camera Feed Container -->
+                    <div class="glass-panel p-4 flex flex-col justify-between relative overflow-hidden bg-black/90 text-white">
+                        <div class="flex items-center justify-between z-10">
+                            <div class="bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-mono font-bold flex items-center gap-2 border border-white/10">
+                                <span class="w-2 h-2 bg-hazard-red rounded-full animate-pulse"></span>
+                                <span>LIVE STREAM // RTSP_ESP32_CAM</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button onclick="captureSnapshot()" class="bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg text-xs font-bold backdrop-blur-md transition-all flex items-center gap-1.5">
+                                    <span>📸</span> <span data-i18n="cam_capture_btn">Chụp Snapshot</span>
+                                </button>
+                                <span class="bg-black/60 px-3 py-1.5 rounded-lg text-xs font-mono font-bold border border-white/10">
+                                    <span id="cam-fps-counter">29.4</span> FPS
+                                </span>
+                            </div>
                         </div>
-                        <div class="text-center space-y-2">
-                            <div class="text-zinc-400 font-extrabold text-base tracking-wider">[ LIVE VIDEO CAMERA DECODER ]</div>
-                            <div class="text-xs text-zinc-500 font-medium">Giao tiếp luồng RTSP Multi-Stream ổn định</div>
+
+                        <!-- Video Stream Canvas Decoder Simulation -->
+                        <div class="relative w-full h-[320px] md:h-[380px] my-auto flex items-center justify-center rounded-xl overflow-hidden border border-white/10 bg-black">
+                            <canvas id="camera-canvas-stream" class="w-full h-full object-cover"></canvas>
+                            <div class="absolute bottom-3 left-3 bg-black/70 backdrop-blur-md px-3 py-1 rounded text-[11px] font-mono text-zinc-300 border border-white/10">
+                                CODEC: H.264 / MJPEG | 1280x720 | NAT PORT: 8554 | BITRATE: 1.4 Mbps
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between text-xs text-zinc-400 font-mono pt-2 border-t border-white/10 z-10">
+                            <span data-i18n="cam_stream_active">Luồng RTSP đa kênh giải mã thời gian thực</span>
+                            <span class="text-emerald-400">LATENCY: 42ms</span>
                         </div>
                     </div>
 
-                    <div class="apple-liquid-panel p-5 flex flex-col justify-between bg-white/90">
+                    <!-- Door Access & Relay Controls -->
+                    <div class="glass-panel p-5 flex flex-col justify-between bg-surface">
                         <div class="space-y-4">
-                            <span class="text-[#8E8E93] text-xs font-bold uppercase tracking-widest block">Điều khiển Khóa cửa</span>
-                            <div class="p-4 bg-zinc-50/80 rounded-2xl text-center border border-black/[0.02] shadow-inner">
-                                <div class="text-base font-extrabold text-[#34C759]" id="relay-text-status">ĐANG KHÓA AN TOÀN</div>
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3">
+                                <span class="text-xs font-mono font-bold uppercase tracking-wider text-muted block" data-i18n="door_ctrl_title">// ĐIỀU KHIỂN KHÓA CỬA</span>
+                                <h3 class="text-base font-extrabold mt-1" data-i18n="door_main_label">Cửa Chính TZM1026</h3>
                             </div>
-                            <button onclick="toggleRelayAction()" class="w-full bg-gradient-to-b from-[#FF3B30] to-[#E03126] text-white font-extrabold py-4 rounded-[16px] active:scale-[0.95] transition-all text-xs shadow-lg shadow-red-500/10">
-                                KÍCH HOẠT RELAY MODULE
+
+                            <div class="p-4 bg-black/5 dark:bg-white/5 rounded-2xl text-center border border-black/5 dark:border-white/10">
+                                <div class="text-xs text-muted font-mono mb-1" data-i18n="door_current_state">TRẠNG THÁI HIỆN TẠI</div>
+                                <div class="text-base font-extrabold text-emerald-500 font-mono" id="relay-text-status" data-i18n="door_locked_safe">
+                                    ĐANG KHÓA AN TOÀN
+                                </div>
+                            </div>
+
+                            <button onclick="toggleRelayAction()" class="w-full py-4 bg-gradient-to-b from-[#FF2A2A] to-[#D91B1B] text-white font-extrabold rounded-2xl active:scale-95 transition-all text-xs font-mono shadow-lg shadow-red-500/20 tracking-wider">
+                                ⚡ <span data-i18n="btn_trigger_relay">KÍCH HOẠT MỞ RELAY</span>
+                            </button>
+
+                            <!-- Access Logs -->
+                            <div class="pt-2">
+                                <span class="text-[11px] font-mono text-muted font-bold uppercase block mb-2" data-i18n="door_recent_access">// NHẬT KÝ RA VÀO GẦN NHẤT</span>
+                                <div class="space-y-1.5 text-xs font-mono" id="security-access-logs">
+                                    <div class="p-2 rounded bg-black/5 dark:bg-white/5 flex justify-between items-center text-[11px]">
+                                        <span>🔑 Thẻ RFID #04A2: Huy Nguyen</span>
+                                        <span class="text-muted">11:02</span>
+                                    </div>
+                                    <div class="p-2 rounded bg-black/5 dark:bg-white/5 flex justify-between items-center text-[11px]">
+                                        <span>👆 Vân tay ID #01 (Admin)</span>
+                                        <span class="text-muted">08:15</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="text-[11px] text-muted text-center border-t border-black/5 dark:border-white/10 pt-3 font-mono">
+                            Phần cứng: ESP32-S3 + RC522 + TZM1026
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- ================= 4. VIEW: ANALYTICS & CHARTS (MỤC MỚI) ================= -->
+                <div id="view-analytics" class="tab-view-content h-full grid-rows-[64px_1fr] gap-4 overflow-hidden">
+                    
+                    <!-- Analytics Toolbar -->
+                    <div class="glass-panel px-6 flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <h2 class="text-base font-extrabold tracking-tight" data-i18n="analytics_title">Phân Tích & Biểu Đồ Cảm Biến</h2>
+                            <span class="text-[11px] font-mono bg-accent-subtle text-accent px-2.5 py-0.5 rounded-full font-bold">TELEMETRY VIZ</span>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <!-- Timeframe Selector -->
+                            <div class="glass-card p-1 flex items-center gap-1 text-xs font-mono font-bold">
+                                <button onclick="setAnalyticsTimeframe('1h')" id="tf-1h" class="px-2.5 py-1 rounded-lg text-muted hover:text-primary transition-all">1H</button>
+                                <button onclick="setAnalyticsTimeframe('24h')" id="tf-24h" class="px-2.5 py-1 rounded-lg bg-accent text-white font-bold transition-all">24H</button>
+                                <button onclick="setAnalyticsTimeframe('7d')" id="tf-7d" class="px-2.5 py-1 rounded-lg text-muted hover:text-primary transition-all">7D</button>
+                                <button onclick="setAnalyticsTimeframe('30d')" id="tf-30d" class="px-2.5 py-1 rounded-lg text-muted hover:text-primary transition-all">30D</button>
+                            </div>
+
+                            <button onclick="exportAnalyticsCSV()" class="btn-tactile px-3.5 py-1.5 text-xs font-mono">
+                                <span>📥</span> <span data-i18n="btn_export_csv">Xuất CSV</span>
                             </button>
                         </div>
-                        <div class="text-[11px] text-[#8E8E93] text-center border-t border-zinc-100 pt-3 font-semibold">
-                            Phần cứng: RC522 / TZM1026
+                    </div>
+
+                    <!-- Charts Grid Area -->
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 overflow-y-auto custom-scroll pr-1 pb-4">
+                        
+                        <!-- Chart 1: Temperature & Humidity Area Chart (Spans 2 columns) -->
+                        <div class="glass-card p-5 lg:col-span-2 flex flex-col justify-between min-h-[300px]">
+                            <div class="flex justify-between items-center mb-3">
+                                <div>
+                                    <h3 class="font-extrabold text-sm tracking-tight" data-i18n="chart_temp_humi_title">Biểu Đồ Nhiệt Độ & Độ Ẩm Không Khí</h3>
+                                    <p class="text-[11px] text-muted font-mono" data-i18n="chart_temp_humi_sub">Dữ liệu quan trắc từ DHT22 theo chu kỳ thời gian thực</p>
+                                </div>
+                                <div class="flex items-center gap-4 text-xs font-mono">
+                                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#007AFF]"></span> Nhiệt độ (°C)</span>
+                                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#10B981]"></span> Độ ẩm (%)</span>
+                                </div>
+                            </div>
+                            <div class="w-full h-[220px] relative">
+                                <canvas id="chart-temp-humi"></canvas>
+                            </div>
                         </div>
+
+                        <!-- Chart 2: Real-time IAQ Gauge & Device State Donut (1 column) -->
+                        <div class="glass-card p-5 flex flex-col justify-between min-h-[300px]">
+                            <div class="flex justify-between items-center mb-2">
+                                <h3 class="font-extrabold text-sm tracking-tight" data-i18n="chart_iaq_distribution">Phân Phối & Chỉ Số IAQ</h3>
+                                <span class="text-[10px] font-mono text-emerald-500 font-bold">CJMCU680</span>
+                            </div>
+                            <div class="w-full h-[190px] relative flex items-center justify-center">
+                                <canvas id="chart-iaq-donut"></canvas>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-black/5 dark:border-white/10 text-center font-mono text-[11px]">
+                                <div>
+                                    <div class="text-muted text-[9px]">TỐT</div>
+                                    <div class="font-bold text-emerald-500">84%</div>
+                                </div>
+                                <div>
+                                    <div class="text-muted text-[9px]">TRUNG BÌNH</div>
+                                    <div class="font-bold text-amber-500">14%</div>
+                                </div>
+                                <div>
+                                    <div class="text-muted text-[9px]">CẢNH BÁO</div>
+                                    <div class="font-bold text-hazard-red">2%</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Chart 3: Toxic Gas PPM Trends (MQ-7 & MQ-2) -->
+                        <div class="glass-card p-5 flex flex-col justify-between min-h-[260px]">
+                            <div class="flex justify-between items-center mb-3">
+                                <div>
+                                    <h3 class="font-extrabold text-sm tracking-tight" data-i18n="chart_gas_title">Nồng Độ Khí CO & Gas LPG (PPM)</h3>
+                                    <p class="text-[11px] text-muted font-mono" data-i18n="chart_gas_sub">Cảm biến an toàn phòng cháy & ngộ độc khí</p>
+                                </div>
+                                <span class="text-xs font-mono font-bold text-emerald-500">SAFE < 5 PPM</span>
+                            </div>
+                            <div class="w-full h-[180px] relative">
+                                <canvas id="chart-gas-co"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Chart 4: Electrical Power & Energy Consumption (kWh Bar Chart) (Spans 2 columns) -->
+                        <div class="glass-card p-5 lg:col-span-2 flex flex-col justify-between min-h-[260px]">
+                            <div class="flex justify-between items-center mb-3">
+                                <div>
+                                    <h3 class="font-extrabold text-sm tracking-tight" data-i18n="chart_energy_title">Tiêu Thụ Điện Năng Toàn Hệ Thống (kWh)</h3>
+                                    <p class="text-[11px] text-muted font-mono" data-i18n="chart_energy_sub">Theo dõi qua CT Clamp Sensor & Relay thông minh</p>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-base font-extrabold font-mono text-primary">14.8 kWh</div>
+                                    <div class="text-[10px] text-muted font-mono" data-i18n="energy_est_cost">Ước tính: 42,500 VNĐ / ngày</div>
+                                </div>
+                            </div>
+                            <div class="w-full h-[180px] relative">
+                                <canvas id="chart-energy-power"></canvas>
+                            </div>
+                        </div>
+
                     </div>
                 </div>
 
+                <!-- ================= 5. VIEW: SETTINGS (MỤC MỚI) ================= -->
+                <div id="view-settings" class="tab-view-content h-full grid-rows-[64px_1fr] gap-4 overflow-hidden">
+                    
+                    <div class="glass-panel px-6 flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-extrabold tracking-tight" data-i18n="settings_title">Cài Đặt & Tùy Chỉnh Hệ Thống</h2>
+                            <p class="text-xs text-muted font-mono" data-i18n="settings_sub">Quản lý Theme, BLE Mesh Node, Luồng Camera RTSP & Đồng bộ Ngôn ngữ AOSP</p>
+                        </div>
+                        <button onclick="saveAllSettings()" class="btn-tactile px-4 py-2 text-xs font-mono">
+                            <span>💾</span> <span data-i18n="btn_save_settings">Lưu Cấu Hình</span>
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 overflow-y-auto custom-scroll pr-1 pb-4">
+                        
+                        <!-- SETTING MODULE 1: THEME MULTI-VERSE -->
+                        <div class="glass-card p-5 space-y-4">
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3 flex justify-between items-center">
+                                <div>
+                                    <h3 class="font-extrabold text-sm flex items-center gap-2">
+                                        <span>🎨</span> <span data-i18n="theme_customizer_title">Giao Diện & Không Gian Màu (Themes)</span>
+                                    </h3>
+                                    <p class="text-[11px] text-muted font-mono" data-i18n="theme_customizer_sub">Tùy chọn phong cách thẩm mỹ đẳng cấp</p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3" id="theme-selection-grid">
+                                <!-- Theme 1: Apple Liquid Light -->
+                                <div onclick="applyTheme('apple-light')" id="theme-card-apple-light" class="p-3.5 rounded-xl border-2 border-accent cursor-pointer transition-all bg-white/70 hover:scale-[1.02]">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="text-xs font-bold text-slate-800">Apple Liquid Luxe</span>
+                                        <span class="w-3 h-3 rounded-full bg-[#007AFF]"></span>
+                                    </div>
+                                    <div class="h-2 rounded-full bg-gradient-to-r from-blue-100 via-sky-200 to-indigo-100"></div>
+                                    <span class="text-[10px] text-slate-500 font-mono mt-1.5 block">Light / Specular Glass</span>
+                                </div>
+
+                                <!-- Theme 2: Obsidian Titanium Dark -->
+                                <div onclick="applyTheme('obsidian-dark')" id="theme-card-obsidian-dark" class="p-3.5 rounded-xl border border-white/10 cursor-pointer transition-all bg-[#090A0E] text-white hover:scale-[1.02]">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="text-xs font-bold">Obsidian Dark</span>
+                                        <span class="w-3 h-3 rounded-full bg-[#38BDF8]"></span>
+                                    </div>
+                                    <div class="h-2 rounded-full bg-gradient-to-r from-cyan-900 via-sky-700 to-indigo-900"></div>
+                                    <span class="text-[10px] text-slate-400 font-mono mt-1.5 block">OLED Pure Black</span>
+                                </div>
+
+                                <!-- Theme 3: Industrial Brutalist -->
+                                <div onclick="applyTheme('industrial-brutalist')" id="theme-card-industrial-brutalist" class="p-3.5 rounded-xl border border-white/10 cursor-pointer transition-all bg-[#0E0F12] text-white hover:scale-[1.02]">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="text-xs font-mono font-bold tracking-wider text-red-500">BRUTALIST [SWISS]</span>
+                                        <span class="w-3 h-3 rounded-full bg-[#FF2A2A]"></span>
+                                    </div>
+                                    <div class="h-2 rounded bg-gradient-to-r from-zinc-800 to-red-600"></div>
+                                    <span class="text-[10px] text-zinc-400 font-mono mt-1.5 block">Tactile Blueprint / Hazard</span>
+                                </div>
+
+                                <!-- Theme 4: Cyber Terminal -->
+                                <div onclick="applyTheme('cyber-terminal')" id="theme-card-cyber-terminal" class="p-3.5 rounded-xl border border-white/10 cursor-pointer transition-all bg-[#040D0A] text-[#86EFAC] hover:scale-[1.02]">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="text-xs font-mono font-bold">CYBER HUD</span>
+                                        <span class="w-3 h-3 rounded-full bg-[#10B981]"></span>
+                                    </div>
+                                    <div class="h-2 rounded bg-gradient-to-r from-emerald-950 to-emerald-500"></div>
+                                    <span class="text-[10px] text-emerald-600 font-mono mt-1.5 block">Matrix Phosphor CRT</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- SETTING MODULE 2: LANGUAGE & AOSP SYSTEM SYNC -->
+                        <div class="glass-card p-5 space-y-4">
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3">
+                                <h3 class="font-extrabold text-sm flex items-center gap-2">
+                                    <span>🌐</span> <span data-i18n="lang_settings_title">Ngôn Ngữ & Đồng Bộ AOSP System</span>
+                                </h3>
+                                <p class="text-[11px] text-muted font-mono" data-i18n="lang_settings_sub">Tự động nhận diện ngôn ngữ hệ điều hành hoặc chọn thủ công</p>
+                            </div>
+
+                            <div class="space-y-3">
+                                <label class="flex items-center justify-between p-3.5 rounded-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 cursor-pointer hover:border-accent transition-all">
+                                    <div class="flex items-center gap-3">
+                                        <input type="radio" name="lang-option" value="auto" id="lang-radio-auto" checked onchange="handleLanguageChange('auto')" class="accent-accent">
+                                        <div>
+                                            <div class="text-xs font-bold" data-i18n="lang_auto_aosp">Tự động theo hệ thống (AOSP / Android Locale)</div>
+                                            <div class="text-[11px] text-muted font-mono" id="system-locale-detected">Phát hiện: Tiếng Việt (vi-VN)</div>
+                                        </div>
+                                    </div>
+                                    <span class="text-sm">🔄</span>
+                                </label>
+
+                                <div class="grid grid-cols-2 gap-3">
+                                    <label class="flex items-center gap-3 p-3 rounded-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 cursor-pointer hover:border-accent transition-all">
+                                        <input type="radio" name="lang-option" value="vi" id="lang-radio-vi" onchange="handleLanguageChange('vi')" class="accent-accent">
+                                        <div>
+                                            <div class="text-xs font-bold">Tiếng Việt</div>
+                                            <div class="text-[10px] text-muted font-mono">Vietnamese (VI)</div>
+                                        </div>
+                                    </label>
+
+                                    <label class="flex items-center gap-3 p-3 rounded-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 cursor-pointer hover:border-accent transition-all">
+                                        <input type="radio" name="lang-option" value="en" id="lang-radio-en" onchange="handleLanguageChange('en')" class="accent-accent">
+                                        <div>
+                                            <div class="text-xs font-bold">English</div>
+                                            <div class="text-[10px] text-muted font-mono">Global (EN-US)</div>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- SETTING MODULE 3: BLE NODES CONFIGURATION -->
+                        <div class="glass-card p-5 space-y-4">
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3 flex justify-between items-center">
+                                <div>
+                                    <h3 class="font-extrabold text-sm flex items-center gap-2">
+                                        <span>📶</span> <span data-i18n="ble_config_title">Cấu Hình Kết Nối BLE Với Các Node</span>
+                                    </h3>
+                                    <p class="text-[11px] text-muted font-mono" data-i18n="ble_config_sub">Quản lý Bluetooth Low Energy & GATT Services</p>
+                                </div>
+                                <button onclick="scanBleDevices()" id="btn-scan-ble" class="btn-tactile px-3 py-1 text-xs font-mono">
+                                    <span id="scan-ble-text" data-i18n="btn_scan_ble">Quét Node</span>
+                                </button>
+                            </div>
+
+                            <div class="space-y-2.5" id="ble-node-list">
+                                <!-- Node 1 -->
+                                <div class="p-3 rounded-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 flex items-center justify-between">
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-mono font-bold text-xs">ENV_NODE_01</span>
+                                            <span class="text-[10px] bg-emerald-500/15 text-emerald-500 px-1.5 py-0.5 rounded font-mono font-bold">CONNECTED</span>
+                                        </div>
+                                        <div class="text-[11px] text-muted font-mono mt-0.5">MAC: 24:6F:28:B4:9C:12 | UUID: 0x181A (Env Sensing)</div>
+                                    </div>
+                                    <div class="flex items-center gap-3 font-mono text-xs">
+                                        <span class="text-emerald-500 font-bold">-54 dBm</span>
+                                        <button onclick="pingBleNode('ENV_NODE_01')" class="text-accent hover:underline font-bold text-[11px]">Ping</button>
+                                    </div>
+                                </div>
+
+                                <!-- Node 2 -->
+                                <div class="p-3 rounded-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 flex items-center justify-between">
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-mono font-bold text-xs">SEC_NODE_01</span>
+                                            <span class="text-[10px] bg-emerald-500/15 text-emerald-500 px-1.5 py-0.5 rounded font-mono font-bold">CONNECTED</span>
+                                        </div>
+                                        <div class="text-[11px] text-muted font-mono mt-0.5">MAC: 30:AE:A4:07:33:F0 | UUID: 0xFFE0 (UART Bridge)</div>
+                                    </div>
+                                    <div class="flex items-center gap-3 font-mono text-xs">
+                                        <span class="text-emerald-500 font-bold">-62 dBm</span>
+                                        <button onclick="pingBleNode('SEC_NODE_01')" class="text-accent hover:underline font-bold text-[11px]">Ping</button>
+                                    </div>
+                                </div>
+
+                                <!-- Node 3 -->
+                                <div class="p-3 rounded-xl bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/10 flex items-center justify-between">
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-mono font-bold text-xs">CAM_NODE_01</span>
+                                            <span class="text-[10px] bg-emerald-500/15 text-emerald-500 px-1.5 py-0.5 rounded font-mono font-bold">CONNECTED</span>
+                                        </div>
+                                        <div class="text-[11px] text-muted font-mono mt-0.5">MAC: E8:9F:6D:88:AA:BC | ESP32-CAM WiFi-BLE</div>
+                                    </div>
+                                    <div class="flex items-center gap-3 font-mono text-xs">
+                                        <span class="text-emerald-500 font-bold">-68 dBm</span>
+                                        <button onclick="pingBleNode('CAM_NODE_01')" class="text-accent hover:underline font-bold text-[11px]">Ping</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- SETTING MODULE 4: RTSP CAMERA & NAT PORT CONFIGURATION -->
+                        <div class="glass-card p-5 space-y-4">
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3">
+                                <h3 class="font-extrabold text-sm flex items-center gap-2">
+                                    <span>📹</span> <span data-i18n="rtsp_config_title">Cấu Hình RTSP & NAT Port Camera IP</span>
+                                </h3>
+                                <p class="text-[11px] text-muted font-mono" data-i18n="rtsp_config_sub">Dán link RTSP / DDNS / NAT Port để giải mã và hiển thị lên app</p>
+                            </div>
+
+                            <div class="space-y-3">
+                                <div>
+                                    <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="rtsp_url_label">RTSP STREAM URL / NAT FORWARDING</label>
+                                    <input type="text" id="input-rtsp-url" value="rtsp://admin:esp32cam@192.168.1.188:8554/live" class="tactile-input font-mono text-xs" placeholder="rtsp://user:pass@ip:port/stream">
+                                    <span class="text-[10px] text-muted font-mono mt-1 block" data-i18n="rtsp_url_hint">Hỗ trợ: NAT Port Router (VD: rtsp://myhome.ddns.net:8554/live) hoặc WebRTC/HLS/MJPEG URL</span>
+                                </div>
+
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="rtsp_codec_label">CODEC DECODER</label>
+                                        <select id="select-rtsp-codec" class="tactile-input font-mono text-xs">
+                                            <option value="h264">H.264 / AVC (Khuyên dùng)</option>
+                                            <option value="mjpeg">Motion JPEG (ESP32-CAM)</option>
+                                            <option value="hevc">H.265 / HEVC</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="rtsp_buffer_label">BUFFER LATENCY</label>
+                                        <select class="tactile-input font-mono text-xs">
+                                            <option value="ultra-low">Ultra Low (50ms)</option>
+                                            <option value="normal" selected>Cân bằng (150ms)</option>
+                                            <option value="stable">Ổn định (500ms)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="p-3 rounded-xl bg-accent-subtle border border-accent/20 text-xs flex items-center justify-between">
+                                    <div class="flex items-center gap-2">
+                                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                        <span class="font-mono text-[11px] font-bold text-primary" data-i18n="rtsp_test_status">Trạng thái: Đã kết nối luồng giải mã</span>
+                                    </div>
+                                    <button onclick="testRtspStreamConnection()" class="text-accent hover:underline font-bold font-mono text-xs" data-i18n="btn_test_stream">Kiểm tra luồng</button>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- ================= 6. VIEW: ACCOUNT & SECURITY (TÀI KHOẢN NÂNG CẤP) ================= -->
+                <div id="view-account" class="tab-view-content h-full grid-rows-[64px_1fr] gap-4 overflow-hidden">
+                    
+                    <div class="glass-panel px-6 flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-extrabold tracking-tight" data-i18n="account_title">Quản Lý Tài Khoản & Bảo Mật Trung Tâm</h2>
+                            <p class="text-xs text-muted font-mono" data-i18n="account_sub">Cập nhật mật khẩu, xác thực số điện thoại OTP, quyền hạn Master Admin</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-mono bg-emerald-500/15 text-emerald-500 px-3 py-1 rounded-full font-bold">2FA ACTIVE</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 overflow-y-auto custom-scroll pr-1 pb-4">
+                        
+                        <!-- Profile Card & Avatar Summary -->
+                        <div class="glass-card p-5 flex flex-col justify-between space-y-4">
+                            <div>
+                                <div class="border-b border-black/5 dark:border-white/10 pb-3 mb-4">
+                                    <h3 class="font-extrabold text-sm" data-i18n="profile_summary_title">Hồ Sơ Quản Trị Viên</h3>
+                                    <span class="text-[10px] text-muted font-mono">GATEWAY_ROOT_ACCESS</span>
+                                </div>
+
+                                <div class="text-center py-3">
+                                    <div class="w-20 h-20 mx-auto rounded-full bg-gradient-to-tr from-accent to-emerald-400 p-1 shadow-lg shadow-accent/20 mb-3 relative group">
+                                        <div class="w-full h-full rounded-full bg-surface flex items-center justify-center font-extrabold text-2xl text-accent">
+                                            HN
+                                        </div>
+                                        <button onclick="triggerAvatarChange()" class="absolute inset-0 bg-black/60 rounded-full text-white text-[10px] font-bold opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all">
+                                            Đổi ảnh
+                                        </button>
+                                    </div>
+                                    <h4 class="font-extrabold text-base tracking-tight">Huy Nguyen</h4>
+                                    <p class="text-xs text-muted font-mono">huynn@smarthome.gateway.io</p>
+                                    <div class="mt-2 inline-block bg-accent-subtle text-accent text-[11px] font-mono font-bold px-3 py-0.5 rounded-full">
+                                        MASTER OWNER (Level 1)
+                                    </div>
+                                </div>
+
+                                <div class="space-y-2 pt-3 border-t border-black/5 dark:border-white/10 text-xs font-mono">
+                                    <div class="flex justify-between text-secondary">
+                                        <span data-i18n="profile_phone_current">Số điện thoại:</span>
+                                        <span id="display-current-phone" class="font-bold text-primary">+84 987 ••• 888</span>
+                                    </div>
+                                    <div class="flex justify-between text-secondary">
+                                        <span data-i18n="profile_last_login">Đăng nhập gần nhất:</span>
+                                        <span class="font-bold text-primary">Hôm nay, 11:04</span>
+                                    </div>
+                                    <div class="flex justify-between text-secondary">
+                                        <span data-i18n="profile_node_access">Phân vùng cấp phép:</span>
+                                        <span class="font-bold text-emerald-500">Toàn quyền (5/5)</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button onclick="showToast('Đã sao lưu bảo mật hệ thống an toàn!', 'success')" class="btn-tactile w-full py-2.5 text-xs font-mono">
+                                <span>🔒</span> <span data-i18n="btn_backup_keys">Sao Lưu Khóa Bảo Mật</span>
+                            </button>
+                        </div>
+
+                        <!-- CHANGED PASSWORD MODULE (MỤC YÊU CẦU) -->
+                        <div class="glass-card p-5 space-y-4">
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3">
+                                <h3 class="font-extrabold text-sm flex items-center gap-2">
+                                    <span>🔑</span> <span data-i18n="pwd_change_title">Đổi Mật Khẩu (Change Password)</span>
+                                </h3>
+                                <p class="text-[11px] text-muted font-mono" data-i18n="pwd_change_sub">Đảm bảo mật khẩu tối thiểu 8 ký tự với chữ hoa & số</p>
+                            </div>
+
+                            <form id="form-change-password" onsubmit="handleChangePassword(event)" class="space-y-3">
+                                <div>
+                                    <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="pwd_current_label">MẬT KHẨU HIỆN TẠI</label>
+                                    <div class="relative">
+                                        <input type="password" id="input-curr-pwd" required class="tactile-input font-mono text-xs pr-9" placeholder="••••••••">
+                                        <button type="button" onclick="togglePasswordVisibility('input-curr-pwd', this)" class="absolute right-2.5 top-2.5 text-muted hover:text-primary text-xs">👁</button>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="pwd_new_label">MẬT KHẨU MỚI</label>
+                                    <div class="relative">
+                                        <input type="password" id="input-new-pwd" oninput="checkPasswordStrength(this.value)" required class="tactile-input font-mono text-xs pr-9" placeholder="Nhập mật khẩu mới an toàn">
+                                        <button type="button" onclick="togglePasswordVisibility('input-new-pwd', this)" class="absolute right-2.5 top-2.5 text-muted hover:text-primary text-xs">👁</button>
+                                    </div>
+                                    <!-- Password strength indicator -->
+                                    <div class="flex gap-1.5 mt-2" id="pwd-strength-bars">
+                                        <div class="strength-segment" id="str-seg-1"></div>
+                                        <div class="strength-segment" id="str-seg-2"></div>
+                                        <div class="strength-segment" id="str-seg-3"></div>
+                                        <div class="strength-segment" id="str-seg-4"></div>
+                                    </div>
+                                    <span class="text-[10px] font-mono text-muted mt-1 block" id="pwd-strength-text">Độ mạnh: Chưa nhập</span>
+                                </div>
+
+                                <div>
+                                    <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="pwd_confirm_label">XÁC NHẬN MẬT KHẨU MỚI</label>
+                                    <div class="relative">
+                                        <input type="password" id="input-confirm-pwd" required class="tactile-input font-mono text-xs pr-9" placeholder="Nhập lại mật khẩu mới">
+                                        <button type="button" onclick="togglePasswordVisibility('input-confirm-pwd', this)" class="absolute right-2.5 top-2.5 text-muted hover:text-primary text-xs">👁</button>
+                                    </div>
+                                </div>
+
+                                <button type="submit" class="btn-tactile w-full py-3 text-xs font-mono mt-2">
+                                    <span data-i18n="btn_submit_pwd">CẬP NHẬT MẬT KHẨU MỚI</span>
+                                    <span class="btn-icon-sub font-mono">✓</span>
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- UPDATE PHONE NUMBER MODULE (MỤC YÊU CẦU) -->
+                        <div class="glass-card p-5 space-y-4">
+                            <div class="border-b border-black/5 dark:border-white/10 pb-3">
+                                <h3 class="font-extrabold text-sm flex items-center gap-2">
+                                    <span>📱</span> <span data-i18n="phone_update_title">Cập Nhật Số Điện Thoại (Update Phone)</span>
+                                </h3>
+                                <p class="text-[11px] text-muted font-mono" data-i18n="phone_update_sub">Xác thực OTP qua tin nhắn SMS để nhận cảnh báo khẩn cấp</p>
+                            </div>
+
+                            <div class="space-y-3">
+                                <div>
+                                    <label class="text-xs font-mono font-bold text-secondary block mb-1" data-i18n="phone_number_label">SỐ ĐIỆN THOẠI MỚI</label>
+                                    <div class="grid grid-cols-[100px_1fr] gap-2">
+                                        <select id="select-country-code" class="tactile-input font-mono text-xs">
+                                            <option value="+84">🇻🇳 +84</option>
+                                            <option value="+1">🇺🇸 +1</option>
+                                            <option value="+81">🇯🇵 +81</option>
+                                            <option value="+44">🇬🇧 +44</option>
+                                            <option value="+65">🇸🇬 +65</option>
+                                            <option value="+82">🇰🇷 +82</option>
+                                        </select>
+                                        <input type="tel" id="input-new-phone" class="tactile-input font-mono text-xs" placeholder="0987654321">
+                                    </div>
+                                </div>
+
+                                <div class="p-3 bg-black/5 dark:bg-white/5 rounded-xl border border-black/5 dark:border-white/10 text-xs text-muted leading-relaxed">
+                                    <p data-i18n="phone_otp_notice">💡 Sau khi bấm gửi mã, hệ thống sẽ gửi một mã OTP gồm 6 chữ số đến số điện thoại mới để xác minh tính chính chủ.</p>
+                                </div>
+
+                                <button onclick="requestPhoneOTP()" class="btn-tactile w-full py-3 text-xs font-mono">
+                                    <span data-i18n="btn_send_otp">GỬI MÃ XÁC THỰC OTP</span>
+                                    <span class="btn-icon-sub font-mono">📲</span>
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+            </main>
+        </div>
+    </div>
+
+    <!-- ================= OTP VERIFICATION MODAL ================= -->
+    <div id="otp-modal" class="fixed inset-0 z-[9990] bg-black/70 backdrop-blur-md hidden items-center justify-center p-4">
+        <div class="glass-panel p-6 max-w-md w-full bg-surface space-y-4 animate-fade shadow-2xl">
+            <div class="flex justify-between items-center border-b border-black/5 dark:border-white/10 pb-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">🔐</span>
+                    <h3 class="font-extrabold text-base" data-i18n="otp_modal_title">Xác Thực Mã OTP Bảo Mật</h3>
+                </div>
+                <button onclick="closeOtpModal()" class="text-muted hover:text-primary font-mono text-base">✕</button>
+            </div>
+
+            <p class="text-xs text-muted" id="otp-modal-desc">
+                Mã xác thực 6 chữ số đã được gửi đến số điện thoại <b class="text-primary font-mono" id="otp-target-phone">+84 987 654 321</b>. Vui lòng nhập mã để hoàn tất:
+            </p>
+
+            <!-- 6 Digit OTP Inputs -->
+            <div class="flex justify-between gap-2 my-4">
+                <input type="text" maxlength="1" oninput="handleOtpInput(this, 1)" id="otp-1" class="w-12 h-14 text-center font-mono text-2xl font-bold rounded-xl tactile-input focus:border-accent" autofocus>
+                <input type="text" maxlength="1" oninput="handleOtpInput(this, 2)" id="otp-2" class="w-12 h-14 text-center font-mono text-2xl font-bold rounded-xl tactile-input focus:border-accent">
+                <input type="text" maxlength="1" oninput="handleOtpInput(this, 3)" id="otp-3" class="w-12 h-14 text-center font-mono text-2xl font-bold rounded-xl tactile-input focus:border-accent">
+                <input type="text" maxlength="1" oninput="handleOtpInput(this, 4)" id="otp-4" class="w-12 h-14 text-center font-mono text-2xl font-bold rounded-xl tactile-input focus:border-accent">
+                <input type="text" maxlength="1" oninput="handleOtpInput(this, 5)" id="otp-5" class="w-12 h-14 text-center font-mono text-2xl font-bold rounded-xl tactile-input focus:border-accent">
+                <input type="text" maxlength="1" oninput="handleOtpInput(this, 6)" id="otp-6" class="w-12 h-14 text-center font-mono text-2xl font-bold rounded-xl tactile-input focus:border-accent">
+            </div>
+
+            <div class="flex items-center justify-between text-xs font-mono">
+                <span class="text-muted">Gửi lại mã sau: <span id="otp-countdown" class="text-accent font-bold">59s</span></span>
+                <button onclick="resendOtp()" id="btn-resend-otp" disabled class="text-muted hover:text-accent font-bold disabled:opacity-40">Gửi lại OTP</button>
+            </div>
+
+            <div class="flex gap-3 pt-2">
+                <button onclick="closeOtpModal()" class="glass-card flex-1 py-3 text-xs font-bold text-muted hover:text-primary">
+                    Hủy bỏ
+                </button>
+                <button onclick="confirmOtpSubmission()" class="btn-tactile flex-1 py-3 text-xs font-mono">
+                    <span>XÁC THỰC & LƯU</span>
+                </button>
             </div>
         </div>
     </div>
 
+    <!-- TOAST NOTIFICATION CONTAINER -->
+    <div id="toast-container"></div>
+
+    <!-- ================= JAVASCRIPT LOGIC ENGINE ================= -->
     <script>
+        /* -------------------------------------------------------------
+           1. I18N DICTIONARY & AOSP SYSTEM LOCALE ENGINE
+           ------------------------------------------------------------- */
+        const i18n = {
+            vi: {
+                cloud_synced: "Firebase: Đã đồng bộ",
+                nav_section_system: "// HỆ THỐNG",
+                nav_section_config: "// CẤU HÌNH & USER",
+                tab_dashboard: "Tổng quan nhà",
+                tab_environment: "Môi trường khí",
+                tab_security: "Khóa & Camera",
+                tab_analytics: "Phân tích & Biểu đồ",
+                tab_settings: "Cài đặt hệ thống",
+                tab_account: "Tài khoản & Bảo mật",
+                btn_add_node: "+ Thêm phân vùng",
+                dash_welcome_title: "Trạm Điều Khiển Trung Tâm - Gia Đình",
+                dash_sync_path: "Đồng bộ dữ liệu trực tiếp:",
+                system_optimal: "HỆ THỐNG TỐI ƯU",
+                room_living: "Phòng Khách",
+                dash_humidity: "Độ ẩm không gian:",
+                dash_gas_co: "Nồng độ CO (MQ7):",
+                room_door: "Cửa Ra Vào Chính",
+                dash_auth_method: "Xác thực: Vân tay TZM1026 + RFID",
+                lock_state_locked: "CHỐT KHÓA: ĐANG ĐÓNG",
+                btn_toggle_door: "Gạt chốt",
+                room_camera: "Camera AI Phòng Khách",
+                cam_rtsp_live: "LUỒNG RTSP ONLINE // 28 FPS",
+                cam_desc: "Giải mã video H.264 / MJPEG truyền trực tiếp từ vi điều khiển ESP32-CAM.",
+                btn_view_cam: "Xem video ↗",
+                env_temp_label: "// NHIỆT ĐỘ KHÍ QUYỂN",
+                env_temp_status: "Cảm biến DHT22 ổn định",
+                env_humi_label: "// ĐỘ ẨM KHÔNG GIAN",
+                env_humi_status: "Độ ẩm đạt mức lý tưởng",
+                env_co_label: "// NỒNG ĐỘ KHÍ ĐỘC CO",
+                env_co_status: "Cảm biến MQ-7 dưới ngưỡng báo động",
+                env_iaq_label: "// CHẤT LƯỢNG KHÍ IAQ",
+                env_iaq_value: "XUẤT SẮC",
+                cam_capture_btn: "Chụp Snapshot",
+                cam_stream_active: "Luồng RTSP đa kênh giải mã thời gian thực",
+                door_ctrl_title: "// ĐIỀU KHIỂN KHÓA CỬA",
+                door_main_label: "Cửa Chính TZM1026",
+                door_current_state: "TRẠNG THÁI HIỆN TẠI",
+                door_locked_safe: "ĐANG KHÓA AN TOÀN",
+                door_unlocked_warn: "CỬA ĐANG MỞ KHÓA",
+                btn_trigger_relay: "KÍCH HOẠT MỞ RELAY",
+                door_recent_access: "// NHẬT KÝ RA VÀO GẦN NHẤT",
+                analytics_title: "Phân Tích & Biểu Đồ Cảm Biến",
+                btn_export_csv: "Xuất CSV",
+                chart_temp_humi_title: "Biểu Đồ Nhiệt Độ & Độ Ẩm Không Khí",
+                chart_temp_humi_sub: "Dữ liệu quan trắc từ DHT22 theo chu kỳ thời gian thực",
+                chart_iaq_distribution: "Phân Phối & Chỉ Số IAQ",
+                chart_gas_title: "Nồng Độ Khí CO & Gas LPG (PPM)",
+                chart_gas_sub: "Cảm biến an toàn phòng cháy & ngộ độc khí",
+                chart_energy_title: "Tiêu Thụ Điện Năng Toàn Hệ Thống (kWh)",
+                chart_energy_sub: "Theo dõi qua CT Clamp Sensor & Relay thông minh",
+                energy_est_cost: "Ước tính: 42,500 VNĐ / ngày",
+                settings_title: "Cài Đặt & Tùy Chỉnh Hệ Thống",
+                settings_sub: "Quản lý Theme, BLE Mesh Node, Luồng Camera RTSP & Đồng bộ Ngôn ngữ AOSP",
+                btn_save_settings: "Lưu Cấu Hình",
+                theme_customizer_title: "Giao Diện & Không Gian Màu (Themes)",
+                theme_customizer_sub: "Tùy chọn phong cách thẩm mỹ đẳng cấp",
+                lang_settings_title: "Ngôn Ngữ & Đồng Bộ AOSP System",
+                lang_settings_sub: "Tự động nhận diện ngôn ngữ hệ điều hành hoặc chọn thủ công",
+                lang_auto_aosp: "Tự động theo hệ thống (AOSP / Android Locale)",
+                ble_config_title: "Cấu Hình Kết Nối BLE Với Các Node",
+                ble_config_sub: "Quản lý Bluetooth Low Energy & GATT Services",
+                btn_scan_ble: "Quét Node",
+                rtsp_config_title: "Cấu Hình RTSP & NAT Port Camera IP",
+                rtsp_config_sub: "Dán link RTSP / DDNS / NAT Port để giải mã và hiển thị lên app",
+                rtsp_url_label: "RTSP STREAM URL / NAT FORWARDING",
+                rtsp_url_hint: "Hỗ trợ: NAT Port Router (VD: rtsp://myhome.ddns.net:8554/live) hoặc WebRTC/HLS/MJPEG URL",
+                rtsp_codec_label: "CODEC DECODER",
+                rtsp_buffer_label: "BUFFER LATENCY",
+                rtsp_test_status: "Trạng thái: Đã kết nối luồng giải mã",
+                btn_test_stream: "Kiểm tra luồng",
+                account_title: "Quản Lý Tài Khoản & Bảo Mật Trung Tâm",
+                account_sub: "Cập nhật mật khẩu, xác thực số điện thoại OTP, quyền hạn Master Admin",
+                profile_summary_title: "Hồ Sơ Quản Trị Viên",
+                profile_phone_current: "Số điện thoại:",
+                profile_last_login: "Đăng nhập gần nhất:",
+                profile_node_access: "Phân vùng cấp phép:",
+                btn_backup_keys: "Sao Lưu Khóa Bảo Mật",
+                pwd_change_title: "Đổi Mật Khẩu (Change Password)",
+                pwd_change_sub: "Đảm bảo mật khẩu tối thiểu 8 ký tự với chữ hoa & số",
+                pwd_current_label: "MẬT KHẨU HIỆN TẠI",
+                pwd_new_label: "MẬT KHẨU MỚI",
+                pwd_confirm_label: "XÁC NHẬN MẬT KHẨU MỚI",
+                btn_submit_pwd: "CẬP NHẬT MẬT KHẨU MỚI",
+                phone_update_title: "Cập Nhật Số Điện Thoại (Update Phone)",
+                phone_update_sub: "Xác thực OTP qua tin nhắn SMS để nhận cảnh báo khẩn cấp",
+                phone_number_label: "SỐ ĐIỆN THOẠI MỚI",
+                phone_otp_notice: "💡 Sau khi bấm gửi mã, hệ thống sẽ gửi một mã OTP gồm 6 chữ số đến số điện thoại mới để xác minh tính chính chủ.",
+                btn_send_otp: "GỬI MÃ XÁC THỰC OTP",
+                otp_modal_title: "Xác Thực Mã OTP Bảo Mật"
+            },
+            en: {
+                cloud_synced: "Firebase: Synchronized",
+                nav_section_system: "// SYSTEM",
+                nav_section_config: "// CONFIG & USER",
+                tab_dashboard: "Home Overview",
+                tab_environment: "Atmosphere & Air",
+                tab_security: "Lock & Camera",
+                tab_analytics: "Analytics & Telemetry",
+                tab_settings: "System Settings",
+                tab_account: "Account & Security",
+                btn_add_node: "+ Add Partition",
+                dash_welcome_title: "Central Command Station - Family Hub",
+                dash_sync_path: "Live Data Streaming:",
+                system_optimal: "SYSTEM OPTIMAL",
+                room_living: "Living Room",
+                dash_humidity: "Ambient Humidity:",
+                dash_gas_co: "CO Level (MQ7):",
+                room_door: "Main Access Door",
+                dash_auth_method: "Auth: Fingerprint TZM1026 + RFID",
+                lock_state_locked: "DOOR LATCH: LOCKED",
+                btn_toggle_door: "Toggle",
+                room_camera: "Living Room AI Camera",
+                cam_rtsp_live: "RTSP STREAM ONLINE // 28 FPS",
+                cam_desc: "H.264 / MJPEG live decoding streamed directly from ESP32-CAM SoC.",
+                btn_view_cam: "View Video ↗",
+                env_temp_label: "// AMBIENT TEMPERATURE",
+                env_temp_status: "DHT22 sensor nominal",
+                env_humi_label: "// SPATIAL HUMIDITY",
+                env_humi_status: "Humidity within ideal range",
+                env_co_label: "// TOXIC CO GAS PPM",
+                env_co_status: "MQ-7 sensor below alert threshold",
+                env_iaq_label: "// AIR QUALITY INDEX (IAQ)",
+                env_iaq_value: "EXCELLENT",
+                cam_capture_btn: "Capture Snapshot",
+                cam_stream_active: "Real-time Multi-stream RTSP Hardware Decoding",
+                door_ctrl_title: "// DOOR LOCK CONTROL",
+                door_main_label: "Main Entrance Lock TZM1026",
+                door_current_state: "CURRENT LOCK STATUS",
+                door_locked_safe: "SECURELY LOCKED",
+                door_unlocked_warn: "DOOR IS UNLOCKED",
+                btn_trigger_relay: "TRIGGER RELAY ACTUATOR",
+                door_recent_access: "// RECENT ACCESS AUDIT LOGS",
+                analytics_title: "Sensor Analytics & Telemetry",
+                btn_export_csv: "Export CSV",
+                chart_temp_humi_title: "Atmospheric Temperature & Humidity Telemetry",
+                chart_temp_humi_sub: "Continuous environmental monitoring via DHT22 sensor",
+                chart_iaq_distribution: "IAQ Rating Distribution",
+                chart_gas_title: "CO Gas & LPG Levels (PPM)",
+                chart_gas_sub: "Toxic gas and fire safety prevention telemetry",
+                chart_energy_title: "System Electrical Energy Consumption (kWh)",
+                chart_energy_sub: "Tracked via Current Transformer CT Clamp & Smart Relay",
+                energy_est_cost: "Estimated: $1.85 / day",
+                settings_title: "System Settings & Configuration",
+                settings_sub: "Manage Themes, BLE Mesh Nodes, RTSP Stream & AOSP System Locale Sync",
+                btn_save_settings: "Save Configurations",
+                theme_customizer_title: "Color Atmosphere & Themes",
+                theme_customizer_sub: "Select Vanguard agency-tier visual themes",
+                lang_settings_title: "Language & AOSP System Sync",
+                lang_settings_sub: "Auto-detect OS language or override manually",
+                lang_auto_aosp: "Auto Sync with System (AOSP / Android Locale)",
+                ble_config_title: "BLE Node Mesh Configuration",
+                ble_config_sub: "Manage Bluetooth Low Energy peripherals & GATT UUIDs",
+                btn_scan_ble: "Scan Nodes",
+                rtsp_config_title: "RTSP Stream & NAT Port Forwarding Hub",
+                rtsp_config_sub: "Paste RTSP / DDNS / NAT Port URL to decode and render on app",
+                rtsp_url_label: "RTSP STREAM URL / NAT FORWARDING",
+                rtsp_url_hint: "Supported: Router NAT Port (e.g. rtsp://myhome.ddns.net:8554/live) or WebRTC/HLS/MJPEG URL",
+                rtsp_codec_label: "CODEC DECODER",
+                rtsp_buffer_label: "BUFFER LATENCY",
+                rtsp_test_status: "Status: Stream Decoder Connected",
+                btn_test_stream: "Test Stream",
+                account_title: "Master Account & Security Management",
+                account_sub: "Update Password, Verify Phone Number with OTP, Manage Admin Roles",
+                profile_summary_title: "Administrator Profile",
+                profile_phone_current: "Phone Number:",
+                profile_last_login: "Last Login:",
+                profile_node_access: "Node Permissions:",
+                btn_backup_keys: "Backup Security Keys",
+                pwd_change_title: "Change Password",
+                pwd_change_sub: "Minimum 8 characters with uppercase and numbers",
+                pwd_current_label: "CURRENT PASSWORD",
+                pwd_new_label: "NEW PASSWORD",
+                pwd_confirm_label: "CONFIRM NEW PASSWORD",
+                btn_submit_pwd: "UPDATE NEW PASSWORD",
+                phone_update_title: "Update Phone Number",
+                phone_update_sub: "SMS OTP Verification for critical security alerts",
+                phone_number_label: "NEW PHONE NUMBER",
+                phone_otp_notice: "💡 A 6-digit OTP code will be sent to the new phone number to confirm ownership.",
+                btn_send_otp: "SEND OTP VERIFICATION",
+                otp_modal_title: "Security OTP Verification"
+            }
+        };
+
+        let currentLang = 'vi';
+        let langMode = 'auto'; // 'auto', 'vi', 'en'
+
+        function detectSystemLanguage() {
+            const navLang = (navigator.language || navigator.userLanguage || 'vi').toLowerCase();
+            const detected = navLang.startsWith('vi') ? 'vi' : 'en';
+            const detectedLabel = document.getElementById('system-locale-detected');
+            if (detectedLabel) {
+                detectedLabel.innerText = detected === 'vi' ? 'Phát hiện AOSP/System: Tiếng Việt (vi-VN)' : 'Detected AOSP/System: English (en-US)';
+            }
+            return detected;
+        }
+
+        function applyLanguage(lang) {
+            currentLang = lang;
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (i18n[lang] && i18n[lang][key]) {
+                    el.innerText = i18n[lang][key];
+                }
+            });
+
+            // Update top indicators
+            const flagEl = document.getElementById('lang-flag-indicator');
+            const textEl = document.getElementById('lang-text-indicator');
+            if (flagEl && textEl) {
+                flagEl.innerText = lang === 'vi' ? '🇻🇳' : '🇺🇸';
+                textEl.innerText = lang.toUpperCase();
+            }
+
+            // Update chart labels if charts exist
+            if (window.tempHumiChart) {
+                window.tempHumiChart.data.datasets[0].label = lang === 'vi' ? 'Nhiệt độ (°C)' : 'Temperature (°C)';
+                window.tempHumiChart.data.datasets[1].label = lang === 'vi' ? 'Độ ẩm (%)' : 'Humidity (%)';
+                window.tempHumiChart.update();
+            }
+        }
+
+        function handleLanguageChange(mode) {
+            langMode = mode;
+            if (mode === 'auto') {
+                const detected = detectSystemLanguage();
+                applyLanguage(detected);
+            } else {
+                applyLanguage(mode);
+            }
+            showToast(currentLang === 'vi' ? 'Đã đồng bộ ngôn ngữ thành công!' : 'Language updated successfully!', 'info');
+        }
+
+        function toggleQuickLanguage() {
+            const nextLang = currentLang === 'vi' ? 'en' : 'vi';
+            const radioEl = document.getElementById(`lang-radio-${nextLang}`);
+            if (radioEl) radioEl.checked = true;
+            handleLanguageChange(nextLang);
+        }
+
+        /* -------------------------------------------------------------
+           2. THEME MULTI-VERSE SWITCHER ENGINE
+           ------------------------------------------------------------- */
+        const themes = ['apple-light', 'obsidian-dark', 'industrial-brutalist', 'cyber-terminal'];
+        const themeIcons = {
+            'apple-light': '✨',
+            'obsidian-dark': '🌙',
+            'industrial-brutalist': '⚙️',
+            'cyber-terminal': '📟'
+        };
+
+        function applyTheme(themeName) {
+            document.documentElement.setAttribute('data-theme', themeName);
+            localStorage.setItem('smarthome_theme', themeName);
+
+            // Update selection cards
+            themes.forEach(t => {
+                const card = document.getElementById(`theme-card-${t}`);
+                if (card) {
+                    if (t === themeName) {
+                        card.classList.add('border-2', 'border-accent');
+                        card.classList.remove('border-white/10', 'border-black/10');
+                    } else {
+                        card.classList.remove('border-2', 'border-accent');
+                        card.classList.add('border-white/10');
+                    }
+                }
+            });
+
+            // Update Quick Icon
+            const iconEl = document.getElementById('theme-quick-icon');
+            if (iconEl) iconEl.innerText = themeIcons[themeName] || '✨';
+
+            // Refresh Chart.js theme colors
+            initOrUpdateAnalyticsCharts();
+            showToast(`Áp dụng giao diện: ${themeName.toUpperCase()}`, 'info');
+        }
+
+        function cycleNextTheme() {
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'apple-light';
+            const currentIndex = themes.indexOf(currentTheme);
+            const nextIndex = (currentIndex + 1) % themes.length;
+            applyTheme(themes[nextIndex]);
+        }
+
+        /* -------------------------------------------------------------
+           3. TAB NAVIGATION & VIEW SWITCHER
+           ------------------------------------------------------------- */
+        const allTabs = ['dashboard', 'environment', 'security', 'analytics', 'settings', 'account'];
+        
+        function switchTab(tabId) {
+            allTabs.forEach(tab => {
+                const viewEl = document.getElementById(`view-${tab}`);
+                const navEl = document.getElementById(`nav-${tab}`);
+                if (viewEl) {
+                    viewEl.classList.remove('active-tab-view');
+                }
+                if (navEl) {
+                    navEl.classList.remove('active-nav');
+                }
+            });
+
+            const targetView = document.getElementById(`view-${tabId}`);
+            const targetNav = document.getElementById(`nav-${tabId}`);
+            if (targetView) {
+                targetView.classList.add('active-tab-view');
+            }
+            if (targetNav) {
+                targetNav.classList.add('active-nav');
+            }
+
+            // If switching to security, ensure canvas is active
+            if (tabId === 'security') {
+                startCameraCanvasLoop();
+            }
+
+            // If switching to analytics, re-render charts
+            if (tabId === 'analytics') {
+                setTimeout(initOrUpdateAnalyticsCharts, 50);
+            }
+        }
+
+        /* -------------------------------------------------------------
+           4. LIVE CLOCK & SENSOR TICKER
+           ------------------------------------------------------------- */
         function updateClock() {
             const now = new Date();
             const hours = now.getHours().toString().padStart(2, '0');
             const minutes = now.getMinutes().toString().padStart(2, '0');
-            if(document.getElementById('live-time')) document.getElementById('live-time').innerText = hours + ":" + minutes;
+            const seconds = now.getSeconds().toString().padStart(2, '0');
+            const clockEl = document.getElementById('live-time');
+            if (clockEl) clockEl.innerText = `${hours}:${minutes}:${seconds}`;
         }
         setInterval(updateClock, 1000);
         updateClock();
 
-        const tabs = ['dashboard', 'environment', 'security'];
-        function changeView(targetTab) {
-            tabs.forEach(tab => {
-                document.getElementById(`view-${tab}`).classList.add('hidden');
-                document.getElementById(`nav-${tab}`).classList.remove('active-liquid-nav');
-            });
-            document.getElementById(`view-${targetTab}`).classList.remove('hidden');
-            document.getElementById(`view-${targetTab}`).classList.add('grid');
-            document.getElementById(`nav-${targetTab}`).classList.add('active-liquid-nav');
-        }
-
+        // Realistic live sensor fluctuation
         setInterval(() => {
-            const tempVal = (25.9 + Math.random() * 0.4).toFixed(1);
-            const humiVal = Math.floor(59 + Math.random() * 2);
-            document.getElementById('dash-env-temp').innerText = `${tempVal}°C`;
-            document.getElementById('dash-env-humi').innerText = `${humiVal}%`;
-            document.getElementById('detail-temp').innerText = `${tempVal}°C`;
-            document.getElementById('detail-humi').innerText = `${humiVal}%`;
-        }, 4000);
+            const baseTemp = 26.1 + (Math.sin(Date.now() / 10000) * 0.4);
+            const humiVal = Math.floor(59 + Math.random() * 3);
+            const tempFormatted = baseTemp.toFixed(1) + '°C';
+            
+            const dashTemp = document.getElementById('dash-env-temp');
+            const dashHumi = document.getElementById('dash-env-humi');
+            const detailTemp = document.getElementById('detail-temp');
+            const detailHumi = document.getElementById('detail-humi');
 
-        let isUnlocked = false;
+            if (dashTemp) dashTemp.innerText = tempFormatted;
+            if (dashHumi) dashHumi.innerText = `${humiVal}%`;
+            if (detailTemp) detailTemp.innerText = tempFormatted;
+            if (detailHumi) detailHumi.innerText = `${humiVal}%`;
+        }, 3500);
+
+        /* -------------------------------------------------------------
+           5. DOOR RELAY ACTUATOR LOGIC
+           ------------------------------------------------------------- */
+        let isRelayUnlocked = false;
         function toggleRelayAction() {
             const textStatus = document.getElementById('relay-text-status');
             const dashStatus = document.getElementById('dash-relay-status');
-            if(!isUnlocked) {
-                isUnlocked = true;
-                textStatus.innerText = "CỬA ĐANG MỞ KHÓA";
-                textStatus.className = "text-base font-extrabold text-[#FF3B30]";
-                dashStatus.innerText = "Chốt Khóa: Mở";
-                dashStatus.className = "inline-block bg-[#FEEBEB] text-[#FF3B30] text-xs font-extrabold px-3 py-1 rounded-full shadow-sm";
+            const logsContainer = document.getElementById('security-access-logs');
+            
+            if (!isRelayUnlocked) {
+                isRelayUnlocked = true;
+                textStatus.innerText = currentLang === 'vi' ? "CỬA ĐANG MỞ KHÓA" : "DOOR IS UNLOCKED";
+                textStatus.className = "text-base font-extrabold text-hazard-red font-mono animate-pulse";
+                dashStatus.innerText = currentLang === 'vi' ? "CHỐT KHÓA: ĐANG MỞ" : "DOOR LATCH: OPEN";
+                dashStatus.className = "text-xs font-mono font-extrabold text-hazard-red";
                 
+                showToast(currentLang === 'vi' ? "🔓 Đã gửi tín hiệu mở chốt Relay RC522!" : "🔓 Door relay unlocked via Gateway command!", "warning");
+
+                // Add log entry
+                if (logsContainer) {
+                    const now = new Date();
+                    const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+                    const newLog = document.createElement('div');
+                    newLog.className = "p-2 rounded bg-hazard-red/10 text-hazard-red flex justify-between items-center text-[11px] font-bold";
+                    newLog.innerHTML = `<span>⚡ Lệnh mở khóa qua Gateway Web OS</span><span class="text-muted">${timeStr}</span>`;
+                    logsContainer.insertBefore(newLog, logsContainer.firstChild);
+                }
+
                 setTimeout(() => {
-                    isUnlocked = false;
-                    textStatus.innerText = "ĐANG KHÓA AN TOÀN";
-                    textStatus.className = "text-base font-extrabold text-[#34C759]";
-                    dashStatus.innerText = "Chốt Khóa: Đóng";
-                    dashStatus.className = "inline-block bg-[#EAF9EE] text-[#34C759] text-xs font-extrabold px-3 py-1 rounded-full shadow-sm";
-                }, 3000);
+                    isRelayUnlocked = false;
+                    textStatus.innerText = currentLang === 'vi' ? "ĐANG KHÓA AN TOÀN" : "SECURELY LOCKED";
+                    textStatus.className = "text-base font-extrabold text-emerald-500 font-mono";
+                    dashStatus.innerText = currentLang === 'vi' ? "CHỐT KHÓA: ĐANG ĐÓNG" : "DOOR LATCH: LOCKED";
+                    dashStatus.className = "text-xs font-mono font-extrabold text-emerald-500";
+                    showToast(currentLang === 'vi' ? "🔒 Chốt khóa đã tự động đóng an toàn." : "🔒 Door latch secured automatically.", "info");
+                }, 4000);
             }
         }
 
-        let extraNodeCount = 0;
-        function triggerDynamicAdd() {
-            extraNodeCount++;
-            const gridContainer = document.getElementById('dashboard-grid-nodes');
-            const newCard = document.createElement('div');
-            newCard.className = "apple-liquid-card p-6 flex flex-col justify-between";
-            newCard.innerHTML = `
-                <div class="w-full">
-                    <div class="flex justify-between items-center border-b border-black/[0.02] pb-2.5 mb-4">
-                        <span class="text-[#1D1D1F] font-extrabold text-base tracking-tight">Khu Vực ${extraNodeCount}</span>
-                        <span class="text-[10px] bg-black/[0.04] text-[#6E6E73] px-2.5 py-0.5 rounded-full font-mono font-bold">DYN_0${extraNodeCount}</span>
-                    </div>
-                    <div class="text-4xl font-extrabold text-[#1D1D1F] tracking-tighter">25.5°C</div>
-                </div>
-                <div class="text-[11px] text-[#007AFF] font-bold pt-4 border-t border-black/[0.02]">● Đã cấp phát ID động</div>
-            `;
-            gridContainer.appendChild(newCard);
-            document.getElementById('node-counter-summary').innerText = `${3 + extraNodeCount} Phân vùng`;
+        /* -------------------------------------------------------------
+           6. RTSP CAMERA CANVAS SIMULATOR & SNAPSHOT DECODER
+           ------------------------------------------------------------- */
+        let canvasLoopRunning = false;
+        function startCameraCanvasLoop() {
+            const canvas = document.getElementById('camera-canvas-stream');
+            if (!canvas || canvasLoopRunning) return;
+            canvasLoopRunning = true;
+            const ctx = canvas.getContext('2d');
+            canvas.width = 640;
+            canvas.height = 360;
+
+            let frame = 0;
+            function render() {
+                frame++;
+                // Draw realistic simulated camera feed with dynamic movement and timestamp
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // Grid ground perspective
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 1;
+                for(let y = 180; y < 360; y += 18) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(640, y);
+                    ctx.stroke();
+                }
+
+                // Simulated Living Room Furniture / Smart Node Marker
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(220, 160, 200, 90);
+                ctx.fillStyle = '#334155';
+                ctx.fillRect(240, 180, 160, 60);
+
+                // AI Detection Bounding Box with subtle movement
+                const boxX = 260 + Math.sin(frame * 0.03) * 15;
+                const boxY = 170 + Math.cos(frame * 0.02) * 5;
+                ctx.strokeStyle = '#10B981';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(boxX, boxY, 90, 80);
+
+                // Bounding box label
+                ctx.fillStyle = '#10B981';
+                ctx.font = 'bold 11px JetBrains Mono';
+                ctx.fillText('HUMAN_01: 94%', boxX, boxY - 6);
+
+                // Ambient scanline overlay
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
+                for (let i = 0; i < 360; i += 4) {
+                    ctx.fillRect(0, i, 640, 1);
+                }
+
+                // Camera OSD Timestamp
+                const now = new Date();
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = 'bold 12px JetBrains Mono';
+                ctx.fillText(`CAM_01 [LIVING_ROOM] | ${now.toISOString().replace('T', ' ').substring(0, 19)}`, 16, 26);
+
+                requestAnimationFrame(render);
+            }
+            render();
         }
+
+        function captureSnapshot() {
+            const canvas = document.getElementById('camera-canvas-stream');
+            if (canvas) {
+                const dataUrl = canvas.toDataURL('image/jpeg');
+                const link = document.createElement('a');
+                link.download = `snapshot_cam01_${Date.now()}.jpg`;
+                link.href = dataUrl;
+                link.click();
+                showToast("📸 Đã lưu ảnh Snapshot camera thành công!", "success");
+            }
+        }
+
+        function testRtspStreamConnection() {
+            const url = document.getElementById('input-rtsp-url').value;
+            showToast(`Đang kết nối thử nghiệm: ${url}`, "info");
+            setTimeout(() => {
+                showToast("✓ Kết nối luồng RTSP thành công! Độ trễ: 38ms", "success");
+            }, 1200);
+        }
+
+        /* -------------------------------------------------------------
+           7. BLE MESH SCANNER & PING LOGIC
+           ------------------------------------------------------------- */
+        let isScanningBle = false;
+        function scanBleDevices() {
+            if (isScanningBle) return;
+            isScanningBle = true;
+            const btnText = document.getElementById('scan-ble-text');
+            if (btnText) btnText.innerText = currentLang === 'vi' ? "Đang quét..." : "Scanning...";
+
+            showToast(currentLang === 'vi' ? "📡 Đang quét thiết bị BLE Mesh xung quanh..." : "📡 Scanning BLE Mesh nodes...", "info");
+
+            setTimeout(() => {
+                isScanningBle = false;
+                if (btnText) btnText.innerText = currentLang === 'vi' ? "Quét Node" : "Scan Nodes";
+                showToast(currentLang === 'vi' ? "✓ Hoàn tất quét BLE: Tìm thấy 3 Node hợp lệ!" : "✓ BLE Scan complete: 3 Nodes active!", "success");
+            }, 2000);
+        }
+
+        function pingBleNode(nodeName) {
+            const latency = Math.floor(18 + Math.random() * 24);
+            showToast(`Ping ${nodeName}: Phản hồi ${latency}ms (Tín hiệu rất tốt)`, "success");
+        }
+
+        /* -------------------------------------------------------------
+           8. ANALYTICS & CHARTS INITIALIZATION (CHART.JS)
+           ------------------------------------------------------------- */
+        let tempHumiChart = null;
+        let iaqDonutChart = null;
+        let gasChart = null;
+        let energyChart = null;
+
+        function getChartTextColor() {
+            const theme = document.documentElement.getAttribute('data-theme') || 'apple-light';
+            return theme === 'apple-light' ? '#64748B' : '#94A3B8';
+        }
+
+        function getChartGridColor() {
+            const theme = document.documentElement.getAttribute('data-theme') || 'apple-light';
+            return theme === 'apple-light' ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.06)';
+        }
+
+        function initOrUpdateAnalyticsCharts() {
+            const textColor = getChartTextColor();
+            const gridColor = getChartGridColor();
+
+            // 1. Temperature & Humidity Line Chart
+            const ctx1 = document.getElementById('chart-temp-humi');
+            if (ctx1) {
+                if (tempHumiChart) tempHumiChart.destroy();
+                const labels = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
+                tempHumiChart = new Chart(ctx1, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            {
+                                label: currentLang === 'vi' ? 'Nhiệt độ (°C)' : 'Temperature (°C)',
+                                data: [24.5, 23.8, 24.2, 26.5, 28.1, 27.4, 26.2, 25.8],
+                                borderColor: '#007AFF',
+                                backgroundColor: 'rgba(0, 122, 255, 0.12)',
+                                fill: true,
+                                tension: 0.4,
+                                borderWidth: 2.5,
+                                pointRadius: 4,
+                                pointBackgroundColor: '#007AFF'
+                            },
+                            {
+                                label: currentLang === 'vi' ? 'Độ ẩm (%)' : 'Humidity (%)',
+                                data: [68, 72, 70, 62, 55, 58, 60, 64],
+                                borderColor: '#10B981',
+                                backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                                fill: true,
+                                tension: 0.4,
+                                borderWidth: 2.5,
+                                pointRadius: 4,
+                                pointBackgroundColor: '#10B981'
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'JetBrains Mono', size: 10 } } },
+                            y: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'JetBrains Mono', size: 10 } } }
+                        }
+                    }
+                });
+                window.tempHumiChart = tempHumiChart;
+            }
+
+            // 2. IAQ Donut Chart
+            const ctx2 = document.getElementById('chart-iaq-donut');
+            if (ctx2) {
+                if (iaqDonutChart) iaqDonutChart.destroy();
+                iaqDonutChart = new Chart(ctx2, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Tốt (IAQ < 50)', 'Trung bình (50-100)', 'Cảnh báo (> 100)'],
+                        datasets: [{
+                            data: [84, 14, 2],
+                            backgroundColor: ['#10B981', '#F59E0B', '#FF2A2A'],
+                            borderWidth: 0,
+                            hoverOffset: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '72%',
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            }
+
+            // 3. Toxic Gas PPM (CO & LPG)
+            const ctx3 = document.getElementById('chart-gas-co');
+            if (ctx3) {
+                if (gasChart) gasChart.destroy();
+                gasChart = new Chart(ctx3, {
+                    type: 'line',
+                    data: {
+                        labels: ['01h', '04h', '07h', '10h', '13h', '16h', '19h', '22h'],
+                        datasets: [{
+                            label: 'CO (MQ7) PPM',
+                            data: [0.10, 0.12, 0.18, 0.22, 0.15, 0.19, 0.24, 0.14],
+                            borderColor: '#F59E0B',
+                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                            fill: true,
+                            tension: 0.3,
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'JetBrains Mono', size: 10 } } },
+                            y: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'JetBrains Mono', size: 10 } } }
+                        }
+                    }
+                });
+            }
+
+            // 4. Energy Consumption Bar Chart
+            const ctx4 = document.getElementById('chart-energy-power');
+            if (ctx4) {
+                if (energyChart) energyChart.destroy();
+                energyChart = new Chart(ctx4, {
+                    type: 'bar',
+                    data: {
+                        labels: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'],
+                        datasets: [{
+                            label: 'Điện tiêu thụ (kWh)',
+                            data: [14.2, 16.5, 13.8, 15.2, 18.1, 21.4, 19.8],
+                            backgroundColor: '#38BDF8',
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { grid: { display: false }, ticks: { color: textColor, font: { family: 'JetBrains Mono', size: 10 } } },
+                            y: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'JetBrains Mono', size: 10 } } }
+                        }
+                    }
+                });
+            }
+        }
+
+        function setAnalyticsTimeframe(tf) {
+            ['1h', '24h', '7d', '30d'].forEach(t => {
+                const btn = document.getElementById(`tf-${t}`);
+                if (btn) {
+                    if (t === tf) {
+                        btn.className = "px-2.5 py-1 rounded-lg bg-accent text-white font-bold transition-all";
+                    } else {
+                        btn.className = "px-2.5 py-1 rounded-lg text-muted hover:text-primary transition-all";
+                    }
+                }
+            });
+            showToast(`Cập nhật biểu đồ theo khung thời gian: ${tf.toUpperCase()}`, "info");
+        }
+
+        function exportAnalyticsCSV() {
+            const csvContent = "data:text/csv;charset=utf-8,Timestamp,Node_ID,Temperature_C,Humidity_Percent,CO_PPM,IAQ_Score,Power_kWh\n"
+                + "2026-08-18 10:00,ENV_01,26.1,60,0.12,32,1.2\n"
+                + "2026-08-18 11:00,ENV_01,26.2,59,0.14,34,1.4\n";
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `smarthome_telemetry_export_${Date.now()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast("📥 Đã xuất dữ liệu cảm biến CSV thành công!", "success");
+        }
+
+        /* -------------------------------------------------------------
+           9. PASSWORD CHANGE & STRENGTH METER (MỤC YÊU CẦU)
+           ------------------------------------------------------------- */
+        function togglePasswordVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if (input) {
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    btn.innerText = '🙈';
+                } else {
+                    input.type = 'password';
+                    btn.innerText = '👁';
+                }
+            }
+        }
+
+        function checkPasswordStrength(password) {
+            let score = 0;
+            if (!password) score = 0;
+            else {
+                if (password.length >= 8) score++;
+                if (/[A-Z]/.test(password)) score++;
+                if (/[0-9]/.test(password)) score++;
+                if (/[^A-Za-z0-9]/.test(password)) score++;
+            }
+
+            const colors = ['#EF4444', '#F59E0B', '#10B981', '#06B6D4'];
+            const labels = ['Yếu', 'Trung bình', 'Mạnh', 'Rất an toàn'];
+
+            for (let i = 1; i <= 4; i++) {
+                const seg = document.getElementById(`str-seg-${i}`);
+                if (seg) {
+                    if (i <= score) {
+                        seg.style.backgroundColor = colors[score - 1];
+                    } else {
+                        seg.style.backgroundColor = 'var(--border-subtle)';
+                    }
+                }
+            }
+
+            const textEl = document.getElementById('pwd-strength-text');
+            if (textEl) {
+                textEl.innerText = password ? `Độ mạnh: ${labels[score - 1] || 'Rất yếu'}` : 'Độ mạnh: Chưa nhập';
+                textEl.style.color = score > 0 ? colors[score - 1] : 'var(--text-muted)';
+            }
+        }
+
+        function handleChangePassword(e) {
+            e.preventDefault();
+            const curr = document.getElementById('input-curr-pwd').value;
+            const newPwd = document.getElementById('input-new-pwd').value;
+            const confirmPwd = document.getElementById('input-confirm-pwd').value;
+
+            if (newPwd !== confirmPwd) {
+                showToast("⚠️ Mật khẩu mới và xác nhận mật khẩu không khớp!", "error");
+                return;
+            }
+
+            if (newPwd.length < 8) {
+                showToast("⚠️ Mật khẩu mới phải có tối thiểu 8 ký tự!", "error");
+                return;
+            }
+
+            // Success simulation
+            document.getElementById('form-change-password').reset();
+            checkPasswordStrength('');
+            showToast("🔑 Đã đổi mật khẩu quản trị Master thành công!", "success");
+        }
+
+        /* -------------------------------------------------------------
+           10. PHONE NUMBER UPDATE & OTP MODAL (MỤC YÊU CẦU)
+           ------------------------------------------------------------- */
+        let pendingPhoneNumber = '';
+        let countdownTimer = null;
+
+        function requestPhoneOTP() {
+            const countryCode = document.getElementById('select-country-code').value;
+            const phoneInput = document.getElementById('input-new-phone').value.trim();
+
+            if (!phoneInput || phoneInput.length < 9) {
+                showToast("⚠️ Vui lòng nhập số điện thoại hợp lệ!", "error");
+                return;
+            }
+
+            pendingPhoneNumber = `${countryCode} ${phoneInput}`;
+            document.getElementById('otp-target-phone').innerText = pendingPhoneNumber;
+            
+            // Open OTP Modal
+            document.getElementById('otp-modal').classList.remove('hidden');
+            document.getElementById('otp-modal').classList.add('flex');
+            
+            // Clear inputs
+            for (let i = 1; i <= 6; i++) {
+                const el = document.getElementById(`otp-${i}`);
+                if (el) el.value = '';
+            }
+            document.getElementById('otp-1').focus();
+
+            startOtpCountdown();
+            showToast(`📲 Mã OTP mẫu [842916] đã gửi tới ${pendingPhoneNumber}`, "info");
+        }
+
+        function handleOtpInput(input, index) {
+            if (input.value.length === 1 && index < 6) {
+                document.getElementById(`otp-${index + 1}`).focus();
+            }
+        }
+
+        function startOtpCountdown() {
+            let timeLeft = 60;
+            const countdownEl = document.getElementById('otp-countdown');
+            const resendBtn = document.getElementById('btn-resend-otp');
+            if (resendBtn) resendBtn.disabled = true;
+
+            clearInterval(countdownTimer);
+            countdownTimer = setInterval(() => {
+                timeLeft--;
+                if (countdownEl) countdownEl.innerText = `${timeLeft}s`;
+                if (timeLeft <= 0) {
+                    clearInterval(countdownTimer);
+                    if (resendBtn) resendBtn.disabled = false;
+                }
+            }, 1000);
+        }
+
+        function resendOtp() {
+            startOtpCountdown();
+            showToast("📲 Đã gửi lại mã OTP mới: [592814]", "info");
+        }
+
+        function closeOtpModal() {
+            clearInterval(countdownTimer);
+            document.getElementById('otp-modal').classList.add('hidden');
+            document.getElementById('otp-modal').classList.remove('flex');
+        }
+
+        function confirmOtpSubmission() {
+            let enteredOtp = '';
+            for (let i = 1; i <= 6; i++) {
+                enteredOtp += document.getElementById(`otp-${i}`).value;
+            }
+
+            if (enteredOtp.length < 6) {
+                showToast("⚠️ Vui lòng nhập đủ 6 chữ số OTP!", "error");
+                return;
+            }
+
+            // Update displayed phone number
+            const displayPhone = document.getElementById('display-current-phone');
+            if (displayPhone) displayPhone.innerText = pendingPhoneNumber;
+
+            closeOtpModal();
+            document.getElementById('input-new-phone').value = '';
+            showToast("✓ Cập nhật số điện thoại xác thực thành công!", "success");
+        }
+
+        function triggerAvatarChange() {
+            showToast("Đã kích hoạt đổi Avatar quản trị viên.", "info");
+        }
+
+        function saveAllSettings() {
+            showToast("💾 Đã lưu toàn bộ cấu hình hệ thống Gateway an toàn!", "success");
+        }
+
+        /* -------------------------------------------------------------
+           11. DYNAMIC PARTITION ADDITION
+           ------------------------------------------------------------- */
+        let dynamicNodeCount = 0;
+        function triggerDynamicAdd() {
+            dynamicNodeCount++;
+            const container = document.getElementById('dashboard-grid-nodes');
+            if (!container) return;
+
+            const card = document.createElement('div');
+            card.className = "glass-card p-5 flex flex-col justify-between";
+            card.innerHTML = `
+                <div>
+                    <div class="flex justify-between items-center border-b border-black/5 dark:border-white/10 pb-2.5 mb-3">
+                        <span class="font-extrabold text-sm tracking-tight">Khu Vực Phụ ${dynamicNodeCount}</span>
+                        <span class="text-[10px] bg-black/5 dark:bg-white/10 text-muted px-2 py-0.5 rounded font-mono font-bold">DYN_NODE_0${dynamicNodeCount}</span>
+                    </div>
+                    <div class="text-3xl font-extrabold font-mono tracking-tighter text-primary">25.4°C</div>
+                    <div class="text-xs text-secondary font-medium mt-2">Độ ẩm: <span class="font-mono font-bold text-primary">58%</span></div>
+                </div>
+                <div class="text-[11px] text-accent font-bold font-mono pt-3 border-t border-black/5 dark:border-white/10 mt-3">
+                    ● Đã cấp phát Node BLE ID
+                </div>
+            `;
+            container.appendChild(card);
+            
+            const summary = document.getElementById('node-counter-summary');
+            if (summary) summary.innerText = `${5 + dynamicNodeCount} ACTIVE NODES`;
+            
+            showToast(`✓ Đã thêm phân vùng DYN_NODE_0${dynamicNodeCount} vào hệ thống!`, "success");
+        }
+
+        /* -------------------------------------------------------------
+           12. TOAST NOTIFICATION ENGINE
+           ------------------------------------------------------------- */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const toast = document.createElement('div');
+            toast.className = "toast-bubble";
+            
+            const icons = {
+                success: '✓',
+                error: '✕',
+                warning: '⚠️',
+                info: 'ℹ️'
+            };
+
+            toast.innerHTML = `
+                <span class="font-bold text-accent">${icons[type] || 'ℹ️'}</span>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(20px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        /* -------------------------------------------------------------
+           INITIALIZATION ON LOAD
+           ------------------------------------------------------------- */
+        window.addEventListener('DOMContentLoaded', () => {
+            // Check stored theme
+            const savedTheme = localStorage.getItem('smarthome_theme') || 'apple-light';
+            applyTheme(savedTheme);
+
+            // Auto detect AOSP / System language
+            const systemLang = detectSystemLanguage();
+            applyLanguage(systemLang);
+
+            // Init charts
+            initOrUpdateAnalyticsCharts();
+
+            // Start camera video canvas loop
+            startCameraCanvasLoop();
+        });
     </script>
 </body>
 </html>

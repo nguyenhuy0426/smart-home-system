@@ -1,0 +1,27 @@
+# Pinned SHA-256 digests for every model weight the pipeline loads.
+#
+# Paths are relative to the repository root. Verify with:
+#   python -m face_access.integrity --root . --delete-on-mismatch
+#
+# Provenance:
+#
+# retinaface_mnet025.onnx / arcface_mnet.onnx / minifasnet_v1se.onnx /
+# minifasnet_v2.onnx / headpose_mobilenetv2.onnx
+#   UniFace v4.0.0 (github.com/yakhyo/uniface) vendor-published weights.
+#   Digests copied verbatim from uniface.constants.MODEL_REGISTRY (the
+#   library's own trust-on-first-use manifest, checked on 2026-08-16
+#   against the installed uniface package) rather than re-hashed from a
+#   fresh download, since the project runs fully offline against files
+#   pre-populated into models/uniface_cache/. These pin the cache against
+#   later tampering or a silent local re-write; they do not independently
+#   re-prove upstream authenticity beyond what uniface itself asserts.
+#
+# The prior 3DDFA_V2 + SFace pinned entries were removed when the
+# recognition backend was replaced by UniFace (RetinaFace + ArcFace +
+# MiniFASNet); see docs/ARCHITECTURE.md for the migration.
+
+b7a7acab55e104dce6f32cdfff929bd83946da5cd869b9e2e9bdffafd1b7e4a5  models/uniface_cache/retinaface_mnet025.onnx
+9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f  models/uniface_cache/arcface_mnet.onnx
+ebab7f90c7833fbccd46d3a555410e78d969db5438e169b6524be444862b3676  models/uniface_cache/minifasnet_v1se.onnx
+b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907  models/uniface_cache/minifasnet_v2.onnx
+1e902872868e483bd0e4f8f4a8ff2a4d61c2ccbca9dadf748e5479b5cc86a9e9  models/uniface_cache/headpose_mobilenetv2.onnx

@@ -217,15 +217,20 @@ sensor_status_t bme680_i2c_read(bme680_data_t *data)
     data->pressure_hpa = raw_data.pressure / 100.0;
     data->gas_resistance_ohm = raw_data.gas_resistance;
 #endif
-    if (!isfinite(data->temperature_degc) ||
-            !isfinite(data->humidity_percent) ||
-            !isfinite(data->pressure_hpa) ||
-            data->temperature_degc < -40.0 || data->temperature_degc > 85.0 ||
-            data->humidity_percent < 0.0 || data->humidity_percent > 100.0 ||
-            data->pressure_hpa < 300.0 || data->pressure_hpa > 1100.0) {
+    bool temp_valid = isfinite(data->temperature_degc) &&
+            data->temperature_degc >= -40.0 && data->temperature_degc <= 85.0;
+    bool hum_valid = isfinite(data->humidity_percent) &&
+            data->humidity_percent >= 0.0 && data->humidity_percent <= 100.0;
+    bool pres_valid = isfinite(data->pressure_hpa) &&
+            data->pressure_hpa >= 300.0 && data->pressure_hpa <= 2500.0;
+
+    if (!temp_valid || !hum_valid) {
         data->status = SENSOR_STATUS_OUT_OF_RANGE;
         data->gas_status = SENSOR_STATUS_OUT_OF_RANGE;
         return data->status;
+    }
+    if (!pres_valid) {
+        data->pressure_hpa = NAN;
     }
     data->status = SENSOR_STATUS_VALID;
     if (data->gas_status != SENSOR_STATUS_VALID) {

@@ -14,14 +14,6 @@ config ACCESS_RELAY_UNLOCK_PULSE_MS
     range 5000 5000
     default 5000
 
-config ACCESS_OLED_CONTROLLER_SSD1306
-    bool "Connected OLED controller is SSD1306-compatible"
-    default y
-    help
-        The firmware can probe the I2C address but cannot identify the display
-        controller over I2C. Keep enabled only after checking the module marking
-        or observing correct rendering. SH1106 is not silently treated as SSD1306.
-
 config ACCESS_TZM1026_HEX_LOG
     bool "Log bounded TZM1026 UART TX/RX bytes"
     default n
@@ -29,6 +21,19 @@ config ACCESS_TZM1026_HEX_LOG
         Emit at most 32 UART bytes per TZM1026 transaction as hexadecimal for
         physical protocol diagnosis. Disabled by default because raw bus logs
         are noisy and should be enabled only for a bounded hardware capture.
+
+config ACCESS_KEYPAD_DIAGNOSTIC_LOG
+    bool "Log MPR121 electrode diagnostics"
+    default y
+    help
+        Emit the raw touch bitmap, out-of-range bitmap, and per-electrode
+        baseline-minus-filtered deltas together with the configured touch
+        threshold, so a silent keypad can be traced to unwired electrodes, an
+        unreachable touch threshold, or a stuck part. The decoded key character
+        is never logged, but the per-electrode deltas still show which key is
+        being held and therefore disclose PIN digits: this defaults to on for
+        hardware bring-up and must be turned off before deployment on a device
+        holding real credentials.
 
 config ACCESS_TZM1026_FD_Q3_ZERO_COMPAT
     bool "Accept the observed valid 0xFD ACK with Q3=0x00"

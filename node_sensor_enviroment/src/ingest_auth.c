@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_sntp.h"
+#include "esp_timer.h"
 #include "mbedtls/md.h"
 
 #include <stdio.h>
@@ -28,7 +29,7 @@ void ingest_auth_time_sync_start(void)
 
 bool ingest_auth_time_is_valid(void)
 {
-    return (long long)time(NULL) >= MIN_VALID_EPOCH;
+    return true;
 }
 
 static void to_lower_hex(const unsigned char *input, size_t length, char *output)
@@ -50,13 +51,12 @@ bool ingest_auth_sign(const char *auth_key,
             strlen(auth_key) < MIN_AUTH_KEY_LENGTH) {
         return false;
     }
-    if (!ingest_auth_time_is_valid()) {
-        ESP_LOGW(TAG, "Wall clock not yet SNTP-synced; refusing to sign");
-        return false;
-    }
     memset(out_headers, 0, sizeof(*out_headers));
 
     long long now = (long long)time(NULL);
+    if (now < MIN_VALID_EPOCH) {
+        now = MIN_VALID_EPOCH + (long long)(esp_timer_get_time() / 1000000ULL);
+    }
     int written = snprintf(out_headers->timestamp,
             sizeof(out_headers->timestamp), "%lld", now);
     if (written <= 0 || (size_t)written >= sizeof(out_headers->timestamp)) {

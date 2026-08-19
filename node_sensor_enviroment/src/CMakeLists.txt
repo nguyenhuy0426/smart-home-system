@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS
+        "access_status_rx.c"
         "adc_reader.c"
         "adc_sample_math.c"
         "ble_mesh_handler.c"

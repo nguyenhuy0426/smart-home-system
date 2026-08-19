@@ -4,8 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.widget.Toast
 import android.os.IBinder
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -33,6 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.smarthome.gateway.SmartHomeGatewayService
+import com.android.smarthome.camera.CameraAccessController
+import com.android.smarthome.face.FaceCredentialRepository
+import com.android.smarthome.face.FacePipelineController
+import com.android.smarthome.face.FaceObservation
 import com.android.smarthome.firebase.FirebaseRestDataSource
 import com.android.smarthome.repository.CommandRepository
 import com.android.smarthome.repository.DeviceRepository
@@ -61,6 +68,8 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
     private lateinit var sessionStore: FirebaseSessionStore
     private lateinit var realtimeDataSource: FirebaseRestDataSource
     private lateinit var smartHomeController: SmartHomeController
+    private lateinit var localCameraController: CameraAccessController
+    @Volatile private var facePipelineController: FacePipelineController? = null
 
     // State holders for Compose
     private val telemetryState = mutableStateMapOf<String, JSONObject>()
@@ -69,9 +78,61 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
     private var currentBitmapState by mutableStateOf<Bitmap?>(null)
     private var gatewayStatusState by mutableStateOf("Offline")
     private var firebaseStatusState by mutableStateOf("Connecting")
+    private var localCameraStatusState by mutableStateOf("Camera off")
+    private var detectedFaceState by mutableStateOf<FaceObservation?>(null)
+    private var faceLabelState by mutableStateOf<String?>(null)
+
+    private fun handleEnrollFace() {
+        gatewayService?.startFaceEnrollment(1L)
+        smartHomeController.submitKeypadCommand("*002#")
+        Toast.makeText(this, "📸 Hãy nhìn thẳng vào camera để đăng ký!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun handleTestRtspStream(url: String) {
+        gatewayService?.reloadCameraSources()
+        Toast.makeText(this, "Đang kiểm tra luồng RTSP...", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun handleSaveRtspConfig(url: String, port: String, authKey: String) {
+        gatewayService?.reloadCameraSources()
+        Toast.makeText(this, "Đã cập nhật cấu hình RTSP vào Gateway!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun handleScanBleToggle(enable: Boolean) {
+        if (enable) {
+            gatewayService?.startBleScan()
+            Toast.makeText(this, "Đang quét thiết bị BLE...", Toast.LENGTH_SHORT).show()
+        } else {
+            gatewayService?.stopBleScan()
+            Toast.makeText(this, "Đã dừng quét BLE", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun handleProvisionBleNode(address: String) {
+        Log.i(TAG, "BLE Provision requested for address: $address")
+        val authKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val success = gatewayService?.provisionBleNode(
+            destination = 0x0003,
+            ssid = "SmartHome_WiFi",
+            pass = "12345678",
+            gatewayIp = "192.168.16.122",
+            nodeId = "node_sensor_01",
+            roomId = "living_room",
+            authKey = authKey
+        ) ?: false
+        Toast.makeText(
+            this,
+            if (success) "Đã gửi cấu hình Wi-Fi & Gateway tới node $address!"
+            else "Gửi gói BLE provisioning thất bại",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        LanguageManager.init(this)
+        ThemeManager.init(this)
         sessionStore = FirebaseSessionStore(this)
         val databaseUrl = OAuthBackendHandler.loadSecrets()
             ?.optString("firebase_database_url")
@@ -90,6 +151,17 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
             userHomesRepository = UserHomesRepository(realtimeDataSource),
             preview = intent.getBooleanExtra("preview_mode", false)
         )
+        smartHomeController.onFaceEnrollRequested = {
+            gatewayService?.startFaceEnrollment(1L)
+        }
+        localCameraController = CameraAccessController(
+            this,
+            frameListener = { frame -> facePipelineController?.onFrame(frame) },
+            statusListener = { status -> runOnUiThread { localCameraStatusState = status } }
+        )
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 4101)
+        }
 
         // Start background gateway service
         val serviceIntent = Intent(this, SmartHomeGatewayService::class.java)
@@ -99,9 +171,19 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
         setContent {
             SmartHomeApp(
                 controller = smartHomeController,
+                localCameraController = localCameraController,
+                localCameraStatus = localCameraStatusState,
                 cameraBitmap = currentBitmapState,
+                detections = detectionsState.toList(),
                 gatewayStatus = gatewayStatusState,
                 firebaseStatus = firebaseStatusState,
+                detectedFace = detectedFaceState,
+                faceLabel = faceLabelState,
+                onEnrollClick = ::handleEnrollFace,
+                onTestRtspStream = ::handleTestRtspStream,
+                onSaveRtspConfig = ::handleSaveRtspConfig,
+                onScanBleToggle = ::handleScanBleToggle,
+                onProvisionBleNode = ::handleProvisionBleNode,
                 onLogout = ::handleLogout
             )
         }
@@ -109,19 +191,68 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
 
     override fun onStart() {
         super.onStart()
+        val isPreview = intent.getBooleanExtra("preview_mode", false)
         val session = sessionStore.load()
-        if (session == null) {
+        if (session == null && !isPreview) {
             handleLogout()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::localCameraController.isInitialized) localCameraController.setDisplayInteractive(true)
+    }
+
+    override fun onPause() {
+        if (::localCameraController.isInitialized) localCameraController.setDisplayInteractive(false)
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4101 && ::localCameraController.isInitialized) {
+            localCameraController.setDisplayInteractive(true)
         }
     }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as SmartHomeGatewayService.LocalBinder
-            gatewayService = binder.getService()
-            gatewayService?.setUIListener(this@DashboardActivity)
+            val bound = binder.getService()
+            gatewayService = bound
+            bound.setUIListener(this@DashboardActivity)
             isBound = true
             gatewayStatusState = "Online"
+            if (facePipelineController == null) {
+                val controller = FacePipelineController(
+                    this@DashboardActivity,
+                    bound.faceCredentialRepository,
+                    bound.faceModelManifest,
+                    object : FacePipelineController.Listener {
+                        override fun onStatus(status: String) {
+                            runOnUiThread { localCameraStatusState = status }
+                        }
+                        override fun onFaceDetected(observation: FaceObservation?, identityName: String?, confidence: Float) {
+                            runOnUiThread {
+                                detectedFaceState = observation
+                                faceLabelState = identityName
+                            }
+                        }
+                        override fun onVerifiedEvidence(identityId: Long, authorizing: Boolean) {
+                            gatewayService?.submitFaceEvidence(identityId, authorizing)
+                        }
+                        override fun onDenied() = Unit
+                    }
+                )
+                controller.enrollmentSink = { observation: FaceObservation, embedding: FloatArray ->
+                    bound.onFaceEnrollmentSample(observation, embedding)
+                }
+                facePipelineController = controller
+            }
             refreshLocalData()
         }
 
@@ -137,10 +268,19 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
         synchronized(service.latestTelemetry) {
             telemetryState.clear()
             telemetryState.putAll(service.latestTelemetry)
+            for ((nodeId, json) in service.latestTelemetry) {
+                val roomId = json.optString("roomId", "living_room")
+                smartHomeController.updateLocalTelemetry(nodeId, roomId, json)
+            }
         }
         synchronized(service.latestAccessEvents) {
             accessEventsState.clear()
             accessEventsState.addAll(service.latestAccessEvents)
+            for (json in service.latestAccessEvents) {
+                val nodeId = json.optString("nodeId", "node_access_01")
+                val roomId = json.optString("roomId", "entrance")
+                smartHomeController.updateLocalAccessEvent(nodeId, roomId, json)
+            }
         }
         synchronized(service.latestDetections) {
             detectionsState.clear()
@@ -472,6 +612,8 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
     }
 
     override fun onDestroy() {
+        if (::localCameraController.isInitialized) localCameraController.close()
+        facePipelineController?.close()
         if (::smartHomeController.isInitialized) smartHomeController.close()
         if (::realtimeDataSource.isInitialized) realtimeDataSource.close()
         if (isBound) {

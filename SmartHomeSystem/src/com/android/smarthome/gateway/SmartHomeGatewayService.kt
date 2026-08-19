@@ -16,7 +16,13 @@ import android.util.Log
 import com.android.smarthome.firebase.FirebaseSyncService
 import com.android.smarthome.gateway.ui.DashboardActivity
 import com.android.smarthome.mesh.BleMeshService
+import com.android.smarthome.security.FaceAssertionCoordinator
 import com.android.smarthome.security.OAuthBackendHandler
+import com.android.smarthome.face.FaceCredentialRepository
+import com.android.smarthome.face.FaceMatchPolicy
+import com.android.smarthome.face.FaceModelManifest
+import com.android.smarthome.face.FaceObservation
+import com.android.smarthome.security.FaceEnrollmentController
 import com.android.smarthome.video.OnnxInferenceService
 import com.android.smarthome.video.RtspFrameReceiver
 import com.android.smarthome.video.YoloOutputDecoder
@@ -36,6 +42,14 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
     private var rtspReceiver: RtspFrameReceiver? = null
     private var inferenceService: OnnxInferenceService? = null
     private var bleMeshIntent: Intent? = null
+    private var isBleMeshBound = false
+    private lateinit var faceAssertionCoordinator: FaceAssertionCoordinator
+    lateinit var faceModelManifest: FaceModelManifest
+        private set
+    lateinit var faceCredentialRepository: FaceCredentialRepository
+        private set
+    private lateinit var faceEnrollmentController: FaceEnrollmentController
+    private var accessNodeAddress: Int? = null
     private var firebaseSyncIntent: Intent? = null
     private var isFirebaseBound = false
     private var configuredHomeId: String? = null
@@ -88,6 +102,17 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         configuredHomeId = secrets
             ?.optString("home_id")
             ?.takeIf { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")) }
+        accessNodeAddress = secrets?.optInt("access_node_address", -1)?.takeIf { it in 1..0x7fff }
+        faceModelManifest = FaceModelManifest.parse(
+            assets.open("face/MODEL_MANIFEST.json").bufferedReader().use { it.readText() }
+        )
+        faceCredentialRepository = FaceCredentialRepository(
+            this,
+            FaceMatchPolicy(faceModelManifest.cosineThreshold(), faceModelManifest.secondBestMargin()),
+            faceModelManifest.modelSetHash()
+        )
+        faceEnrollmentController = FaceEnrollmentController(this, faceCredentialRepository) { detail -> Log.i(TAG, detail) }
+        faceAssertionCoordinator = FaceAssertionCoordinator(this) { detail -> Log.i(TAG, detail) }
         if (configuredHomeId == null) {
             Log.e(TAG, "A valid home_id is required; cloud event upload is disabled")
         }
@@ -97,7 +122,10 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         wifiReceiver?.start()
 
         // 2. Keep the BLE control plane active after provisioning.
-        bleMeshIntent = Intent(this, BleMeshService::class.java).also { startService(it) }
+        bleMeshIntent = Intent(this, BleMeshService::class.java).also {
+            startService(it)
+            isBleMeshBound = bindService(it, bleMeshConnection, Context.BIND_AUTO_CREATE)
+        }
 
         // The gateway owns cloud synchronization; UI binding order must not control data delivery.
         firebaseSyncIntent = Intent(this, FirebaseSyncService::class.java).also {
@@ -148,6 +176,63 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
 
     fun clearAuthSession() {
         firebaseSync?.clearAuthSession()
+    }
+
+    fun submitFaceEvidence(identityId: Long, authorizing: Boolean): Boolean {
+        if (identityId <= 0) return false
+        val node = accessNodeAddress ?: run {
+            Log.e(TAG, "access_node_address is missing; Face Assertion denied")
+            return false
+        }
+        return faceAssertionCoordinator.submitVerifiedEvidence(node, authorizing)
+    }
+
+    fun startFaceEnrollment(identityId: Long = 1L) {
+        faceEnrollmentController.startLocalEnrollment(identityId)
+    }
+
+    fun onFaceEnrollmentSample(observation: FaceObservation, embedding: FloatArray) {
+        faceEnrollmentController.onSample(observation, embedding)
+    }
+
+    @Volatile
+    var bleMeshService: BleMeshService? = null
+        private set
+
+    fun startBleScan() {
+        bleMeshService?.startScanning()
+    }
+
+    fun stopBleScan() {
+        bleMeshService?.stopScanning()
+    }
+
+    fun provisionBleNode(
+        destination: Int = 0x0003,
+        ssid: String,
+        pass: String,
+        gatewayIp: String,
+        nodeId: String,
+        roomId: String,
+        authKey: String
+    ): Boolean {
+        return bleMeshService?.sendSetConfig(destination, ssid, pass, gatewayIp, nodeId, roomId, authKey) ?: false
+    }
+
+    private val bleMeshConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val bound = (service as? BleMeshService.LocalBinder)?.getService()
+            bleMeshService = bound
+            faceAssertionCoordinator.attach(bound)
+            faceEnrollmentController.attach(bound)
+            uiListener?.onStateUpdated()
+        }
+        override fun onServiceDisconnected(name: ComponentName?) {
+            bleMeshService = null
+            faceAssertionCoordinator.attach(null)
+            faceEnrollmentController.attach(null)
+            uiListener?.onStateUpdated()
+        }
     }
 
     private val firebaseConnection = object : ServiceConnection {
@@ -385,49 +470,87 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         }.toString()
     }
 
+    fun reloadCameraSources() {
+        rtspReceiver?.stop()
+        val secrets = OAuthBackendHandler.loadSecrets()
+        val cameraSources = loadCameraSources(secrets)
+        if (cameraSources.isNotEmpty()) {
+            rtspReceiver = RtspFrameReceiver(cameraSources, this)
+            rtspReceiver?.start()
+            Log.i(TAG, "Reloaded ${cameraSources.size} RTSP camera sources")
+        } else {
+            Log.w(TAG, "No RTSP camera sources available after reload")
+        }
+    }
+
     private fun loadCameraSources(
         secrets: JSONObject?
     ): List<RtspFrameReceiver.CameraSource> {
         val result = ArrayList<RtspFrameReceiver.CameraSource>()
         val nodeIds = HashSet<String>()
         val endpoints = HashSet<String>()
-        val configured = secrets?.optJSONArray("camera_sources") ?: return result
-        for (index in 0 until configured.length()) {
-            if (result.size >= RtspFrameReceiver.MAX_CAMERA_SOURCES) {
-                Log.e(TAG, "Ignoring camera_sources beyond the configured safety limit")
-                break
+        val configured = secrets?.optJSONArray("camera_sources")
+        if (configured != null) {
+            for (index in 0 until configured.length()) {
+                if (result.size >= RtspFrameReceiver.MAX_CAMERA_SOURCES) {
+                    Log.e(TAG, "Ignoring camera_sources beyond the configured safety limit")
+                    break
+                }
+                val item = configured.optJSONObject(index) ?: continue
+                val nodeId = item.optString("node_id")
+                val roomId = item.optString("room_id")
+                val host = item.optString("rtsp_host")
+                val port = item.optInt("rtsp_port", -1)
+                val streamPath = item.optString("stream_path")
+                val authKey = item.optString("auth_key")
+                val endpoint = "$host:$port$streamPath"
+                if (!IDENTIFIER_PATTERN.matches(nodeId) || !IDENTIFIER_PATTERN.matches(roomId) ||
+                    host.isBlank() || host.length > 253 ||
+                    host.any { it == '\r' || it == '\n' || it == '\u0000' } ||
+                    port !in 1..65535 || !streamPath.startsWith('/') || streamPath.length > 255 ||
+                    streamPath.any { it == '\r' || it == '\n' || it == '\u0000' } ||
+                    !authKey.matches(Regex("[0-9A-Fa-f]{64}"))
+                ) {
+                    Log.e(TAG, "Ignoring camera_sources[$index] with invalid required fields")
+                    continue
+                }
+                if (!nodeIds.add(nodeId) || !endpoints.add(endpoint)) {
+                    Log.e(TAG, "Ignoring duplicate camera source at index $index")
+                    continue
+                }
+                result += RtspFrameReceiver.CameraSource(
+                    nodeId,
+                    roomId,
+                    host,
+                    port,
+                    streamPath,
+                    authKey
+                )
             }
-            val item = configured.optJSONObject(index) ?: continue
-            val nodeId = item.optString("node_id")
-            val roomId = item.optString("room_id")
-            val host = item.optString("rtsp_host")
-            val port = item.optInt("rtsp_port", -1)
-            val streamPath = item.optString("stream_path")
-            val authKey = item.optString("auth_key")
-            val endpoint = "$host:$port$streamPath"
-            if (!IDENTIFIER_PATTERN.matches(nodeId) || !IDENTIFIER_PATTERN.matches(roomId) ||
-                host.isBlank() || host.length > 253 ||
-                host.any { it == '\r' || it == '\n' || it == '\u0000' } ||
-                port !in 1..65535 || !streamPath.startsWith('/') || streamPath.length > 255 ||
-                streamPath.any { it == '\r' || it == '\n' || it == '\u0000' } ||
-                !authKey.matches(Regex("[0-9A-Fa-f]{64}"))
-            ) {
-                Log.e(TAG, "Ignoring camera_sources[$index] with invalid required fields")
-                continue
-            }
-            if (!nodeIds.add(nodeId) || !endpoints.add(endpoint)) {
-                Log.e(TAG, "Ignoring duplicate camera source at index $index")
-                continue
-            }
-            result += RtspFrameReceiver.CameraSource(
-                nodeId,
-                roomId,
-                host,
-                port,
-                streamPath,
-                authKey
-            )
         }
+
+        // Also check if dynamic camera config exists from settings
+        try {
+            val userConfig = com.android.smarthome.video.CameraConfigStore.loadConfig(this)
+            if (userConfig.url.isNotBlank() && userConfig.useRemote) {
+                com.android.smarthome.video.CameraConfigStore.parseToCameraSource(
+                    nodeId = "cam_rtsp_01",
+                    roomId = "living_room",
+                    rtspUrl = userConfig.url,
+                    fallbackPort = userConfig.port,
+                    authKey = userConfig.authKey
+                )?.let { customSource ->
+                    val customEndpoint = "${customSource.host}:${customSource.port}${customSource.streamPath}"
+                    if (nodeIds.add(customSource.nodeId) && endpoints.add(customEndpoint)) {
+                        result += customSource
+                        Log.i(TAG, "Added dynamic RTSP camera source from user settings: ${userConfig.url}")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not load dynamic camera config: ${e.message}")
+        }
+
         return result
     }
 
@@ -435,6 +558,12 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         wifiReceiver?.stop()
         rtspReceiver?.stop()
         inferenceService?.close()
+        if (::faceAssertionCoordinator.isInitialized) faceAssertionCoordinator.close()
+        if (::faceEnrollmentController.isInitialized) faceEnrollmentController.close()
+        if (isBleMeshBound) {
+            unbindService(bleMeshConnection)
+            isBleMeshBound = false
+        }
         if (isFirebaseBound) {
             unbindService(firebaseConnection)
             isFirebaseBound = false

@@ -20,11 +20,14 @@ class BleMeshService : Service() {
     private val binder = LocalBinder()
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var isScanning = false
+    private lateinit var controller: NordicMeshController
+    private val vendorListeners = LinkedHashSet<(Int, Int, Any) -> Unit>()
 
     companion object {
         private const val TAG = "BleMeshService"
         // Bluetooth Mesh Provisioning Service UUID for PB-GATT discovery.
         val MESH_SERVICE_UUID: UUID = UUID.fromString("00001827-0000-1000-8000-00805f9b34fb")
+        val MESH_PROXY_UUID: UUID = UUID.fromString("00001828-0000-1000-8000-00805f9b34fb")
     }
 
     inner class LocalBinder : Binder() {
@@ -36,6 +39,29 @@ class BleMeshService : Service() {
         Log.i(TAG, "BLE Mesh Service initializing...")
         val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         bluetoothAdapter = bluetoothManager.adapter
+        controller = NordicMeshController(this, object : NordicMeshController.Listener {
+            override fun onState(state: MeshSessionStateMachine.State, detail: String) {
+                Log.i(TAG, "Mesh state=$state detail=$detail")
+                if (state == MeshSessionStateMachine.State.SCANNING) startScanning()
+                if (state == MeshSessionStateMachine.State.CONNECTING) stopScanning()
+            }
+            override fun onCandidate(address: String, provisioned: Boolean) {
+                Log.i(TAG, "Mesh candidate address=$address proxy=$provisioned")
+            }
+            override fun onProvisioned(nodeAddress: Int) {
+                Log.i(TAG, "Mesh provisioning complete node=0x${nodeAddress.toString(16)}")
+                startScanning()
+            }
+            override fun onConfigured(nodeAddress: Int) {
+                Log.i(TAG, "AppKey bound to access vendor model node=0x${nodeAddress.toString(16)}")
+            }
+            override fun onVendorMessage(source: Int, opcode: Int, value: Any) {
+                synchronized(vendorListeners) { vendorListeners.toList() }
+                    .forEach { it(source, opcode, value) }
+            }
+            override fun onError(detail: String) { Log.e(TAG, detail) }
+        })
+        controller.load()
         startScanning()
     }
 
@@ -58,6 +84,9 @@ class BleMeshService : Service() {
         val filters = listOf(
             ScanFilter.Builder()
                 .setServiceUuid(ParcelUuid(MESH_SERVICE_UUID))
+                .build(),
+            ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(MESH_PROXY_UUID))
                 .build()
         )
         val settings = ScanSettings.Builder()
@@ -85,25 +114,81 @@ class BleMeshService : Service() {
         }
     }
 
-    /**
-     * Android's public BLE APIs do not implement the Bluetooth Mesh provisioner protocol.
-     * Do not report a simulated success: a native/provisioner stack must be integrated first.
-     */
-    fun provisionNode(deviceAddress: String): Nothing {
-        throw UnsupportedOperationException(
-            "Bluetooth Mesh provisioning is unavailable for $deviceAddress; " +
-                "integrate a real provisioner stack before enabling onboarding"
-        )
+    fun provisionNode(deviceAddress: String): Boolean = controller.provisionNode(deviceAddress)
+
+    fun sendVendor(destination: Int, opcode: Int, payload: ByteArray): Boolean =
+        controller.sendVendor(destination, opcode, payload)
+
+    fun addVendorListener(listener: (Int, Int, Any) -> Unit) {
+        synchronized(vendorListeners) { vendorListeners.add(listener) }
+    }
+
+    fun removeVendorListener(listener: (Int, Int, Any) -> Unit) {
+        synchronized(vendorListeners) { vendorListeners.remove(listener) }
+    }
+
+    data class DiscoveredNode(
+        val address: String,
+        val name: String,
+        val rssi: Int,
+        val isProxy: Boolean
+    )
+
+    private val discoveredNodesMap = LinkedHashMap<String, DiscoveredNode>()
+    private val discoveryListeners = LinkedHashSet<(List<DiscoveredNode>) -> Unit>()
+
+    fun getDiscoveredNodes(): List<DiscoveredNode> {
+        synchronized(discoveredNodesMap) {
+            return discoveredNodesMap.values.toList()
+        }
+    }
+
+    fun addDiscoveryListener(listener: (List<DiscoveredNode>) -> Unit) {
+        synchronized(discoveryListeners) {
+            discoveryListeners.add(listener)
+            listener(getDiscoveredNodes())
+        }
+    }
+
+    fun removeDiscoveryListener(listener: (List<DiscoveredNode>) -> Unit) {
+        synchronized(discoveryListeners) {
+            discoveryListeners.remove(listener)
+        }
+    }
+
+    fun sendSetConfig(
+        destination: Int,
+        ssid: String,
+        pass: String,
+        gatewayIp: String,
+        nodeId: String,
+        roomId: String,
+        authKey: String
+    ): Boolean {
+        val payload = MeshVendorCodec.encodeSetConfig(ssid, pass, gatewayIp, nodeId, roomId, authKey)
+        return sendVendor(destination, MeshVendorCodec.OP_SET_CONFIG, payload)
     }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
+            result?.let(controller::acceptScanResult)
             result?.device?.let { device ->
                 try {
-                    val name = result.scanRecord?.deviceName ?: "Unknown Node"
-                    Log.i(TAG, "Found potential unprovisioned node: $name [${device.address}]")
+                    val address = device.address
+                    val name = result.scanRecord?.deviceName
+                        ?: (if (device.name.isNullOrBlank()) "SmartHome Node" else device.name)
+                    val rssi = result.rssi
+                    val isProxy = result.scanRecord?.serviceUuids?.contains(ParcelUuid(MESH_PROXY_UUID)) == true
+                    val node = DiscoveredNode(address, name, rssi, isProxy)
+                    synchronized(discoveredNodesMap) {
+                        discoveredNodesMap[address] = node
+                    }
+                    val currentList = getDiscoveredNodes()
+                    synchronized(discoveryListeners) { discoveryListeners.toList() }
+                        .forEach { it(currentList) }
+                    Log.i(TAG, "Found BLE node: $name [$address] (rssi: $rssi dBm, proxy: $isProxy)")
                 } catch (e: SecurityException) {
-                    Log.w(TAG, "Cannot read device name due to permission restrictions")
+                    Log.w(TAG, "Cannot read device details due to permission restrictions")
                 }
             }
         }
@@ -115,6 +200,7 @@ class BleMeshService : Service() {
 
     override fun onDestroy() {
         stopScanning()
+        if (::controller.isInitialized) controller.close()
         super.onDestroy()
     }
 }

@@ -71,6 +71,18 @@ bool credential_store_enroll_fingerprint(credential_store_t *store,
  */
 bool credential_store_delete_fingerprint(credential_store_t *store,
                                          uint16_t page_id);
+
+/*
+ * Removes the hash of an RFID UID from the allowlist. Idempotent: a UID that is
+ * not enrolled succeeds without touching NVS. The entry is made unreachable
+ * before the count decrement is committed, so a power loss can only ever leave
+ * the credential denied, never re-authorized.
+ */
+bool credential_store_delete_rfid(credential_store_t *store,
+                                  const uint8_t *uid,
+                                  size_t uid_len,
+                                  bool *out_was_enrolled);
+bool credential_store_delete_rfid_by_index(credential_store_t *store, size_t index);
 void credential_store_clear_memory(credential_store_t *store);
 
 #endif

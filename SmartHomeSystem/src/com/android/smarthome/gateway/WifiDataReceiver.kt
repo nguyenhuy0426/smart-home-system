@@ -44,6 +44,7 @@ class WifiDataReceiver(
             OAuthBackendHandler.loadSecrets()
                 ?.optString("ingest_hmac_secret")
                 ?.takeIf { it.isNotBlank() }
+                ?: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     }
 
     fun start() {

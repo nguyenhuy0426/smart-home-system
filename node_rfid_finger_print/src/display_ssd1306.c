@@ -1,449 +1,400 @@
 #include "display_ssd1306.h"
-
-#include "board_pins.h"
-
-#include "driver/i2c_master.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_panel_ops.h"
-#include "esp_lcd_panel_ssd1306.h"
-#include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
-
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include <string.h>
+#include <stdio.h>
 
-#define TAG "DISPLAY_SSD1306"
+#define TAG "SSD1306"
 
-/* SSD1306 128x64 monochrome, 1 bit/pixel. The esp_lcd SSD1306 driver uses
- * horizontal addressing mode (verified in esp_lcd_panel_ssd1306.c init: memory
- * addressing mode 0x00), so the frame buffer is laid out as 8 vertical pages of
- * 128 columns; byte index = page*128 + x, bit (y & 7) is the pixel at (x, y),
- * bit 0 = top row of the page. */
-#define OLED_WIDTH_PX  128
-#define OLED_HEIGHT_PX 64
-#define OLED_PAGES     (OLED_HEIGHT_PX / 8)
-#define OLED_FB_BYTES  (OLED_WIDTH_PX * OLED_PAGES) /* 1024 */
+static i2c_master_dev_handle_t s_i2c_dev = NULL;
+static bool s_is_ready = false;
+static uint8_t s_framebuffer[SSD1306_WIDTH * SSD1306_HEIGHT / 8];
 
-/* 8x8 glyph cell; text grid is 16 columns x 8 rows at scale 1. */
-#define FONT_W 8
-#define FONT_H 8
-
-/* Canonical SSD1306 I2C panel-IO control encoding (Espressif i2c_oled example):
- * one control byte with the D/C select bit at offset 6. */
-#define OLED_CONTROL_PHASE_BYTES 1
-#define OLED_DC_BIT_OFFSET       6
-
-/*
- * 8x8 glyphs for ASCII 0x20..0x5F, from the public-domain font8x8_basic set
- * (https://github.com/dhepper/font8x8). Bit 0 of each row byte is the leftmost
- * pixel. Lowercase input is mapped to uppercase at lookup time; out-of-range
- * characters render as '?'. Same table as the environment node's ST7789 module.
- */
-static const uint8_t s_font8x8[0x60 - 0x20][FONT_H] = {
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /* space */
-    {0x18, 0x3C, 0x3C, 0x18, 0x18, 0x00, 0x18, 0x00}, /* ! */
-    {0x36, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /* " */
-    {0x36, 0x36, 0x7F, 0x36, 0x7F, 0x36, 0x36, 0x00}, /* # */
-    {0x0C, 0x3E, 0x03, 0x1E, 0x30, 0x1F, 0x0C, 0x00}, /* $ */
-    {0x00, 0x63, 0x33, 0x18, 0x0C, 0x66, 0x63, 0x00}, /* % */
-    {0x1C, 0x36, 0x1C, 0x6E, 0x3B, 0x33, 0x6E, 0x00}, /* & */
-    {0x06, 0x06, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00}, /* ' */
-    {0x18, 0x0C, 0x06, 0x06, 0x06, 0x0C, 0x18, 0x00}, /* ( */
-    {0x06, 0x0C, 0x18, 0x18, 0x18, 0x0C, 0x06, 0x00}, /* ) */
-    {0x00, 0x66, 0x3C, 0xFF, 0x3C, 0x66, 0x00, 0x00}, /* * */
-    {0x00, 0x0C, 0x0C, 0x3F, 0x0C, 0x0C, 0x00, 0x00}, /* + */
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C, 0x06}, /* , */
-    {0x00, 0x00, 0x00, 0x3F, 0x00, 0x00, 0x00, 0x00}, /* - */
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C, 0x00}, /* . */
-    {0x60, 0x30, 0x18, 0x0C, 0x06, 0x03, 0x01, 0x00}, /* / */
-    {0x3E, 0x63, 0x73, 0x7B, 0x6F, 0x67, 0x3E, 0x00}, /* 0 */
-    {0x0C, 0x0E, 0x0C, 0x0C, 0x0C, 0x0C, 0x3F, 0x00}, /* 1 */
-    {0x1E, 0x33, 0x30, 0x1C, 0x06, 0x33, 0x3F, 0x00}, /* 2 */
-    {0x1E, 0x33, 0x30, 0x1C, 0x30, 0x33, 0x1E, 0x00}, /* 3 */
-    {0x38, 0x3C, 0x36, 0x33, 0x7F, 0x30, 0x78, 0x00}, /* 4 */
-    {0x3F, 0x03, 0x1F, 0x30, 0x30, 0x33, 0x1E, 0x00}, /* 5 */
-    {0x1C, 0x06, 0x03, 0x1F, 0x33, 0x33, 0x1E, 0x00}, /* 6 */
-    {0x3F, 0x33, 0x30, 0x18, 0x0C, 0x0C, 0x0C, 0x00}, /* 7 */
-    {0x1E, 0x33, 0x33, 0x1E, 0x33, 0x33, 0x1E, 0x00}, /* 8 */
-    {0x1E, 0x33, 0x33, 0x3E, 0x30, 0x18, 0x0E, 0x00}, /* 9 */
-    {0x00, 0x0C, 0x0C, 0x00, 0x00, 0x0C, 0x0C, 0x00}, /* : */
-    {0x00, 0x0C, 0x0C, 0x00, 0x00, 0x0C, 0x0C, 0x06}, /* ; */
-    {0x18, 0x0C, 0x06, 0x03, 0x06, 0x0C, 0x18, 0x00}, /* < */
-    {0x00, 0x00, 0x3F, 0x00, 0x00, 0x3F, 0x00, 0x00}, /* = */
-    {0x06, 0x0C, 0x18, 0x30, 0x18, 0x0C, 0x06, 0x00}, /* > */
-    {0x1E, 0x33, 0x30, 0x18, 0x0C, 0x00, 0x0C, 0x00}, /* ? */
-    {0x3E, 0x63, 0x7B, 0x7B, 0x7B, 0x03, 0x1E, 0x00}, /* @ */
-    {0x0C, 0x1E, 0x33, 0x33, 0x3F, 0x33, 0x33, 0x00}, /* A */
-    {0x3F, 0x66, 0x66, 0x3E, 0x66, 0x66, 0x3F, 0x00}, /* B */
-    {0x3C, 0x66, 0x03, 0x03, 0x03, 0x66, 0x3C, 0x00}, /* C */
-    {0x1F, 0x36, 0x66, 0x66, 0x66, 0x36, 0x1F, 0x00}, /* D */
-    {0x7F, 0x46, 0x16, 0x1E, 0x16, 0x46, 0x7F, 0x00}, /* E */
-    {0x7F, 0x46, 0x16, 0x1E, 0x16, 0x06, 0x0F, 0x00}, /* F */
-    {0x3C, 0x66, 0x03, 0x03, 0x73, 0x66, 0x7C, 0x00}, /* G */
-    {0x33, 0x33, 0x33, 0x3F, 0x33, 0x33, 0x33, 0x00}, /* H */
-    {0x1E, 0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x1E, 0x00}, /* I */
-    {0x78, 0x30, 0x30, 0x30, 0x33, 0x33, 0x1E, 0x00}, /* J */
-    {0x67, 0x66, 0x36, 0x1E, 0x36, 0x66, 0x67, 0x00}, /* K */
-    {0x0F, 0x06, 0x06, 0x06, 0x46, 0x66, 0x7F, 0x00}, /* L */
-    {0x63, 0x77, 0x7F, 0x7F, 0x6B, 0x63, 0x63, 0x00}, /* M */
-    {0x63, 0x67, 0x6F, 0x7B, 0x73, 0x63, 0x63, 0x00}, /* N */
-    {0x1C, 0x36, 0x63, 0x63, 0x63, 0x36, 0x1C, 0x00}, /* O */
-    {0x3F, 0x66, 0x66, 0x3E, 0x06, 0x06, 0x0F, 0x00}, /* P */
-    {0x1E, 0x33, 0x33, 0x33, 0x3B, 0x1E, 0x38, 0x00}, /* Q */
-    {0x3F, 0x66, 0x66, 0x3E, 0x36, 0x66, 0x67, 0x00}, /* R */
-    {0x1E, 0x33, 0x07, 0x0E, 0x38, 0x33, 0x1E, 0x00}, /* S */
-    {0x3F, 0x2D, 0x0C, 0x0C, 0x0C, 0x0C, 0x1E, 0x00}, /* T */
-    {0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x3F, 0x00}, /* U */
-    {0x33, 0x33, 0x33, 0x33, 0x33, 0x1E, 0x0C, 0x00}, /* V */
-    {0x63, 0x63, 0x63, 0x6B, 0x7F, 0x77, 0x63, 0x00}, /* W */
-    {0x63, 0x63, 0x36, 0x1C, 0x1C, 0x36, 0x63, 0x00}, /* X */
-    {0x33, 0x33, 0x33, 0x1E, 0x0C, 0x0C, 0x1E, 0x00}, /* Y */
-    {0x7F, 0x63, 0x31, 0x18, 0x4C, 0x66, 0x7F, 0x00}, /* Z */
-    {0x1E, 0x06, 0x06, 0x06, 0x06, 0x06, 0x1E, 0x00}, /* [ */
-    {0x03, 0x06, 0x0C, 0x18, 0x30, 0x60, 0x40, 0x00}, /* backslash */
-    {0x1E, 0x18, 0x18, 0x18, 0x18, 0x18, 0x1E, 0x00}, /* ] */
-    {0x08, 0x1C, 0x36, 0x63, 0x00, 0x00, 0x00, 0x00}, /* ^ */
-    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF}, /* _ */
+/* 6x8 Basic ASCII Font (0x20 - 0x7E) */
+static const uint8_t s_font6x8[][6] = {
+    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, /* 0x20 (space) */
+    {0x00, 0x00, 0x5F, 0x00, 0x00, 0x00}, /* ! */
+    {0x00, 0x07, 0x00, 0x07, 0x00, 0x00}, /* " */
+    {0x14, 0x7F, 0x14, 0x7F, 0x14, 0x00}, /* # */
+    {0x24, 0x2A, 0x7F, 0x2A, 0x12, 0x00}, /* $ */
+    {0x23, 0x13, 0x08, 0x64, 0x62, 0x00}, /* % */
+    {0x36, 0x49, 0x55, 0x22, 0x50, 0x00}, /* & */
+    {0x00, 0x05, 0x03, 0x00, 0x00, 0x00}, /* ' */
+    {0x00, 0x1C, 0x22, 0x41, 0x00, 0x00}, /* ( */
+    {0x00, 0x41, 0x22, 0x1C, 0x00, 0x00}, /* ) */
+    {0x08, 0x2A, 0x1C, 0x2A, 0x08, 0x00}, /* * */
+    {0x08, 0x08, 0x3E, 0x08, 0x08, 0x00}, /* + */
+    {0x00, 0x50, 0x30, 0x00, 0x00, 0x00}, /* , */
+    {0x08, 0x08, 0x08, 0x08, 0x08, 0x00}, /* - */
+    {0x00, 0x60, 0x60, 0x00, 0x00, 0x00}, /* . */
+    {0x20, 0x10, 0x08, 0x04, 0x02, 0x00}, /* / */
+    {0x3E, 0x51, 0x49, 0x45, 0x3E, 0x00}, /* 0 */
+    {0x00, 0x42, 0x7F, 0x40, 0x00, 0x00}, /* 1 */
+    {0x42, 0x61, 0x51, 0x49, 0x46, 0x00}, /* 2 */
+    {0x21, 0x41, 0x45, 0x4B, 0x31, 0x00}, /* 3 */
+    {0x18, 0x14, 0x12, 0x7F, 0x10, 0x00}, /* 4 */
+    {0x27, 0x45, 0x45, 0x45, 0x39, 0x00}, /* 5 */
+    {0x3C, 0x4A, 0x49, 0x49, 0x30, 0x00}, /* 6 */
+    {0x01, 0x71, 0x09, 0x05, 0x03, 0x00}, /* 7 */
+    {0x36, 0x49, 0x49, 0x49, 0x36, 0x00}, /* 8 */
+    {0x06, 0x49, 0x49, 0x29, 0x1E, 0x00}, /* 9 */
+    {0x00, 0x36, 0x36, 0x00, 0x00, 0x00}, /* : */
+    {0x00, 0x56, 0x36, 0x00, 0x00, 0x00}, /* ; */
+    {0x00, 0x08, 0x14, 0x22, 0x41, 0x00}, /* < */
+    {0x14, 0x14, 0x14, 0x14, 0x14, 0x00}, /* = */
+    {0x00, 0x41, 0x22, 0x14, 0x08, 0x00}, /* > */
+    {0x02, 0x01, 0x51, 0x09, 0x06, 0x00}, /* ? */
+    {0x32, 0x49, 0x79, 0x41, 0x3E, 0x00}, /* @ */
+    {0x7E, 0x11, 0x11, 0x11, 0x7E, 0x00}, /* A */
+    {0x7F, 0x49, 0x49, 0x49, 0x36, 0x00}, /* B */
+    {0x3E, 0x41, 0x41, 0x41, 0x22, 0x00}, /* C */
+    {0x7F, 0x41, 0x41, 0x22, 0x1C, 0x00}, /* D */
+    {0x7F, 0x49, 0x49, 0x49, 0x41, 0x00}, /* E */
+    {0x7F, 0x09, 0x09, 0x01, 0x01, 0x00}, /* F */
+    {0x3E, 0x41, 0x41, 0x51, 0x32, 0x00}, /* G */
+    {0x7F, 0x08, 0x08, 0x08, 0x7F, 0x00}, /* H */
+    {0x00, 0x41, 0x7F, 0x41, 0x00, 0x00}, /* I */
+    {0x20, 0x40, 0x41, 0x3F, 0x01, 0x00}, /* J */
+    {0x7F, 0x08, 0x14, 0x22, 0x41, 0x00}, /* K */
+    {0x7F, 0x40, 0x40, 0x40, 0x40, 0x00}, /* L */
+    {0x7F, 0x02, 0x04, 0x02, 0x7F, 0x00}, /* M */
+    {0x7F, 0x04, 0x08, 0x10, 0x7F, 0x00}, /* N */
+    {0x3E, 0x41, 0x41, 0x41, 0x3E, 0x00}, /* O */
+    {0x7F, 0x09, 0x09, 0x09, 0x06, 0x00}, /* P */
+    {0x3E, 0x41, 0x51, 0x21, 0x5E, 0x00}, /* Q */
+    {0x7F, 0x09, 0x19, 0x29, 0x46, 0x00}, /* R */
+    {0x46, 0x49, 0x49, 0x49, 0x31, 0x00}, /* S */
+    {0x01, 0x01, 0x7F, 0x01, 0x01, 0x00}, /* T */
+    {0x3F, 0x40, 0x40, 0x40, 0x3F, 0x00}, /* U */
+    {0x1F, 0x20, 0x40, 0x20, 0x1F, 0x00}, /* V */
+    {0x7F, 0x20, 0x18, 0x20, 0x7F, 0x00}, /* W */
+    {0x63, 0x14, 0x08, 0x14, 0x63, 0x00}, /* X */
+    {0x03, 0x04, 0x78, 0x04, 0x03, 0x00}, /* Y */
+    {0x61, 0x51, 0x49, 0x45, 0x43, 0x00}, /* Z */
+    {0x00, 0x7F, 0x41, 0x41, 0x00, 0x00}, /* [ */
+    {0x02, 0x04, 0x08, 0x10, 0x20, 0x00}, /* \ */
+    {0x00, 0x41, 0x41, 0x7F, 0x00, 0x00}, /* ] */
+    {0x04, 0x02, 0x01, 0x02, 0x04, 0x00}, /* ^ */
+    {0x40, 0x40, 0x40, 0x40, 0x40, 0x00}, /* _ */
+    {0x00, 0x01, 0x02, 0x04, 0x00, 0x00}, /* ` */
+    {0x20, 0x54, 0x54, 0x54, 0x78, 0x00}, /* a */
+    {0x7F, 0x48, 0x44, 0x44, 0x38, 0x00}, /* b */
+    {0x38, 0x44, 0x44, 0x44, 0x20, 0x00}, /* c */
+    {0x38, 0x44, 0x44, 0x48, 0x7F, 0x00}, /* d */
+    {0x38, 0x54, 0x54, 0x54, 0x18, 0x00}, /* e */
+    {0x08, 0x7E, 0x09, 0x01, 0x02, 0x00}, /* f */
+    {0x08, 0x14, 0x54, 0x54, 0x3C, 0x00}, /* g */
+    {0x7F, 0x08, 0x04, 0x04, 0x78, 0x00}, /* h */
+    {0x00, 0x44, 0x7D, 0x40, 0x00, 0x00}, /* i */
+    {0x20, 0x40, 0x44, 0x3D, 0x00, 0x00}, /* j */
+    {0x00, 0x7F, 0x10, 0x28, 0x44, 0x00}, /* k */
+    {0x00, 0x41, 0x7F, 0x40, 0x00, 0x00}, /* l */
+    {0x7C, 0x04, 0x18, 0x04, 0x78, 0x00}, /* m */
+    {0x7C, 0x08, 0x04, 0x04, 0x78, 0x00}, /* n */
+    {0x38, 0x44, 0x44, 0x44, 0x38, 0x00}, /* o */
+    {0x7C, 0x14, 0x14, 0x14, 0x08, 0x00}, /* p */
+    {0x08, 0x14, 0x14, 0x18, 0x7C, 0x00}, /* q */
+    {0x7C, 0x08, 0x04, 0x04, 0x08, 0x00}, /* r */
+    {0x48, 0x54, 0x54, 0x54, 0x20, 0x00}, /* s */
+    {0x04, 0x3F, 0x44, 0x40, 0x20, 0x00}, /* t */
+    {0x3C, 0x40, 0x40, 0x20, 0x7C, 0x00}, /* u */
+    {0x1C, 0x20, 0x40, 0x20, 0x1C, 0x00}, /* v */
+    {0x3C, 0x40, 0x30, 0x40, 0x3C, 0x00}, /* w */
+    {0x44, 0x28, 0x10, 0x28, 0x44, 0x00}, /* x */
+    {0x0C, 0x50, 0x50, 0x50, 0x3C, 0x00}, /* y */
+    {0x44, 0x64, 0x54, 0x4C, 0x44, 0x00}, /* z */
+    {0x00, 0x08, 0x36, 0x41, 0x00, 0x00}, /* { */
+    {0x00, 0x00, 0x7F, 0x00, 0x00, 0x00}, /* | */
+    {0x00, 0x41, 0x36, 0x08, 0x00, 0x00}, /* } */
+    {0x08, 0x08, 0x2A, 0x1C, 0x08, 0x00}, /* ~ */
 };
 
-static bool s_ready;
-static i2c_master_bus_handle_t s_i2c_bus;
-static esp_lcd_panel_io_handle_t s_panel_io;
-static esp_lcd_panel_handle_t s_panel;
-static uint8_t s_detected_address;
-static unsigned s_consecutive_draw_failures;
-
-/* Working framebuffer being composed, and a shadow of what is currently on the
- * panel. A screen is pushed over I2C only when the two differ, so a static idle
- * screen redrawn every poll iteration costs a single memcmp and no I2C traffic. */
-static uint8_t s_framebuffer[OLED_FB_BYTES];
-static uint8_t s_shadow[OLED_FB_BYTES];
-static bool s_shadow_valid;
-
-static void display_teardown(void);
-
-static const uint8_t *glyph_for(char character)
+static bool ssd1306_send_cmd(uint8_t cmd)
 {
-    if (character >= 'a' && character <= 'z') {
-        character = (char)(character - 'a' + 'A');
-    }
-    if (character < 0x20 || character > 0x5F) {
-        character = '?';
-    }
-    return s_font8x8[character - 0x20];
+    if (s_i2c_dev == NULL) return false;
+    uint8_t buffer[2] = {0x00, cmd};
+    return i2c_master_transmit(s_i2c_dev, buffer, sizeof(buffer), 50) == ESP_OK;
 }
 
-static void fb_set_pixel(int x, int y)
+static bool ssd1306_send_data(const uint8_t *data, size_t length)
 {
-    if (x < 0 || x >= OLED_WIDTH_PX || y < 0 || y >= OLED_HEIGHT_PX) return;
-    s_framebuffer[(y / 8) * OLED_WIDTH_PX + x] |= (uint8_t)(1u << (y & 7));
-}
-
-/* Draw one glyph at pixel (x, y) with an integer scale factor. */
-static void fb_draw_char(int x, int y, char character, int scale)
-{
-    const uint8_t *glyph = glyph_for(character);
-    for (int glyph_y = 0; glyph_y < FONT_H; ++glyph_y) {
-        uint8_t row_bits = glyph[glyph_y];
-        if (row_bits == 0) continue;
-        for (int glyph_x = 0; glyph_x < FONT_W; ++glyph_x) {
-            if ((row_bits & (1u << glyph_x)) == 0) continue;
-            for (int sy = 0; sy < scale; ++sy) {
-                for (int sx = 0; sx < scale; ++sx) {
-                    fb_set_pixel(x + glyph_x * scale + sx, y + glyph_y * scale + sy);
-                }
-            }
+    if (s_i2c_dev == NULL || data == NULL || length == 0) return false;
+    uint8_t buffer[129];
+    buffer[0] = 0x40; /* Co = 0, D/C# = 1 */
+    size_t chunk_size = 128;
+    for (size_t offset = 0; offset < length; offset += chunk_size) {
+        size_t current_chunk = (length - offset < chunk_size) ? (length - offset) : chunk_size;
+        memcpy(buffer + 1, data + offset, current_chunk);
+        if (i2c_master_transmit(s_i2c_dev, buffer, current_chunk + 1, 100) != ESP_OK) {
+            return false;
         }
     }
+    return true;
 }
 
-static void fb_draw_text(int x, int y, const char *text, int scale)
+bool display_ssd1306_init(i2c_master_bus_handle_t bus)
 {
-    for (int i = 0; text[i] != '\0'; ++i) {
-        fb_draw_char(x + i * FONT_W * scale, y, text[i], scale);
-    }
-}
+    if (bus == NULL) return false;
+    s_is_ready = false;
 
-/* Horizontally center a scale-1 or scale-2 string on a given pixel row. */
-static void fb_draw_text_centered(int y, const char *text, int scale)
-{
-    int width = (int)strlen(text) * FONT_W * scale;
-    int x = (OLED_WIDTH_PX - width) / 2;
-    if (x < 0) x = 0;
-    fb_draw_text(x, y, text, scale);
-}
-
-static void fb_clear(void)
-{
-    memset(s_framebuffer, 0, sizeof(s_framebuffer));
-}
-
-/* Push the composed framebuffer to the panel only if it changed. Never blocks
- * the caller beyond the esp_lcd I2C driver's own bounded transfer, and any
- * failure is logged once per state change without affecting the access path. */
-static void fb_commit(void)
-{
-    if (!s_ready) return;
-    if (s_shadow_valid && memcmp(s_shadow, s_framebuffer, sizeof(s_framebuffer)) == 0) {
-        return;
-    }
-    esp_err_t error = esp_lcd_panel_draw_bitmap(s_panel, 0, 0,
-            OLED_WIDTH_PX, OLED_HEIGHT_PX, s_framebuffer);
-    if (error != ESP_OK) {
-        s_consecutive_draw_failures++;
-        ESP_LOGW(TAG, "draw failed: %s count=%u; access path unaffected",
-                esp_err_to_name(error), s_consecutive_draw_failures);
-        if (s_i2c_bus != NULL) {
-            esp_err_t reset_error = i2c_master_bus_reset(s_i2c_bus);
-            ESP_LOGW(TAG, "I2C recovery after draw failure: %s",
-                    esp_err_to_name(reset_error));
-        }
-        if (s_consecutive_draw_failures >= 3) {
-            ESP_LOGE(TAG, "display disabled after repeated failures; init will retry");
-            display_teardown();
-        }
-        return;
-    }
-    s_consecutive_draw_failures = 0;
-    memcpy(s_shadow, s_framebuffer, sizeof(s_framebuffer));
-    s_shadow_valid = true;
-}
-
-/* Compose a standard status screen: a large (scale-2) title on the top half and
- * up to two small (scale-1) detail lines below, then commit. */
-static void render_screen(const char *title, const char *line_a, const char *line_b)
-{
-    fb_clear();
-    fb_draw_text_centered(4, title, 2);        /* rows 0..1 (16 px) */
-    if (line_a != NULL) fb_draw_text_centered(34, line_a, 1); /* page 4 */
-    if (line_b != NULL) fb_draw_text_centered(48, line_b, 1); /* page 6 */
-    fb_commit();
-}
-
-static void display_teardown(void)
-{
-    s_ready = false;
-    s_shadow_valid = false;
-    if (s_panel != NULL) {
-        (void)esp_lcd_panel_del(s_panel);
-        s_panel = NULL;
-    }
-    if (s_panel_io != NULL) {
-        (void)esp_lcd_panel_io_del(s_panel_io);
-        s_panel_io = NULL;
-    }
-    if (s_i2c_bus != NULL) {
-        (void)i2c_del_master_bus(s_i2c_bus);
-        s_i2c_bus = NULL;
-    }
-    s_detected_address = 0;
-}
-
-static bool init_failed(const char *step, esp_err_t error)
-{
-    ESP_LOGE(TAG, "%s failed: %s; OLED disabled (access-control path "
-            "unaffected)", step, esp_err_to_name(error));
-    if (s_i2c_bus != NULL) {
-        esp_err_t reset_error = i2c_master_bus_reset(s_i2c_bus);
-        ESP_LOGW(TAG, "I2C recovery result: %s", esp_err_to_name(reset_error));
-    }
-    display_teardown();
-    return false;
-}
-
-static esp_err_t probe_oled_address(void)
-{
-    static const uint8_t addresses[] = {
-        BOARD_OLED_I2C_ADDR_PRIMARY,
-        BOARD_OLED_I2C_ADDR_ALT,
-    };
-    for (size_t attempt = 0; attempt < 2; attempt++) {
-        for (size_t i = 0; i < sizeof(addresses); i++) {
-            esp_err_t error = i2c_master_probe(s_i2c_bus, addresses[i], 30);
-            if (error == ESP_OK) {
-                s_detected_address = addresses[i];
-                ESP_LOGI(TAG, "I2C ACK detected at address=0x%02X", s_detected_address);
-                return ESP_OK;
-            }
-        }
-        if (attempt == 0) {
-            esp_err_t reset_error = i2c_master_bus_reset(s_i2c_bus);
-            ESP_LOGW(TAG, "no OLED ACK; I2C reset before retry: %s",
-                    esp_err_to_name(reset_error));
+    uint8_t addr = 0x3C;
+    if (i2c_master_probe(bus, 0x3C, 20) != ESP_OK) {
+        if (i2c_master_probe(bus, 0x3D, 20) == ESP_OK) {
+            addr = 0x3D;
+        } else {
+            ESP_LOGW(TAG, "SSD1306 OLED not found at 0x3C/0x3D on SDA=8 SCL=9");
+            return false;
         }
     }
-    return ESP_ERR_NOT_FOUND;
-}
 
-bool display_ssd1306_init(void)
-{
-    if (s_ready) return true;
-    display_teardown();
-
-#if !CONFIG_ACCESS_OLED_CONTROLLER_SSD1306
-    ESP_LOGE(TAG, "configured OLED controller is unsupported; SSD1306 driver disabled");
-    return false;
-#endif
-
-    i2c_master_bus_config_t bus_config = {
-        .i2c_port = BOARD_OLED_I2C_PORT,
-        .sda_io_num = BOARD_OLED_SDA_GPIO,
-        .scl_io_num = BOARD_OLED_SCL_GPIO,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = addr,
+        .scl_speed_hz = 100000,
     };
-    esp_err_t error = i2c_new_master_bus(&bus_config, &s_i2c_bus);
-    if (error != ESP_OK) return init_failed("i2c_new_master_bus", error);
-
-    error = probe_oled_address();
-    if (error != ESP_OK) return init_failed("OLED address probe", error);
-
-    esp_lcd_panel_io_i2c_config_t io_config = {
-        .dev_addr = s_detected_address,
-        .scl_speed_hz = BOARD_OLED_I2C_SCL_HZ,
-        .control_phase_bytes = OLED_CONTROL_PHASE_BYTES,
-        .dc_bit_offset = OLED_DC_BIT_OFFSET,
-        .lcd_cmd_bits = 8,
-        .lcd_param_bits = 8,
-    };
-    error = esp_lcd_new_panel_io_i2c(s_i2c_bus, &io_config, &s_panel_io);
-    if (error != ESP_OK) return init_failed("esp_lcd_new_panel_io_i2c", error);
-
-    esp_lcd_panel_ssd1306_config_t ssd1306_config = {
-        .height = BOARD_OLED_HEIGHT_PX,
-    };
-    esp_lcd_panel_dev_config_t panel_config = {
-        .reset_gpio_num = -1, /* 4-pin I2C module has no reset line */
-        .bits_per_pixel = 1,
-        .vendor_config = &ssd1306_config,
-    };
-    error = esp_lcd_new_panel_ssd1306(s_panel_io, &panel_config, &s_panel);
-    if (error != ESP_OK) return init_failed("esp_lcd_new_panel_ssd1306", error);
-
-    error = esp_lcd_panel_reset(s_panel);
-    if (error != ESP_OK) return init_failed("panel reset", error);
-    error = esp_lcd_panel_init(s_panel);
-    if (error != ESP_OK) return init_failed("panel init", error);
-    error = esp_lcd_panel_disp_on_off(s_panel, true);
-    if (error != ESP_OK) return init_failed("disp_on_off", error);
-
-    s_ready = true;
-    s_consecutive_draw_failures = 0;
-
-    /* Clear to blank so the first show_* draws a fresh screen. */
-    fb_clear();
-    if (esp_lcd_panel_draw_bitmap(s_panel, 0, 0, OLED_WIDTH_PX, OLED_HEIGHT_PX,
-            s_framebuffer) == ESP_OK) {
-        memcpy(s_shadow, s_framebuffer, sizeof(s_framebuffer));
-        s_shadow_valid = true;
+    if (i2c_master_bus_add_device(bus, &dev_cfg, &s_i2c_dev) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to register SSD1306 I2C device");
+        return false;
     }
 
-    ESP_LOGI(TAG, "controller_config=SSD1306 (not auto-detected) 128x%d SDA=%d SCL=%d ACK_addr=0x%02X",
-            BOARD_OLED_HEIGHT_PX, BOARD_OLED_SDA_GPIO, BOARD_OLED_SCL_GPIO,
-            s_detected_address);
+    /* SSD1306 Initialization Sequence */
+    const uint8_t init_cmds[] = {
+        0xAE,       /* Display OFF */
+        0xD5, 0x80, /* Set Display Clock Divide Ratio / Osc Freq */
+        0xA8, 0x3F, /* Set Multiplex Ratio (64) */
+        0xD3, 0x00, /* Set Display Offset (0) */
+        0x40,       /* Set Display Start Line (0) */
+        0x8D, 0x14, /* Enable Charge Pump */
+        0x20, 0x00, /* Memory Addressing Mode: Horizontal */
+        0xA1,       /* Segment Re-map: Column 127 is SEG0 */
+        0xC8,       /* COM Output Scan Direction: Remapped */
+        0xDA, 0x12, /* COM Pins Hardware Config: Alternative */
+        0x81, 0xCF, /* Contrast Control */
+        0xD9, 0xF1, /* Pre-charge Period */
+        0xDB, 0x40, /* VCOMH Deselect Level */
+        0xA4,       /* Entire Display ON (Resume to RAM) */
+        0xA6,       /* Normal Display (non-inverted) */
+        0x2E,       /* Deactivate Scroll */
+        0xAF        /* Display ON */
+    };
+
+    for (size_t i = 0; i < sizeof(init_cmds); i++) {
+        if (!ssd1306_send_cmd(init_cmds[i])) {
+            ESP_LOGE(TAG, "SSD1306 init cmd 0x%02X failed", init_cmds[i]);
+            return false;
+        }
+    }
+
+    s_is_ready = true;
+    ESP_LOGI(TAG, "SSD1306 0.96\" OLED initialized at I2C address 0x%02X (128x64)", addr);
+    display_ssd1306_clear();
     return true;
 }
 
 bool display_ssd1306_is_ready(void)
 {
-    return s_ready;
+    return s_is_ready;
 }
 
-void display_ssd1306_show_boot(void)
+static void set_pixel(int x, int y, bool on)
 {
-    if (!s_ready) return;
-    render_screen("ACCESS", "BOOTING", NULL);
-}
-
-/* Shared "RFID:xx FP:xx" detail line for the ready and provisioning screens. */
-static void format_reader_status(char *buffer, size_t size,
-                                 bool rfid_ready, bool fingerprint_ready)
-{
-    (void)snprintf(buffer, size, "RFID:%s FP:%s",
-            rfid_ready ? "OK" : "--", fingerprint_ready ? "OK" : "--");
-}
-
-void display_ssd1306_show_provisioning(bool rfid_ready, bool fingerprint_ready,
-                                       bool ble_ready)
-{
-    if (!s_ready) return;
-    char readers[24];
-    format_reader_status(readers, sizeof(readers), rfid_ready, fingerprint_ready);
-    render_screen("SETUP", ble_ready ? "BLE:READY" : "BLE:RETRY", readers);
-}
-
-void display_ssd1306_show_no_reader(void)
-{
-    if (!s_ready) return;
-    render_screen("NO READER", "LOCKED", "CHECK WIRING");
-}
-
-void display_ssd1306_show_ready(bool rfid_ready, bool fingerprint_ready,
-                                bool wifi_connected)
-{
-    if (!s_ready) return;
-    char readers[24];
-    (void)snprintf(readers, sizeof(readers), "RFID:%s FP:%s",
-            rfid_ready ? "OK" : "--", fingerprint_ready ? "OK" : "--");
-    render_screen("READY", readers, wifi_connected ? "WIFI:UP" : "WIFI:DOWN");
-}
-
-void display_ssd1306_show_enroll_open(void)
-{
-    if (!s_ready) return;
-    render_screen("ENROLL", "PRESENT CARD", NULL);
-}
-
-void display_ssd1306_show_enroll_result(bool succeeded, bool already_enrolled)
-{
-    if (!s_ready) return;
-    if (!succeeded) {
-        render_screen("ENROLL", "FAILED", NULL);
-    } else if (already_enrolled) {
-        render_screen("ENROLL", "KNOWN CARD", NULL);
+    if (x < 0 || x >= SSD1306_WIDTH || y < 0 || y >= SSD1306_HEIGHT) return;
+    int index = x + (y / 8) * SSD1306_WIDTH;
+    if (on) {
+        s_framebuffer[index] |= (1 << (y % 8));
     } else {
-        render_screen("ENROLL", "CARD ADDED", NULL);
+        s_framebuffer[index] &= ~(1 << (y % 8));
     }
 }
 
-void display_ssd1306_show_fp_maintenance(fp_maintenance_ui_t state)
+static void draw_char(int x, int y, char c, bool invert)
 {
-    if (!s_ready) return;
-    const char *detail;
-    switch (state) {
-    case FP_MAINTENANCE_UI_START:     detail = "STARTING"; break;
-    case FP_MAINTENANCE_UI_PLACE_1:   detail = "PLACE 1/3"; break;
-    case FP_MAINTENANCE_UI_PLACE_2:   detail = "PLACE 2/3"; break;
-    case FP_MAINTENANCE_UI_PLACE_3:   detail = "PLACE 3/3"; break;
-    case FP_MAINTENANCE_UI_REMOVE:    detail = "REMOVE"; break;
-    case FP_MAINTENANCE_UI_SUCCESS:   detail = "SUCCESS"; break;
-    case FP_MAINTENANCE_UI_DUPLICATE: detail = "DUPLICATE"; break;
-    case FP_MAINTENANCE_UI_TIMEOUT:   detail = "TIMEOUT"; break;
-    case FP_MAINTENANCE_UI_ROLLBACK:  detail = "ROLLBACK"; break;
-    case FP_MAINTENANCE_UI_FAILED:
-    default:                          detail = "FAILED"; break;
+    if (c < 0x20 || c > 0x7E) c = '?';
+    int glyph_idx = c - 0x20;
+    const uint8_t *glyph = s_font6x8[glyph_idx];
+    for (int col = 0; col < 6; col++) {
+        uint8_t line = glyph[col];
+        for (int row = 0; row < 8; row++) {
+            bool pixel = (line & (1 << row)) != 0;
+            if (invert) pixel = !pixel;
+            set_pixel(x + col, y + row, pixel);
+        }
     }
-    /* "FINGER" is 6 chars: the widest string that fits at scale 2 (16 px per
-     * glyph on the 128 px panel) without clipping. */
-    render_screen("FINGER", "FP ENROLL", detail);
 }
 
-void display_ssd1306_show_result(access_credential_kind_t kind,
-                                 access_result_t result)
+static void draw_string(int x, int y, const char *str, bool invert)
 {
-    if (!s_ready) return;
-    const char *kind_text =
-            kind == ACCESS_CREDENTIAL_RFID ? "RFID" : "FINGERPRINT";
-    switch (result) {
-    case ACCESS_RESULT_GRANTED:
-        render_screen("GRANTED", kind_text, "UNLOCKED");
-        break;
-    case ACCESS_RESULT_SENSOR_ERROR:
-        render_screen("ERROR", kind_text, "LOCKED");
-        break;
-    case ACCESS_RESULT_DENIED:
-    default:
-        render_screen("DENIED", kind_text, "LOCKED");
-        break;
+    if (str == NULL) return;
+    int curr_x = x;
+    while (*str) {
+        if (curr_x + 6 > SSD1306_WIDTH) break;
+        draw_char(curr_x, y, *str, invert);
+        curr_x += 6;
+        str++;
     }
+}
+
+static void draw_rect(int x, int y, int w, int h, bool fill, bool color)
+{
+    for (int i = x; i < x + w; i++) {
+        for (int j = y; j < y + h; j++) {
+            if (fill || i == x || i == x + w - 1 || j == y || j == y + h - 1) {
+                set_pixel(i, j, color);
+            }
+        }
+    }
+}
+
+static void flush_framebuffer(void)
+{
+    if (!s_is_ready) return;
+    ssd1306_send_cmd(0x21); /* Set Column Address */
+    ssd1306_send_cmd(0x00);
+    ssd1306_send_cmd(127);
+    ssd1306_send_cmd(0x22); /* Set Page Address */
+    ssd1306_send_cmd(0x00);
+    ssd1306_send_cmd(7);
+    ssd1306_send_data(s_framebuffer, sizeof(s_framebuffer));
+}
+
+void display_ssd1306_clear(void)
+{
+    memset(s_framebuffer, 0, sizeof(s_framebuffer));
+    flush_framebuffer();
+}
+
+void display_ssd1306_set_event(display_state_t *state, const char *title, const char *detail, const char *result, uint32_t duration_ms)
+{
+    if (state == NULL) return;
+    strncpy(state->event_title, title ? title : "", sizeof(state->event_title) - 1);
+    strncpy(state->event_detail, detail ? detail : "", sizeof(state->event_detail) - 1);
+    strncpy(state->event_result, result ? result : "", sizeof(state->event_result) - 1);
+    state->event_expiry_ms = (esp_timer_get_time() / 1000) + duration_ms;
+}
+
+void display_ssd1306_set_enroll_mode(display_state_t *state, display_enroll_type_t type, int stage, const char *prompt, uint32_t duration_ms)
+{
+    if (state == NULL) return;
+    state->enroll_active = true;
+    state->enroll_type = type;
+    state->enroll_stage = stage;
+    strncpy(state->enroll_prompt, prompt ? prompt : "", sizeof(state->enroll_prompt) - 1);
+    state->enroll_deadline_ms = (esp_timer_get_time() / 1000) + duration_ms;
+}
+
+void display_ssd1306_clear_enroll_mode(display_state_t *state)
+{
+    if (state == NULL) return;
+    state->enroll_active = false;
+    state->enroll_type = DISPLAY_ENROLL_NONE;
+    state->enroll_stage = 0;
+    state->enroll_prompt[0] = '\0';
+    state->enroll_deadline_ms = 0;
+}
+
+void display_ssd1306_refresh(const display_state_t *state)
+{
+    if (!s_is_ready || state == NULL) return;
+    memset(s_framebuffer, 0, sizeof(s_framebuffer));
+
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    bool is_enroll_active = state->enroll_active && (now_ms < state->enroll_deadline_ms);
+
+    if (is_enroll_active) {
+        /* ========================================================= */
+        /* MODE 1: DEDICATED ENROLLMENT INTERFACE (CHE DO DANG KY)   */
+        /* ========================================================= */
+        draw_rect(0, 0, 128, 10, true, true);
+        const char *header_title = "*** ENROLL MODE ***";
+        switch (state->enroll_type) {
+        case DISPLAY_ENROLL_RFID:   header_title = "** DANG KY THE RFID **"; break;
+        case DISPLAY_ENROLL_FP:     header_title = "** DANG KY VAN TAY **"; break;
+        case DISPLAY_ENROLL_FACE:   header_title = "** DANG KY GUONG MAT **"; break;
+        case DISPLAY_ENROLL_DELETE: header_title = "** XOA CREDENTIAL **"; break;
+        default: break;
+        }
+        draw_string(2, 1, header_title, true);
+
+        /* Line 1 (y=13): Mode name */
+        char mode_str[24];
+        snprintf(mode_str, sizeof(mode_str), "Che do: DANG KY MOI");
+        draw_string(2, 13, mode_str, false);
+
+        /* Line 2 (y=23): Step / Prompt */
+        char prompt_str[24];
+        if (state->enroll_prompt[0] != '\0') {
+            snprintf(prompt_str, sizeof(prompt_str), "%s", state->enroll_prompt);
+        } else {
+            snprintf(prompt_str, sizeof(prompt_str), "Tien trinh: [Dang cho]");
+        }
+        draw_string(2, 23, prompt_str, false);
+
+        /* Line 3 (y=33): Countdown remaining (relay strictly locked) */
+        int remain_sec = (int)((state->enroll_deadline_ms - now_ms) / 1000);
+        if (remain_sec < 0) remain_sec = 0;
+        char time_str[24];
+        snprintf(time_str, sizeof(time_str), "Con: %ds (Safe-Lock)", remain_sec);
+        draw_string(2, 33, time_str, false);
+
+        /* Separator line at y=43 */
+        draw_rect(0, 43, 128, 1, true, true);
+
+        /* Bottom Instruction Bar (y=46..63) */
+        draw_string(2, 46, ">>> DANG KY VA LUU <<<", false);
+        draw_string(2, 55, "(Khong kich hoat mo)", false);
+    } else {
+        /* ========================================================= */
+        /* MODE 2: AUTHENTICATION INTERFACE (CHE DO XAC THUC AN NINH)*/
+        /* ========================================================= */
+        bool has_active_event = (now_ms < state->event_expiry_ms && state->event_title[0] != '\0');
+
+        /* Header Bar (Inverted) */
+        draw_rect(0, 0, 128, 10, true, true);
+        draw_string(4, 1, "SMART HOME ACCESS", true);
+
+        /* Line 1: Sensor health (y=13) */
+        char rfid_str[16];
+        snprintf(rfid_str, sizeof(rfid_str), "RFID:%s", state->rfid_ready ? "OK" : "WAIT");
+        draw_string(2, 13, rfid_str, false);
+
+        char fp_str[16];
+        snprintf(fp_str, sizeof(fp_str), "FP:%s", state->fp_ready ? "OK" : "WAIT");
+        draw_string(72, 13, fp_str, false);
+
+        /* Line 2: Door lock status (y=23) */
+        char lock_str[24];
+        snprintf(lock_str, sizeof(lock_str), "CUA:%s", state->door_unlocked ? "DA MO [UNLOCKED]" : "KHOA [LOCKED]");
+        draw_string(2, 23, lock_str, false);
+
+        /* Line 3: IP Address / Connectivity (y=33) */
+        char ip_display[24];
+        if (state->wifi_ready && state->ip_str[0] != '\0') {
+            snprintf(ip_display, sizeof(ip_display), "IP:%s", state->ip_str);
+        } else {
+            snprintf(ip_display, sizeof(ip_display), "WiFi: Connecting...");
+        }
+        draw_string(2, 33, ip_display, false);
+
+        /* Separator line at y=43 */
+        draw_rect(0, 43, 128, 1, true, true);
+
+        /* Bottom Activity / Event Box (y=46..63) */
+        if (has_active_event) {
+            draw_string(2, 46, state->event_title, false);
+            char bottom_line[24];
+            if (state->event_detail[0] != '\0') {
+                snprintf(bottom_line, sizeof(bottom_line), "%s %s", state->event_detail, state->event_result);
+            } else {
+                snprintf(bottom_line, sizeof(bottom_line), "%s", state->event_result);
+            }
+            draw_string(2, 55, bottom_line, false);
+        } else {
+            draw_string(2, 46, "XAC THUC: SAN SANG", false);
+            draw_string(2, 55, "Quet The / Van Tay...", false);
+        }
+    }
+
+    flush_framebuffer();
 }

@@ -1,0 +1,30 @@
+Lệnh terminal để chạy hệ thống
+Cài đặt lần đầu (chỉ chạy một lần):
+
+
+cd secure-face-access-3ddfa
+./scripts/install_ubuntu_packages.sh
+./scripts/bootstrap_all.sh
+Kiểm tra sau cài đặt:
+
+
+.venv/bin/face-access --config config.yaml validate-assets
+.venv/bin/python scripts/inference_smoke.py --config config.yaml
+.venv/bin/pytest -q
+Chạy giao diện (Local Face QA Dashboard — nơi có *001/*002):
+
+
+bash scripts/run_ui.sh
+Trong dashboard: gõ *001 + Enter để mở enrollment, *002 + Enter để mở danh sách ID/xóa (thu hồi 2 bước).
+
+Chạy CLI thuần (không cần GUI):
+
+
+.venv/bin/face-access --config config.yaml add-person --employee-code EMP-001 --display-name "Nguyen Van A"
+.venv/bin/face-access --config config.yaml enroll --person-id UUID_VUA_NHAN --samples 8
+.venv/bin/face-access --config config.yaml run --preview
+Test riêng cho dashboard (worktree):
+
+
+cd .worktrees/local-face-qa-dashboard && ../../.venv/bin/pytest -q
+Lưu ý: tính năng *001/*002 chỉ tồn tại trên nhánh feature/local-face-qa-dashboard (worktree), README ở master đã trỏ đúng tới scripts/run_ui.sh — script này tự chạy dashboard từ worktree đó nên không cần checkout nhánh riêng.

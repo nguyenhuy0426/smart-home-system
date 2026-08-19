@@ -83,7 +83,7 @@ void wifi_manager_connect(const char *ssid, const char *password)
 
     wifi_config_t wifi_config = {
         .sta = {
-            .threshold.authmode = WIFI_AUTH_WPA2_PSK,
+            .threshold.authmode = WIFI_AUTH_WPA_WPA2_PSK,
             .pmf_cfg = {
                 .capable = true,
                 .required = false

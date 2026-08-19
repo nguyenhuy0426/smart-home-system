@@ -1,0 +1,30 @@
+{
+  "description": "NON-PRODUCTION Face Assertion v1 cross-language test vector",
+  "secret_ascii": "face-assertion-controller-key-32b",
+  "expected_challenge_id": "AQIDBAUGBwgJCgsMDQ4PEA",
+  "now_epoch": 1002,
+  "token": "fa1.eyJhZ2dyZWdhdGlvbiI6Im1heF90ZW1wbGF0ZV9wZXJfaWRlbnRpdHkiLCJhc3NlcnRpb25faWQiOiJkY2RiNzgzYy1hZDY3LTQ3OGMtYThjZi03YWU0NzhlN2M0OTEiLCJhdWRpZW5jZV9jb250cm9sbGVyX2lkIjoiZG9vci1jb250cm9sbGVyLTEiLCJjYWxpYnJhdGlvbl9pZCI6IjRmMjJjMmY2LWQzNmEtNGMzOC05YmNmLThkMDZlMTJhODI5MiIsImNhbWVyYV9pZCI6ImNhbWVyYS0xIiwiY2hhbGxlbmdlX2lkIjoiQVFJREJBVUdCd2dKQ2dzTURRNFBFQSIsImV4cGlyZXNfYXRfZXBvY2giOjEwMDUsImZhY3RvciI6ImZhY2UiLCJpc3N1ZWRfYXRfZXBvY2giOjEwMDAsImlzc3Vlcl9pZCI6ImZhY2Utbm9kZS0xIiwia2V5X2lkIjoiY29udHJvbGxlci1rZXktMjAyNi0wMSIsIm1vZGVsX25hbWUiOiJzZmFjZSIsIm1vZGVsX3NoYTI1NiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJtb2RlbF92ZXJzaW9uIjoiMjAyMWRlYyIsInBhZF9wcm92aWRlciI6InByb2R1Y3Rpb24tcGFkIiwicGFkX3Jlc3VsdCI6InBhc3NlZCIsInBhZF92ZXJzaW9uIjoiMS4wLjAiLCJyZXN1bHQiOiJhY2NlcHRlZCIsInNjb3JlX3BwbSI6ODEyMzQ1LCJzdWJqZWN0X2lkIjoicGVyc29uLTEyMyIsInZlcnNpb24iOjF9.WDksOwMiES0Gq6VT3T8XNk4cgIB-7wkjD8fKQBoEAyg",
+  "claims": {
+    "aggregation": "max_template_per_identity",
+    "assertion_id": "dcdb783c-ad67-478c-a8cf-7ae478e7c491",
+    "audience_controller_id": "door-controller-1",
+    "calibration_id": "4f22c2f6-d36a-4c38-9bcf-8d06e12a8292",
+    "camera_id": "camera-1",
+    "challenge_id": "AQIDBAUGBwgJCgsMDQ4PEA",
+    "expires_at_epoch": 1005,
+    "factor": "face",
+    "issued_at_epoch": 1000,
+    "issuer_id": "face-node-1",
+    "key_id": "controller-key-2026-01",
+    "model_name": "sface",
+    "model_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "model_version": "2021dec",
+    "pad_provider": "production-pad",
+    "pad_result": "passed",
+    "pad_version": "1.0.0",
+    "result": "accepted",
+    "score_ppm": 812345,
+    "subject_id": "person-123",
+    "version": 1
+  }
+}

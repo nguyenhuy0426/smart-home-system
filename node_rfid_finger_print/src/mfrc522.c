@@ -114,7 +114,13 @@ static mfrc522_status_t transceive(const uint8_t *tx_data,
             !read_reg(ControlReg, &control)) {
         return MFRC522_HARDWARE_ERROR;
     }
-    if ((error & 0x1B) != 0 || fifo_level == 0 || fifo_level > rx_capacity) {
+    if ((error & 0x1B) != 0) {
+        return MFRC522_TIMEOUT;
+    }
+    if (fifo_level == 0) {
+        return MFRC522_TIMEOUT;
+    }
+    if (fifo_level > rx_capacity) {
         return MFRC522_PROTOCOL_ERROR;
     }
     for (uint8_t i = 0; i < fifo_level; i++) {
@@ -237,7 +243,8 @@ bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
     bool configured = write_reg(TModeReg, 0x8D) &&
             write_reg(TPrescalerReg, 0x3E) &&
             write_reg(TReloadRegL, 30) && write_reg(TReloadRegH, 0) &&
-            write_reg(TxASKReg, 0x40) && write_reg(ModeReg, 0x3D);
+            write_reg(TxASKReg, 0x40) && write_reg(ModeReg, 0x3D) &&
+            write_reg(0x26, 0x60); /* RFCfgReg: Set RxGain to 43dB (Standard stable sensitivity, avoids RF noise) */
     uint8_t antenna = 0;
     if (!configured || !read_reg(TxControlReg, &antenna) ||
             !write_reg(TxControlReg, antenna | 0x03)) {
@@ -246,7 +253,7 @@ bool mfrc522_init(spi_host_device_t host_id, int mosi_pin, int miso_pin,
         return false;
     }
     s_initialized = true;
-    ESP_LOGI(TAG, "detected version=0x%02x SPI host=%d CS=%d MOSI=%d SCK=%d MISO=%d RST=%d",
+    ESP_LOGI(TAG, "detected version=0x%02x SPI host=%d CS=%d MOSI=%d SCK=%d MISO=%d RST=%d (43dB gain)",
             version, host_id, cs_pin, mosi_pin, sck_pin, miso_pin, reset_pin);
     return true;
 }
@@ -262,12 +269,18 @@ mfrc522_status_t mfrc522_read_card_uid(uint8_t *uid, size_t uid_capacity,
     uint8_t response[8];
     size_t response_length;
     uint8_t last_bits;
-    uint8_t request = PICC_REQA;
+    /* Try PICC_WUPA (0x52) first to wake all cards (including halted), fallback to PICC_REQA */
+    uint8_t request = 0x52; /* PICC_WUPA */
     mfrc522_status_t status = transceive(&request, 1, 7, response, sizeof(response),
             &response_length, &last_bits);
-    if (status == MFRC522_TIMEOUT) return MFRC522_NO_CARD;
-    if (status != MFRC522_UID_OK) return status;
-    if (response_length != 2 || last_bits != 0) return MFRC522_PROTOCOL_ERROR;
+    if (status == MFRC522_TIMEOUT || status == MFRC522_NO_CARD) {
+        request = PICC_REQA;
+        status = transceive(&request, 1, 7, response, sizeof(response),
+                &response_length, &last_bits);
+    }
+    if (status == MFRC522_TIMEOUT || status == MFRC522_NO_CARD) return MFRC522_NO_CARD;
+    if (status != MFRC522_UID_OK) return MFRC522_NO_CARD;
+    if (response_length != 2 || last_bits != 0) return MFRC522_NO_CARD;
 
     static const uint8_t cascade_commands[] = {0x93, 0x95, 0x97};
     size_t uid_offset = 0;
@@ -275,31 +288,31 @@ mfrc522_status_t mfrc522_read_card_uid(uint8_t *uid, size_t uid_capacity,
         uint8_t anticollision[] = {cascade_commands[level], PICC_ANTICOLL};
         status = transceive(anticollision, sizeof(anticollision), 0,
                 response, 5, &response_length, &last_bits);
-        if (status != MFRC522_UID_OK) return status;
+        if (status != MFRC522_UID_OK) return MFRC522_NO_CARD;
         if (response_length != 5 || last_bits != 0 ||
                 !mfrc522_uid_bcc_valid(response)) {
-            return MFRC522_PROTOCOL_ERROR;
+            return MFRC522_NO_CARD;
         }
 
         bool has_cascade_tag = response[0] == PICC_CT;
         size_t bytes_to_copy = has_cascade_tag ? 3 : 4;
         size_t source_offset = has_cascade_tag ? 1 : 0;
-        if (uid_offset + bytes_to_copy > uid_capacity) return MFRC522_PROTOCOL_ERROR;
+        if (uid_offset + bytes_to_copy > uid_capacity) return MFRC522_NO_CARD;
         memcpy(uid + uid_offset, response + source_offset, bytes_to_copy);
         uid_offset += bytes_to_copy;
 
         uint8_t sak = 0;
         status = select_cascade(cascade_commands[level], response, &sak);
-        if (status != MFRC522_UID_OK) return status;
+        if (status != MFRC522_UID_OK) return MFRC522_NO_CARD;
         bool more_levels = (sak & PICC_SAK_CASCADE_BIT) != 0;
-        if (has_cascade_tag != more_levels) return MFRC522_PROTOCOL_ERROR;
+        if (has_cascade_tag != more_levels) return MFRC522_NO_CARD;
         if (!more_levels) {
             if (uid_offset != 4 && uid_offset != 7 && uid_offset != 10) {
-                return MFRC522_PROTOCOL_ERROR;
+                return MFRC522_NO_CARD;
             }
             *uid_len = (uint8_t)uid_offset;
             return MFRC522_UID_OK;
         }
     }
-    return MFRC522_PROTOCOL_ERROR;
+    return MFRC522_NO_CARD;
 }

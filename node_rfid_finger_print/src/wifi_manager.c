@@ -59,6 +59,8 @@ static void event_handler(void *arg, esp_event_base_t event_base,
         if (s_state_events != NULL) xEventGroupSetBits(s_state_events, WIFI_CONNECTED_BIT);
         s_retry_delay_ms = INITIAL_RETRY_DELAY_MS;
         if (s_retry_timer != NULL) (void)esp_timer_stop(s_retry_timer);
+        extern void start_webserver_if_needed(void);
+        start_webserver_if_needed();
     }
 }
 
@@ -124,7 +126,7 @@ bool wifi_manager_connect(const char *ssid, const char *password)
 
     wifi_config_t wifi_config = {
         .sta = {
-            .threshold.authmode = WIFI_AUTH_WPA2_PSK,
+            .threshold.authmode = WIFI_AUTH_WPA_WPA2_PSK,
             .pmf_cfg = {.capable = true, .required = false},
         },
     };

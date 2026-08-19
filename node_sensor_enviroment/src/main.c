@@ -1,4 +1,5 @@
 #include "adc_reader.h"
+#include "access_status_rx.h"
 #include "ble_mesh_handler.h"
 #include "bme680_i2c.h"
 #include "board_pins.h"
@@ -35,6 +36,11 @@
  * every 30 seconds so both can be inspected without adding a fake button or
  * repurposing an unwired GPIO. Sensor content remains unchanged. */
 #define DISPLAY_THEME_PREVIEW_INTERVAL_MS UINT64_C(30000)
+#define ACCESS_STATUS_STALE_TIMEOUT_MS 5000
+/* Minimum spacing between mesh replay-protection-list clears used to recover a
+ * stale access status link. Long enough that the recovery is an exception, not
+ * a per-render side effect on NVS and on replay protection itself. */
+#define ACCESS_STATUS_RPL_RESET_INTERVAL_MS 60000
 
 static app_config_t s_config;
 static bool s_nvs_ready;
@@ -116,6 +122,73 @@ static void post_telemetry(const char *url, const char *json)
                 esp_err_to_name(error), status_code);
     }
     esp_http_client_cleanup(client);
+}
+
+static TaskHandle_t s_display_task_handle;
+/* Owned solely by display_task; see the RPL recovery comment there. */
+static int64_t s_last_rpl_reset_ms;
+static portMUX_TYPE s_sample_lock = portMUX_INITIALIZER_UNLOCKED;
+static environment_raw_sensor_sample_t s_latest_sample;
+static bool s_have_sample;
+
+void display_request_immediate_render(void)
+{
+    if (s_display_task_handle != NULL) {
+        xTaskNotifyGive(s_display_task_handle);
+    }
+}
+
+static void display_task(void *context)
+{
+    (void)context;
+    ESP_LOGI(TAG, "display task started (event-driven low-latency refresh)");
+
+    for (;;) {
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+
+        environment_raw_sensor_sample_t sample;
+        portENTER_CRITICAL(&s_sample_lock);
+        sample = s_latest_sample;
+        portEXIT_CRITICAL(&s_sample_lock);
+
+        bool wifi_connected = wifi_manager_is_connected();
+        bool ble_mesh_ready = ble_mesh_handler_is_ready();
+
+        display_st7789_set_theme(DISPLAY_ST7789_THEME_LIGHT);
+        access_status_snapshot_t access_status;
+        int64_t access_status_age_ms = 0;
+        bool access_status_have = access_status_rx_get(&access_status, &access_status_age_ms);
+        bool access_status_stale = !access_status_have ||
+                access_status_age_ms > ACCESS_STATUS_STALE_TIMEOUT_MS;
+        /*
+         * A peer reboot restarts its sequence numbers, so our replay-protection
+         * list rejects every frame it sends afterwards and the link stays stale
+         * forever. Clearing the RPL is the only recovery, but it also erases the
+         * persisted entries, so it must not run on every 100 ms render tick:
+         * that would rewrite NVS ten times a second and leave replay protection
+         * permanently off. Recover at most once per interval, and only after the
+         * link has been stale long enough that a transient miss is ruled out.
+         */
+        if (access_status_stale && ble_mesh_handler_is_provisioned()) {
+            int64_t now_ms = esp_timer_get_time() / 1000;
+            if (now_ms - s_last_rpl_reset_ms >= ACCESS_STATUS_RPL_RESET_INTERVAL_MS) {
+                s_last_rpl_reset_ms = now_ms;
+                ESP_LOGW(TAG, "access status link stale for %lld ms; clearing mesh RPL once to recover from a peer sequence reset",
+                        (long long)access_status_age_ms);
+                ble_mesh_handler_rpl_reset();
+            }
+        } else if (!access_status_stale) {
+            /* The link recovered: let the next stale episode recover promptly
+             * instead of waiting out the remainder of this interval. */
+            s_last_rpl_reset_ms = 0;
+        }
+
+        display_st7789_render_sample_with_access(
+                &sample, wifi_connected, s_provisioned, ble_mesh_ready,
+                &access_status, access_status_stale, access_status_age_ms,
+                access_status_rx_rssi());
+        ++s_runtime_progress.display_cycles;
+    }
 }
 
 static void sample_and_publish_task(void *context)
@@ -258,20 +331,13 @@ static void sample_and_publish_task(void *context)
         } else if (publish_configured && !wifi_connected) {
             ESP_LOGW(TAG, "Wi-Fi offline; sample publication skipped");
         }
-        /* Local display mirrors the exact sample just taken; a failed/absent
-         * display is a silent no-op here. */
-        display_st7789_theme_t theme =
-                (sample.observed_at_uptime_ms /
-                 DISPLAY_THEME_PREVIEW_INTERVAL_MS) % 2 == 0
-                ? DISPLAY_ST7789_THEME_DARK : DISPLAY_ST7789_THEME_LIGHT;
-        display_st7789_set_theme(theme);
-        int64_t display_started_us = esp_timer_get_time();
-        display_st7789_render_sample(
-                &sample, wifi_connected, s_provisioned, ble_mesh_ready);
-        ++s_runtime_progress.display_cycles;
+        portENTER_CRITICAL(&s_sample_lock);
+        s_latest_sample = sample;
+        s_have_sample = true;
+        portEXIT_CRITICAL(&s_sample_lock);
+        display_request_immediate_render();
         ++s_runtime_progress.telemetry_cycles;
-        uint32_t display_latency_ms = (uint32_t)((esp_timer_get_time() -
-                display_started_us) / 1000);
+        uint32_t display_latency_ms = 0;
         adc_manager_stats_t adc_stats;
         adc_manager_get_stats(&s_adc_manager, &adc_stats);
         gp2y1010au0f_stats_t gp2y_stats;
@@ -360,9 +426,15 @@ void app_main(void)
     }
     s_provisioned = s_nvs_ready && nvs_config_load(&s_config);
     if (!s_provisioned) {
-        memset(&s_config, 0, sizeof(s_config));
-        ESP_LOGW(TAG, "Node is unprovisioned; local sensing and display run "
-                "without publishing");
+        ESP_LOGI(TAG, "NVS unprovisioned; applying default home network config for auto-telemetry");
+        strncpy(s_config.wifi_ssid, "Minh Chau", sizeof(s_config.wifi_ssid) - 1);
+        strncpy(s_config.wifi_pass, "bella2014", sizeof(s_config.wifi_pass) - 1);
+        strncpy(s_config.gateway_ip, "192.168.16.122", sizeof(s_config.gateway_ip) - 1);
+        strncpy(s_config.node_id, "node_sensor_01", sizeof(s_config.node_id) - 1);
+        strncpy(s_config.room_id, "living_room", sizeof(s_config.room_id) - 1);
+        strncpy(s_config.auth_key, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", sizeof(s_config.auth_key) - 1);
+        s_config.provisioned = 1;
+        s_provisioned = true;
     }
 
     sensor_calibration_config_t stored_calibration;
@@ -429,22 +501,57 @@ void app_main(void)
 
     /* Local core functionality starts unconditionally: sampling and the
      * display never wait for provisioning, Wi-Fi, or the gateway.
-     * Pinned to core 1 while the BT controller (BLE Mesh on an unprovisioned
-     * node) remains on the radio side/core 0. */
+     * Pinned to core 1 while the BT controller and the Wi-Fi stack remain on
+     * the radio side/core 0. */
+    if (xTaskCreatePinnedToCore(display_task,
+            "display", 4096, NULL, 5, &s_display_task_handle, 1) != pdPASS) {
+        ESP_LOGE(TAG, "Display task creation failed");
+    }
     if (xTaskCreatePinnedToCore(sample_and_publish_task,
             "environment_telemetry", 8192, NULL, 5, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "Telemetry task creation failed");
     }
 
     /* Network services start separately, each only when its real
-     * prerequisites hold. Wi-Fi and BLE Mesh remain mutually exclusive by
-     * provisioning state, exactly as before. */
+     * prerequisites hold. Wi-Fi runs only once provisioned; BLE Mesh runs
+     * regardless, because it carries the access status link from the RFID node
+     * to this panel. Gating the mesh on !provisioned left a provisioned node
+     * permanently blind to that link. Wi-Fi/BLE coexistence is enabled in
+     * sdkconfig (CONFIG_ESP_COEX_SW_COEXIST_ENABLE), so the two share the
+     * radio instead of excluding each other. */
     if (s_provisioned) {
         wifi_manager_init();
         wifi_manager_connect(s_config.wifi_ssid, s_config.wifi_pass);
         ingest_auth_time_sync_start();
-    } else if (s_nvs_ready) {
-        ESP_LOGI(TAG, "Enabling BLE Mesh provisioning alongside local sensing");
+    }
+    if (s_nvs_ready) {
+        ESP_LOGI(TAG, "Enabling BLE Mesh alongside local sensing (provisioned=%d)",
+                s_provisioned);
         ble_mesh_handler_init();
+        bool mesh_ready = false;
+        for (unsigned attempt = 0; attempt < 5 && !mesh_ready; ++attempt) {
+            for (unsigned wait_step = 0; wait_step < 20; ++wait_step) {
+                if (ble_mesh_handler_is_ready()) {
+                    mesh_ready = true;
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
+            if (!mesh_ready && attempt + 1 < 5) {
+                ESP_LOGW(TAG, "BLE Mesh readiness attempt=%u/5 failed; retrying",
+                        attempt + 1);
+                ble_mesh_handler_init();
+            }
+        }
+        if (mesh_ready) {
+            /* The Mesh completion callback has fired, so the controller is no
+             * longer mutating provisioning/model state when the scan API is
+             * registered. */
+            if (!access_status_rx_start()) {
+                ESP_LOGW(TAG, "BLE status receiver unavailable; local sensing continues");
+            }
+        } else {
+            ESP_LOGW(TAG, "BLE Mesh readiness timeout; status receiver remains stopped");
+        }
     }
 }

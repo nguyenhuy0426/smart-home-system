@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-inference-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libglib2.0-0 libgl1 libgomp1 libomp-dev
+      - name: Create pinned Python environment
+        env:
+          PYTHON_BIN: python3
+        run: ./scripts/setup_env.sh
+      - name: Run unit and integration tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: .venv/bin/pytest -q -p no:cacheprovider
+      - name: Prepare pinned model assets
+        run: |
+          .venv/bin/python scripts/download_uniface_models.py
+          cp config.example.yaml config.yaml
+      - name: Verify assets and real inference
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          .venv/bin/face-access --config config.yaml validate-assets
+          .venv/bin/python scripts/inference_smoke.py --config config.yaml

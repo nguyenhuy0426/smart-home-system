@@ -47,3 +47,12 @@ add_executable(fingerprint_maintenance_tests
 target_include_directories(fingerprint_maintenance_tests PRIVATE ../include)
 target_compile_options(fingerprint_maintenance_tests PRIVATE -Wall -Wextra -Werror)
 add_test(NAME fingerprint_maintenance_tests COMMAND fingerprint_maintenance_tests)
+
+add_executable(keypad_pin_tests
+    test_keypad_pin.c
+    ../src/keypad_input.c
+    ../src/pin_policy.c
+)
+target_include_directories(keypad_pin_tests PRIVATE ../include)
+target_compile_options(keypad_pin_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME keypad_pin_tests COMMAND keypad_pin_tests)

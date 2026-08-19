@@ -8,17 +8,26 @@ CONFIG_BT_ENABLED=y
 CONFIG_BT_BLE_ENABLED=y
 CONFIG_BT_BLUEDROID_ENABLED=y
 CONFIG_BT_CLASSIC_ENABLED=n
+CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
+CONFIG_BT_BLE_50_FEATURES_SUPPORTED=n
 
 # Enable BLE Mesh
 CONFIG_BLE_MESH=y
 CONFIG_BLE_MESH_NODE=y
 CONFIG_BLE_MESH_PROV=y
 CONFIG_BLE_MESH_PB_ADV=y
-CONFIG_BLE_MESH_PB_GATT=y
+# CONFIG_BLE_MESH_PB_GATT is not set
 CONFIG_BLE_MESH_SETTINGS=y
 CONFIG_BLE_MESH_TX_SEG_MSG_COUNT=10
 CONFIG_BLE_MESH_RX_SEG_MSG_COUNT=10
 CONFIG_BLE_MESH_CFG_CLI=y
+
+# Status link to the sensor node's panel. The mesh stack's BLE advertising
+# coexistence API (esp_ble_mesh_ble_api.h) carries one manufacturer-specific
+# AD structure per status update alongside mesh traffic on the same controller.
+# Without this the access_status_tx module fails the build on purpose rather
+# than silently never advertising.
+# CONFIG_BLE_MESH_SUPPORT_BLE_ADV is not set
 
 # App requirements
 CONFIG_ESP_SYSTEM_EVENT_QUEUE_SIZE=32
@@ -30,6 +39,6 @@ CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
 # module; the existing board/driver configuration is active-high.
 CONFIG_ACCESS_RELAY_ACTIVE_LEVEL=1
 CONFIG_ACCESS_RELAY_UNLOCK_PULSE_MS=5000
-CONFIG_ACCESS_OLED_CONTROLLER_SSD1306=y
 # CONFIG_ACCESS_TZM1026_HEX_LOG is not set
+CONFIG_ACCESS_KEYPAD_DIAGNOSTIC_LOG=y
 CONFIG_ACCESS_TZM1026_FD_Q3_ZERO_COMPAT=y

@@ -327,12 +327,6 @@ static bool configure_fp_enroll_button(void)
     return true;
 }
 
-static bool startup_bootstrap_hold_completed(void)
-{
-    (void)s_enroll_button_ready;
-    return false;
-}
-
 static const char *credential_source_name(credential_source_t source)
 {
     switch (source) {
@@ -1995,10 +1989,36 @@ static void handle_keypad_submission(pin_policy_t *policy,
         pin_verify_result_t verified = pin_store_verify_door(
                 submission->digits, submission->length, &visitor_used, now_ms);
         if (verified == PIN_VERIFY_OK) {
+            /*
+             * RELEASE_AFTER_DELAY only acts on a policy that is already HELD
+             * (relay_policy.c): issued from OFF it is a no-op that still
+             * reports RELAY_REQUEST_ACCEPTED, so this path logged
+             * relay_commanded=1 and recorded GRANTED while the GPIO never
+             * energized -- a correct door PIN did not open the door. Use the
+             * same hold + immediate release pulse every other unlock path
+             * uses; the policy's absolute max-hold deadline backstops it.
+             */
             bool relay_commanded = false;
             if (s_relay_ready) {
-                relay_request_result_t unlock_res = relay_release_after_5000_ms();
-                relay_commanded = unlock_res != RELAY_REQUEST_FAILED;
+                relay_request_result_t hold_res =
+                        relay_hold_on_while_card_present();
+                if (hold_res == RELAY_REQUEST_FAILED) {
+                    relay_force_off();
+                } else {
+                    relay_request_result_t release_res =
+                            relay_release_after_5000_ms();
+                    if (release_res == RELAY_REQUEST_FAILED) {
+                        relay_force_off();
+                    } else {
+                        relay_commanded = true;
+                    }
+                }
+            }
+            if (!relay_commanded) {
+                ESP_LOGE(TAG, "keypad PIN accepted but relay could not be commanded; reporting sensor error");
+                record_access_attempt(ACCESS_CREDENTIAL_KEYPAD,
+                        ACCESS_RESULT_SENSOR_ERROR, NULL, 0, false);
+                return;
             }
             ESP_LOGI(TAG, "keypad PIN accepted verifier=%s relay_commanded=%d",
                     visitor_used ? "visitor(single-use)" : "door", relay_commanded);
@@ -2090,16 +2110,17 @@ bool execute_virtual_command(const char *cmd)
         ESP_LOGI(TAG, "Virtual Keypad *002# accepted: face enrollment authorized");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strcmp(cmd, "*003#") == 0) {
-        display_ssd1306_set_event(&s_display_state, ">> DOI MA PIN <<", "Nhap PIN Cua moi", "[003: DOOR PIN]", 4000);
-        ESP_LOGI(TAG, "Virtual Keypad *003# accepted: set door PIN");
-        publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
-        return true;
-    } else if (strcmp(cmd, "*004#") == 0) {
-        display_ssd1306_set_event(&s_display_state, ">> DOI MA PIN <<", "Nhap PIN Master moi", "[004: MASTER PIN]", 4000);
-        ESP_LOGI(TAG, "Virtual Keypad *004# accepted: set master PIN");
-        publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
-        return true;
+    /*
+     * *003# / *004# / *006# are deliberately NOT intercepted here. They are
+     * multi-step flows owned by pin_policy (prompt master PIN, then the new
+     * PIN twice); the intercepts that used to sit here only drew a banner and
+     * published GRANTED, so the operator was told to enter a new PIN while
+     * nothing was listening. Worse, the digits they then sent arrived at an
+     * IDLE policy and were verified as an ordinary door PIN, registering
+     * wrong-PIN failures that lock the door slot after five attempts. They now
+     * fall through to virtual_keypad_feed_string() at the end of this function
+     * and drive the same state machine the physical keypad does.
+     */
     } else if (strcmp(cmd, "*005#") == 0) {
         atomic_store(&s_admin_window_request, (int)ADMIN_WINDOW_DELETE_CREDENTIAL);
         display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_DELETE, 0, "Quet the/FP can xoa", 30000);
@@ -2107,14 +2128,17 @@ bool execute_virtual_command(const char *cmd)
         ESP_LOGI(TAG, "Virtual Keypad *005# accepted: credential deletion window requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strcmp(cmd, "*006#") == 0) {
-        display_ssd1306_set_event(&s_display_state, ">> DOI MA PIN <<", "Nhap PIN Khach moi", "[006: VISITOR PIN]", 4000);
-        ESP_LOGI(TAG, "Virtual Keypad *006# accepted: set visitor PIN");
-        publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
-        return true;
     } else if (strcmp(cmd, "*007#") == 0) {
+        /* The NVS write can fail; reporting the toggle before checking told
+         * the operator door-PIN authorization had changed when it had not. */
         bool enabled = !pin_store_door_enabled();
-        pin_store_set_door_enabled(enabled);
+        if (!pin_store_set_door_enabled(enabled)) {
+            ESP_LOGE(TAG, "Virtual Keypad *007# rejected: door-PIN setting not persisted");
+            display_ssd1306_set_event(&s_display_state, ">> CAU HINH PIN <<",
+                    "Khong luu duoc", "[TU CHOI]", 3000);
+            publish_keypad_result(ACCESS_STATUS_RESULT_DENIED, now_ms);
+            return false;
+        }
         char pin_desc[32];
         snprintf(pin_desc, sizeof(pin_desc), "PIN CUA: %s", enabled ? "BAT [ON]" : "TAT [OFF]");
         display_ssd1306_set_event(&s_display_state, ">> CAU HINH PIN <<", pin_desc, "[OK]", 3000);
@@ -2330,7 +2354,23 @@ static esp_err_t api_credentials_get_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
     size_t resp_len = 0;
-    if (!credential_json_build(resp, resp_size, &s_credential_store, &resp_len)) {
+    /*
+     * access_ui_task and fingerprint_task both mutate the allowlist while this
+     * HTTP task runs. Reading it unlocked could serialise a half-applied
+     * delete (delete_hash_entry moves the last entry over the removed one and
+     * then decrements the count), so the listing is built under the same mutex
+     * every other reader takes.
+     */
+    if (!credential_lock()) {
+        ESP_LOGE(TAG, "credential listing skipped: credential store busy");
+        free(resp);
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
+    }
+    bool built = credential_json_build(resp, resp_size, &s_credential_store,
+            &resp_len);
+    credential_unlock();
+    if (!built) {
         ESP_LOGE(TAG, "credential JSON did not fit its computed buffer; "
                 "refusing to send a truncated body");
         free(resp);
@@ -2427,8 +2467,20 @@ static esp_err_t api_credentials_delete_handler(httpd_req_t *req)
     }
 
     bool deleted = false;
-    if (is_rfid && target_index >= 0 && (size_t)target_index < s_credential_store.rfid_count) {
-        deleted = credential_store_delete_rfid_by_index(&s_credential_store, target_index);
+    if (is_rfid && target_index >= 0) {
+        /*
+         * The bound check and the delete have to be one critical section: read
+         * unlocked, rfid_count could shrink between them and the index would
+         * address an entry that no longer exists. credential_store_delete_
+         * rfid_by_index() re-validates the index against the same locked view.
+         */
+        if (credential_lock()) {
+            deleted = credential_store_delete_rfid_by_index(&s_credential_store,
+                    (size_t)target_index);
+            credential_unlock();
+        } else {
+            ESP_LOGE(TAG, "RFID deletion skipped: credential store busy");
+        }
         ESP_LOGI(TAG, "Deleted RFID credential at index=%d result=%d", target_index, deleted);
     } else if (is_fp) {
         /*

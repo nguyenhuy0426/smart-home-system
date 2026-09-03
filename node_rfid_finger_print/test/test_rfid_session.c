@@ -415,6 +415,47 @@ static void test_errors_during_post_removal_hold_cannot_leave_relay_on(void)
     assert(simulation.relay_off_transitions == 1U);
 }
 
+/*
+ * Regression guard for the keypad door-PIN unlock: RELEASE_AFTER_DELAY is only
+ * meaningful once the policy is HELD. Issued from OFF it must stay a no-op --
+ * it never energizes the relay and never arms a deadline -- so any caller that
+ * wants a timed pulse has to send HOLD first. main.c's door-PIN path used to
+ * send the release alone and reported the door as opened while the GPIO never
+ * moved.
+ */
+static void test_release_without_hold_never_energizes_relay(void)
+{
+    relay_policy_t policy;
+    relay_policy_init(&policy, RFID_SESSION_POST_REMOVAL_HOLD_US);
+    assert(policy.mode == RELAY_POLICY_OFF);
+
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_RELEASE_AFTER_DELAY, 1000LL) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_OFF);
+
+    /* No deadline was armed, so no later tick may turn anything on or off. */
+    assert(relay_policy_tick(&policy,
+            1000LL + RFID_SESSION_POST_REMOVAL_HOLD_US) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(relay_policy_tick(&policy, RELAY_POLICY_MAX_HOLD_US * 2) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_OFF);
+
+    /* The pulse the unlock paths actually issue: HOLD, then release. */
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_HOLD_ON_WHILE_CARD_PRESENT, 2000LL) ==
+            RELAY_POLICY_TRANSITION_ON);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_RELEASE_AFTER_DELAY, 2000LL) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_RELEASE_PENDING);
+    assert(relay_policy_tick(&policy,
+            2000LL + RFID_SESSION_POST_REMOVAL_HOLD_US) ==
+            RELAY_POLICY_TRANSITION_OFF);
+    assert(policy.mode == RELAY_POLICY_OFF);
+}
+
 static void test_remote_hold_without_release_is_bounded(void)
 {
     relay_policy_t policy;
@@ -503,6 +544,7 @@ int main(void)
     test_invalid_uid_fails_off_and_recovers();
     test_relay_commands_are_idempotent();
     test_remote_hold_without_release_is_bounded();
+    test_release_without_hold_never_energizes_relay();
     test_rehold_does_not_extend_deadline();
     test_errors_during_post_removal_hold_cannot_leave_relay_on();
     puts("rfid_session_tests: all tests passed");

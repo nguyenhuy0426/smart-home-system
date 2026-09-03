@@ -179,3 +179,79 @@ Không có nơi nào gọi; thân hàm chỉ `(void)s_enroll_button_ready; retur
   hàm chết.
 - `test/test_rfid_session.c` — test hồi quy `test_release_without_hold_never_energizes_relay()`.
 - `docs/SECURITY_AUDIT_2026-09-03.md` — sửa trạng thái M2 và bổ sung mục 6.
+
+## 7. Đợt rà soát thứ ba — truy tìm lỗ hổng bảo mật toàn bộ source
+
+Phạm vi: đọc lại ~30 module (toàn bộ `src/`), tập trung vào mọi đường dữ liệu
+đến từ bên ngoài (BLE Mesh, HTTP, UART TZM1026, SPI MFRC522, I²C MPR121, QR,
+NVS blob) và toàn bộ mã mật mã.
+
+### 7.1 Không tìm thấy lỗi bộ nhớ
+
+Không có `strcpy`/`strcat`/`sprintf`/`gets`/`alloca` ở bất kỳ đâu. Mọi parser
+đầu vào đều chặn độ dài và fail-closed:
+
+| Đường vào | Ràng buộc đã kiểm chứng |
+|---|---|
+| `prov_seal_open()` + `provisioning_parse_config()` | AES-256-GCM xác thực trước khi parse; `plaintext_buf[256]` truyền kèm sizeof |
+| `prov_qr` Base32 | kiểm tra bit thừa canonical, giới hạn độ dài từng trường |
+| `tzm1026_protocol` | khung 8 byte, marker [0]/[7], XOR checksum, resync giữ marker |
+| `mfrc522` | `fifo_level > rx_capacity` bị từ chối; BCC + SAK + độ dài UID 4/7/10 |
+| `rfid_session_observe_uid()` | `uid_length` phải là 4/7/10 trước `memcpy` |
+| `fp_diag_log_deserialize()` | magic + version + capacity + `count`/`head` kiểm tra trước khi ghi |
+| `display_ssd1306` | `set_pixel()` chặn biên; `draw_char()` kẹp `c` về `'?'` trước khi tra bảng font |
+| `keypad_input` / `pin_policy` | buffer `MAX_DIGITS + 1`, `secure_clear()` sau mỗi phiên |
+
+Mật mã đúng: HKDF-SHA256 → AES-256-GCM (prov_seal), PBKDF2-HMAC-SHA256 20 000
+vòng (PIN), HMAC-SHA256 khóa 32 byte (allowlist thẻ + auth HTTP), so sánh
+hằng thời gian, zeroize trên mọi nhánh lỗi.
+
+### 7.2 Đã vá trong đợt này
+
+- **`src/ble_mesh_handler.c` — PIN bị ghi nguyên văn ra log.** Nhánh
+  `KEYPAD_CMD` in `cmd_buf` bằng `ESP_LOGI`. Frame keypad từ gateway giống hệt
+  frame bàn phím vật lý, nên một `*12345678#` (master PIN) rơi thẳng vào console
+  serial và vào mọi log gateway thu thập. Nay chỉ log độ dài + dạng khung.
+- **`src/ble_mesh_handler.c` — `RELAY_CTRL` deref `msg[0]` không kiểm tra.**
+  Access layer của ESP-IDF đang ép `min_len = 1` nên chưa khai thác được, nhưng
+  một lần sửa bảng opcode là đủ để payload rỗng panic node (reset cửa từ xa).
+  Thêm guard NULL/length.
+- **`src/main.c` — hash credential đầy đủ bị in ra log.** `hash` là **đúng**
+  giá trị lưu trong allowlist; ai đọc được log là có sẵn một entry để chèn. Nay
+  chỉ in 12 ký tự đầu.
+- **`src/main.c` — lệnh quá dài báo thành công mà không chạy.**
+  `command_dedupe_accept()` trả `false` cho cả "trùng lặp" lẫn "không hợp lệ",
+  còn caller ánh xạ `false` → `return true`. Nay kiểm tra độ dài trước, nên
+  `false` từ bộ lọc chỉ còn nghĩa duy nhất là trùng lặp.
+- **`src/ble_mesh_handler.c` — `KEYPAD_ALT` (0x0A) định nghĩa nhưng không đăng
+  ký** trong `vnd_op[]`. Alias này khiến opcode trông như đã xử lý trong khi
+  stack im lặng loại bỏ. Opcode được giữ "reserved" ở cả hai phía nên đã xóa
+  alias thay vì đăng ký handler.
+
+### 7.3 Rủi ro lớn nhất còn lại — CẦN QUYẾT ĐỊNH CỦA NGƯỜI DÙNG
+
+`sdkconfig.esp32-s3-devkitc-1` hiện tại:
+
+```
+# CONFIG_SECURE_BOOT is not set
+# CONFIG_SECURE_FLASH_ENC_ENABLED is not set
+# CONFIG_NVS_ENCRYPTION is not set
+CONFIG_SECURE_ROM_DL_MODE_ENABLED=y
+```
+
+Hệ quả: mật khẩu Wi-Fi, `auth_key` HTTP, khóa HMAC của allowlist và các verifier
+PBKDF2 của PIN đều nằm **plaintext trên flash SPI 8 MB**. Ai chạm được vào bo
+vài phút có thể `esptool read_flash` lấy toàn bộ, hoặc nạp firmware tùy ý.
+Đây là lỗ hổng nghiêm trọng nhất của thiết kế hiện tại và **không thể vá bằng
+code** — phải bật flash encryption + secure boot v2 (+ NVS encryption).
+
+**Không tự bật trong đợt này**: bật các tùy chọn này ghi eFuse **vĩnh viễn**,
+không thể hoàn tác, và làm hỏng quy trình nạp firmware hiện tại nếu chưa chuẩn
+bị khóa ký. Cần người dùng xác nhận trước.
+
+### 7.4 Bằng chứng
+
+- Host tests: **17/17 PASS**.
+- Firmware build sạch, không warning: RAM 24.8 % (81 216 B), Flash 86.3 %
+  (1 808 908 B).
+- Chưa flash lên bo trong đợt này.

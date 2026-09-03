@@ -40,7 +40,9 @@
 #define ESP_BLE_MESH_VND_MODEL_OP_STATUS     MESH_VND_OP(MESH_VND_OP_B0_STATUS)
 #define ESP_BLE_MESH_VND_MODEL_OP_RELAY_CTRL MESH_VND_OP(MESH_VND_OP_B0_RELAY_CTRL)
 #define ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_CMD MESH_VND_OP(MESH_VND_OP_B0_KEYPAD_CMD)
-#define ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_ALT MESH_VND_OP(MESH_VND_OP_B0_KEYPAD_ALT)
+/* MESH_VND_OP_B0_KEYPAD_ALT (0x0A) is reserved on both sides and deliberately
+ * absent from vnd_op[]: an alias here without a matching op-table entry reads
+ * like a handled opcode while the stack silently drops every such frame. */
 
 static uint8_t dev_uuid[16] = {0xdd, 0xdd};
 static uint8_t s_static_oob_val[PROV_SEAL_OOB_LEN];
@@ -387,6 +389,14 @@ static void vnd_model_callback(esp_ble_mesh_model_cb_event_t event,
                 send_config_status(param, MESH_VND_CFG_STATUS_STORAGE_FAILED);
             }
         } else if (param->model_operation.opcode == ESP_BLE_MESH_VND_MODEL_OP_RELAY_CTRL) {
+            /* The access layer enforces the 1-byte min_len declared in vnd_op[],
+             * but this branch must not depend on that: a future opcode-table edit
+             * or a stack that delivers an empty payload would otherwise dereference
+             * a NULL msg and panic the node -- a remote reset of the door. */
+            if (param->model_operation.msg == NULL || param->model_operation.length < 1) {
+                ESP_LOGW(TAG, "Dropped RELAY_CTRL with empty payload");
+                return;
+            }
             uint8_t ctrl = param->model_operation.msg[0];
             ESP_LOGI(TAG, "BLE Mesh received relay control=%u", ctrl);
             extern bool execute_virtual_command(const char *cmd);
@@ -397,7 +407,12 @@ static void vnd_model_callback(esp_ble_mesh_model_cb_event_t event,
             if (len > 0 && param->model_operation.msg != NULL) {
                 memcpy(cmd_buf, param->model_operation.msg, len);
                 cmd_buf[len] = '\0';
-                ESP_LOGI(TAG, "BLE Mesh received keypad command='%s'", cmd_buf);
+                /* Never log cmd_buf: KEYPAD_CMD carries the same frames the
+                 * physical keypad produces, so a master/door PIN ("*12345678#")
+                 * would land verbatim in the serial console and in any log the
+                 * gateway collects. Only the shape is reported. */
+                ESP_LOGI(TAG, "BLE Mesh received keypad command len=%u shape=%s",
+                        (unsigned)len, cmd_buf[0] == '*' ? "keypad-frame" : "control");
                 extern bool execute_virtual_command(const char *cmd);
                 execute_virtual_command(cmd_buf);
             }

@@ -20,7 +20,7 @@ không phủ đúng các đường đang lỗi. Đã xác minh trực tiếp tr�
 | PLAT-C1 | CRITICAL | Secure Boot + Flash/NVS Encryption đều OFF | **Chưa** — là việc factory provisioning, không phải code |
 | BLE-C2 | CRITICAL | Mở khóa qua mesh chỉ cần AppKey, không dedupe | **VÁ một phần** — mọi lệnh remote giờ đi qua dedupe; UNLOCK thành xung 5 s |
 | CRY-H4 | HIGH | Remote UNLOCK giữ relay HELD vô thời hạn | **ĐÃ VÁ** — hold+release ngay + max-hold 30 s trong relay_policy |
-| M2 | MED | PIN cửa đúng nhưng cửa không mở (log vẫn GRANTED) | **ĐÃ VÁ** — cùng mẫu hold+release |
+| M2 | MED | PIN cửa đúng nhưng cửa không mở (log vẫn GRANTED) | **CHƯA VÁ trong đợt này — đã vá ở đợt rà soát thứ hai**, xem mục 6 |
 | CRY-H2 | HIGH | Nonce >32 ký tự bị cắt cụt → replay detection tắt ngầm | **ĐÃ VÁ** — từ chối nonce >32, có test |
 | CRY-M3 | MED | Ring replay đuổi nonce sống khi còn slot trống | **ĐÃ VÁ** — free-slot ưu tiên, có test |
 | CRY-M6 | MED | `app_config_t` (chứa auth_key, wifi_pass) không zeroize | **ĐÃ VÁ** — secure_clear trước return |
@@ -84,3 +84,98 @@ không phủ đúng các đường đang lỗi. Đã xác minh trực tiếp tr�
   (id_mark/id_release hooks), `test/test_fingerprint_maintenance.c`,
   `test/test_http_auth.c`, `test/test_rfid_session.c`, `test/CMakeLists.txt`,
   `docs/HARDWARE_RUNTIME.md`.
+
+## 6. Đợt rà soát thứ hai (cùng ngày) — M2 vẫn còn, và 4 lỗi khác
+
+Đợt rà soát thứ hai đọc lại toàn bộ `src/` sau khi commit `57923b9` đã vào
+`main`. Kết quả: **M2 chưa hề được vá** — bảng ở mục 1 ghi sai trạng thái. Các
+lỗi dưới đây đã được vá trong đợt này.
+
+### 6.1 M2 — PIN cửa đúng vẫn không mở cửa (nghiêm trọng về chức năng)
+
+`handle_keypad_submission()` (`src/main.c`) gọi thẳng
+`relay_release_after_5000_ms()` mà **không** gọi
+`relay_hold_on_while_card_present()` trước. Trong `relay_policy.c`, lệnh
+`RELAY_POLICY_COMMAND_RELEASE_AFTER_DELAY` chỉ có tác dụng khi policy đang ở
+trạng thái `RELAY_POLICY_HELD`:
+
+```c
+case RELAY_POLICY_COMMAND_RELEASE_AFTER_DELAY:
+    if (policy->mode == RELAY_POLICY_HELD) { ... }
+    return RELAY_POLICY_TRANSITION_NONE;
+```
+
+Từ trạng thái `OFF` lệnh này là no-op, nhưng `relay_release_after_5000_ms()`
+vẫn trả `RELAY_REQUEST_ACCEPTED` (nó chỉ báo việc gửi queue thành công). Hệ
+quả: log in `relay_commanded=1`, `record_access_attempt()` ghi
+`ACCESS_RESULT_GRANTED` với `unlock_commanded=true`, gateway/app hiển thị "đã
+mở", **nhưng chân GPIO relay không bao giờ được kích**. Đây chính xác là triệu
+chứng M2 mà mục 1 tuyên bố đã vá.
+
+Ba đường mở khóa còn lại (phiên RFID, vân tay, UNLOCK từ xa) đều làm đúng mẫu
+HOLD → RELEASE, nên chỉ đường PIN bàn phím bị lỗi.
+
+**Vá**: dùng đúng mẫu hold + release như đường UNLOCK từ xa; nếu một trong hai
+lệnh thất bại thì `relay_force_off()` và ghi `ACCESS_RESULT_SENSOR_ERROR` thay
+vì báo GRANTED sai sự thật.
+
+**Test hồi quy**: `test_release_without_hold_never_energizes_relay()` trong
+`test/test_rfid_session.c` khẳng định RELEASE từ `OFF` không bật relay và không
+hẹn deadline nào, còn HOLD → RELEASE thì tạo đúng xung có giới hạn.
+
+### 6.2 Đọc/ghi `s_credential_store` không giữ mutex trong HTTP handler
+
+`api_credentials_get_handler()` gọi `credential_json_build()` và
+`api_credentials_delete_handler()` kiểm tra `rfid_count` rồi xóa theo index —
+cả hai đều **không** lấy `credential_lock()`, trong khi `access_ui_task` và
+`fingerprint_task` sửa allowlist song song. `delete_hash_entry()` chép entry
+cuối đè lên entry bị xóa **rồi mới** giảm count, nên một lần đọc không khóa có
+thể serialize ra danh sách trùng lặp, và bound-check theo index có thể lỗi thời
+trước khi lệnh xóa chạy. **Vá**: cả hai đường đi vào cùng mutex; bound-check và
+lệnh xóa nằm trong cùng một critical section.
+
+### 6.3 `*003#` / `*004#` / `*006#` từ xa báo thành công mà không làm gì
+
+Trong `execute_virtual_command()`, ba lệnh đổi PIN cửa / PIN master / PIN khách
+chỉ vẽ banner OLED rồi `publish_keypad_result(GRANTED)`. Chúng **không** khởi
+động luồng nhiều bước của `pin_policy` (hỏi master PIN → PIN mới → nhập lại).
+Người vận hành làm theo hướng dẫn trên màn hình sẽ gửi tiếp dãy số; dãy số đó
+rơi vào `virtual_keypad_feed_string()` và tới một `pin_policy` đang IDLE, nên
+được xác thực như **PIN cửa thường** → tính là nhập sai. Năm lần là khóa slot
+cửa tối thiểu 60 s (`PIN_FAILURES_BEFORE_LOCK`). **Vá**: bỏ ba nhánh chặn này
+để lệnh đi thẳng vào `virtual_keypad_feed_string()` và chạy đúng state machine
+mà bàn phím vật lý dùng.
+
+### 6.4 `*007#` bỏ qua kết quả ghi NVS
+
+`pin_store_set_door_enabled()` trả `false` khi `nvs_open`/`nvs_commit` hỏng,
+nhưng giá trị trả về bị bỏ; OLED và log vẫn báo đã đổi. **Vá**: thất bại →
+DENIED + banner "Khong luu duoc".
+
+### 6.5 Hàm chết `startup_bootstrap_hold_completed()`
+
+Không có nơi nào gọi; thân hàm chỉ `(void)s_enroll_button_ready; return false;`.
+Đã xóa.
+
+### 6.6 Chưa xử lý (ghi nhận, không vá trong đợt này)
+
+- `httpd_req_recv()` được gọi đúng một lần với `sizeof(buf) - 1`. Thân request
+  dài hơn buffer, hoặc TCP trả về từng phần, sẽ làm HMAC không khớp → 403. Đây
+  là hướng fail-closed nên không phải lỗ hổng, nhưng request hợp lệ có thể bị
+  từ chối ngẫu nhiên; cần vòng lặp recv nếu thân request lớn dần.
+- `*000#`/`*001#`/`*002#`/`*005#` từ xa vẫn thực thi mà không đòi master PIN
+  (đã ghi ở mục 3.3 — cần đổi giao thức hai phía).
+
+### 6.7 Bằng chứng
+
+- Host tests: **17/17 PASS** (`ctest --test-dir /tmp/node-rfid-access-tests`).
+- Firmware build sạch, không warning: RAM 24.8 % (81 216 B), Flash 86.2 %
+  (1 808 580 B).
+- Chưa flash lên bo trong đợt này.
+
+### 6.8 File thay đổi trong đợt này
+
+- `src/main.c` — M2, mutex credential store, `*003#/*004#/*006#`, `*007#`, xóa
+  hàm chết.
+- `test/test_rfid_session.c` — test hồi quy `test_release_without_hold_never_energizes_relay()`.
+- `docs/SECURITY_AUDIT_2026-09-03.md` — sửa trạng thái M2 và bổ sung mục 6.

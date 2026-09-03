@@ -493,8 +493,16 @@ static void enroll_presented_card(const uint8_t *uid, uint8_t uid_length)
         ESP_LOGE(TAG, "RFID enrollment skipped: credential store busy");
     }
     if (!enrolled) ESP_LOGE(TAG, "RFID enrollment failed; allowlist unchanged");
-    else ESP_LOGI(TAG, "RFID enrollment result=%s hash=%s",
-            already_enrolled ? "already_present" : "added", hash);
+    else {
+        /* Only a short prefix: the full string is the exact value stored in the
+         * allowlist, so printing it hands anyone with console or log access a
+         * ready-made entry to inject. The prefix is still enough to correlate
+         * an enrollment with a later grant while debugging. */
+        char hash_prefix[13] = {0};
+        (void)snprintf(hash_prefix, sizeof(hash_prefix), "%s", hash);
+        ESP_LOGI(TAG, "RFID enrollment result=%s hash=%s...",
+                already_enrolled ? "already_present" : "added", hash_prefix);
+    }
     access_status_tx_set_last_event(ACCESS_STATUS_EVENT_ENROLL,
             !enrolled ? ACCESS_STATUS_RESULT_SENSOR_ERROR :
             (already_enrolled ? ACCESS_STATUS_RESULT_ALREADY_ENROLLED
@@ -2069,7 +2077,17 @@ void virtual_keypad_feed_string(const char *str)
 
 bool execute_virtual_command(const char *cmd)
 {
-    if (cmd == NULL || strlen(cmd) < 1) return false;
+    if (cmd == NULL || cmd[0] == '\0') return false;
+    /* Length is checked here rather than being left to the dedupe filter: that
+     * filter answers a single bool, so an over-long command would come back as
+     * "not accepted" and be reported to the caller as a suppressed duplicate --
+     * i.e. success -- without ever having run. */
+    if (strnlen(cmd, COMMAND_DEDUPE_MAX_COMMAND_LENGTH + 1U) >
+            COMMAND_DEDUPE_MAX_COMMAND_LENGTH) {
+        ESP_LOGW(TAG, "Rejected oversized remote command (>%u bytes)",
+                (unsigned)COMMAND_DEDUPE_MAX_COMMAND_LENGTH);
+        return false;
+    }
     int64_t now_ms = esp_timer_get_time() / 1000;
     /*
      * Dedupe applies to every remote command, not only the "*" admin ones.

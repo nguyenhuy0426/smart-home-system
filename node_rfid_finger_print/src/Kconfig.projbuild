@@ -45,4 +45,49 @@ config ACCESS_TZM1026_FD_Q3_ZERO_COMPAT
         statuses and malformed frames remain rejected. READY still requires a
         separately valid 0x09 ACK with a plausible user count.
 
+
+config ACCESS_FINGERPRINT_SCAN_ATTEMPTS
+    int "Recognition attempts per finger touch"
+    range 1 5
+    default 3
+    help
+        A single 1:N recognition that returns NO_MATCH is retried while the
+        finger is still on the platen, because a capacitive capture varies
+        with skin moisture and pressure and one poor image should not be a
+        visible rejection.
+
+        This is a security trade-off: N attempts against the same presentation
+        raise the effective false-accept rate of that presentation roughly N
+        times. Set this to 1 to restore exactly one attempt per touch.
+
+        Only NO_MATCH and the fail-closed UNVERIFIED result are retried. A
+        transport failure or a lifted finger ends the touch immediately, and
+        a MATCH is returned on the first attempt that produces one.
+
+config ACCESS_FINGERPRINT_SCAN_RETRY_GAP_MS
+    int "Delay between recognition attempts (ms)"
+    range 50 500
+    default 150
+    help
+        Settling time between retries so the module re-acquires a new image
+        rather than re-reading the same frame buffer.
+
+config ACCESS_FP_DIAG_LOG
+    bool "Retain fingerprint transaction diagnostics across reboots"
+    default y
+    help
+        Record every TZM1026 UART transaction (command, ACK status, Q1/Q2/Q3,
+        the raw bytes, duration, and the decoded verdict) into a bounded ring
+        in NVS, and dump it over the console at boot.
+
+        This exists to answer, from field data, which ACK tuples this module
+        revision actually emits -- in particular the undocumented Q3=0x83 that
+        is currently denied. It stores only the module's own protocol bytes:
+        no credential hash, PIN, or card UID is ever recorded, and nothing in
+        the log can influence an authorization decision.
+
+        Its NVS writes use a separate namespace and disable themselves on any
+        flash space failure, so diagnostics can never displace credential or
+        PIN storage.
+
 endmenu

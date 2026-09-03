@@ -50,6 +50,16 @@ typedef struct {
                          bool *out_already_enrolled);
     bool (*store_delete)(void *ctx, uint16_t user_id);
     void (*show)(void *ctx, fp_maintenance_ui_t state);
+    /*
+     * Optional persistent ID-allocator hooks (fp_id_alloc.h). id_mark is
+     * called after the gate and before any module command: a false return
+     * aborts the enrollment without ever sending 0x01, which is what stops
+     * the count+1 fallback from handing out an occupied ID and the rollback
+     * from deleting another user's template. id_release runs on the rollback
+     * path. NULL skips the hook so the existing behavior is preserved.
+     */
+    bool (*id_mark)(void *ctx, uint16_t user_id);
+    bool (*id_release)(void *ctx, uint16_t user_id);
 } fp_maintenance_ops_t;
 
 fp_maintenance_result_t fp_maintenance_run_enrollment(

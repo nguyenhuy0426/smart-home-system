@@ -18,6 +18,49 @@ typedef enum {
     TZM1026_SCAN_UNVERIFIED = -5,
 } tzm1026_scan_status_t;
 
+/*
+ * Outcome of one bounded ACK receive. Public so the diagnostic log can render
+ * the same names the driver logs, without duplicating the mapping.
+ */
+typedef enum {
+    SFM_RX_COMPLETE = 0,
+    SFM_RX_NO_BYTES,
+    SFM_RX_PARTIAL,
+    SFM_RX_BAD_START,
+    SFM_RX_BAD_END,
+    SFM_RX_BAD_RESERVED,
+    SFM_RX_BAD_CHECKSUM,
+    SFM_RX_WRONG_COMMAND,
+    SFM_RX_UART_ERROR,
+} sfm_rx_status_t;
+
+/*
+ * One completed UART transaction, reported to an optional observer. Purely
+ * informational: the sink cannot change the driver's decision, and the driver
+ * ignores whatever it does. Fired synchronously from the calling task, after
+ * the ACK was received or the command timed out.
+ */
+typedef struct {
+    uint8_t command;                        /* command byte that was sent */
+    uint8_t rx_status;                      /* sfm_rx_status_t */
+    uint8_t q1;                             /* zero unless rx_status == COMPLETE */
+    uint8_t q2;
+    uint8_t q3;
+    uint8_t raw_length;                     /* valid bytes in raw[] */
+    uint8_t raw[TZM1026_SFM_FRAME_SIZE];    /* first bytes actually received */
+    uint16_t duration_ms;                   /* TX start to ACK or timeout */
+    int touch_level;                        /* TOUCH_OUT level after the command */
+} tzm1026_transaction_diag_t;
+
+typedef void (*tzm1026_diag_sink_t)(void *ctx,
+        const tzm1026_transaction_diag_t *diag);
+
+/*
+ * Installs (or with sink == NULL removes) the transaction observer. Must be
+ * called from the same task that owns the driver, before any command runs.
+ */
+void tzm1026_set_diag_sink(tzm1026_diag_sink_t sink, void *ctx);
+
 bool tzm1026_init(int uart_num, int tx_pin, int rx_pin, int touch_pin,
                   int touch_active_level, int baud_rate);
 bool tzm1026_recover(void);

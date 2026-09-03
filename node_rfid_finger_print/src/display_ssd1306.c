@@ -1,4 +1,7 @@
 #include "display_ssd1306.h"
+#include "board_pins.h"
+#include "qrcodegen.h"
+#include "prov_seal.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -6,9 +9,13 @@
 #include <string.h>
 #include <stdio.h>
 
+
 #define TAG "SSD1306"
 
 static i2c_master_dev_handle_t s_i2c_dev = NULL;
+/* Latches the "panel missing" warning so the retry loop logs it once, not
+ * once per probe. Cleared as soon as the panel answers again. */
+static bool s_absence_reported = false;
 static bool s_is_ready = false;
 static uint8_t s_framebuffer[SSD1306_WIDTH * SSD1306_HEIGHT / 8];
 
@@ -139,15 +146,35 @@ bool display_ssd1306_init(i2c_master_bus_handle_t bus)
     if (bus == NULL) return false;
     s_is_ready = false;
 
+    /*
+     * This function is retried for as long as the panel stays missing, so any
+     * handle from a previous attempt has to be released first. Adding a device
+     * without removing the old one leaked one i2c_master_dev_handle_t per
+     * retry, which on a node whose OLED never appears is an unbounded leak.
+     */
+    if (s_i2c_dev != NULL) {
+        i2c_master_bus_rm_device(s_i2c_dev);
+        s_i2c_dev = NULL;
+    }
+
     uint8_t addr = 0x3C;
     if (i2c_master_probe(bus, 0x3C, 20) != ESP_OK) {
         if (i2c_master_probe(bus, 0x3D, 20) == ESP_OK) {
             addr = 0x3D;
         } else {
-            ESP_LOGW(TAG, "SSD1306 OLED not found at 0x3C/0x3D on SDA=8 SCL=9");
+            /* Logged once per absence, not once per retry: the caller polls
+             * this until the panel shows up and the old unconditional warning
+             * buried every other line in the console. */
+            if (!s_absence_reported) {
+                s_absence_reported = true;
+                ESP_LOGW(TAG, "SSD1306 OLED not found at 0x3C/0x3D on SDA=%d SCL=%d;"
+                        " retrying quietly in the background",
+                        BOARD_I2C_SDA_GPIO, BOARD_I2C_SCL_GPIO);
+            }
             return false;
         }
     }
+    s_absence_reported = false;
 
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -156,6 +183,7 @@ bool display_ssd1306_init(i2c_master_bus_handle_t bus)
     };
     if (i2c_master_bus_add_device(bus, &dev_cfg, &s_i2c_dev) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to register SSD1306 I2C device");
+        s_i2c_dev = NULL;
         return false;
     }
 
@@ -318,12 +346,12 @@ void display_ssd1306_refresh(const display_state_t *state)
         draw_string(2, 1, header_title, true);
 
         /* Line 1 (y=13): Mode name */
-        char mode_str[24];
+        char mode_str[64];
         snprintf(mode_str, sizeof(mode_str), "Che do: DANG KY MOI");
         draw_string(2, 13, mode_str, false);
 
         /* Line 2 (y=23): Step / Prompt */
-        char prompt_str[24];
+        char prompt_str[64];
         if (state->enroll_prompt[0] != '\0') {
             snprintf(prompt_str, sizeof(prompt_str), "%s", state->enroll_prompt);
         } else {
@@ -334,7 +362,7 @@ void display_ssd1306_refresh(const display_state_t *state)
         /* Line 3 (y=33): Countdown remaining (relay strictly locked) */
         int remain_sec = (int)((state->enroll_deadline_ms - now_ms) / 1000);
         if (remain_sec < 0) remain_sec = 0;
-        char time_str[24];
+        char time_str[64];
         snprintf(time_str, sizeof(time_str), "Con: %ds (Safe-Lock)", remain_sec);
         draw_string(2, 33, time_str, false);
 
@@ -355,21 +383,21 @@ void display_ssd1306_refresh(const display_state_t *state)
         draw_string(4, 1, "SMART HOME ACCESS", true);
 
         /* Line 1: Sensor health (y=13) */
-        char rfid_str[16];
+        char rfid_str[32];
         snprintf(rfid_str, sizeof(rfid_str), "RFID:%s", state->rfid_ready ? "OK" : "WAIT");
         draw_string(2, 13, rfid_str, false);
 
-        char fp_str[16];
+        char fp_str[32];
         snprintf(fp_str, sizeof(fp_str), "FP:%s", state->fp_ready ? "OK" : "WAIT");
         draw_string(72, 13, fp_str, false);
 
         /* Line 2: Door lock status (y=23) */
-        char lock_str[24];
+        char lock_str[64];
         snprintf(lock_str, sizeof(lock_str), "CUA:%s", state->door_unlocked ? "DA MO [UNLOCKED]" : "KHOA [LOCKED]");
         draw_string(2, 23, lock_str, false);
 
         /* Line 3: IP Address / Connectivity (y=33) */
-        char ip_display[24];
+        char ip_display[64];
         if (state->wifi_ready && state->ip_str[0] != '\0') {
             snprintf(ip_display, sizeof(ip_display), "IP:%s", state->ip_str);
         } else {
@@ -383,7 +411,7 @@ void display_ssd1306_refresh(const display_state_t *state)
         /* Bottom Activity / Event Box (y=46..63) */
         if (has_active_event) {
             draw_string(2, 46, state->event_title, false);
-            char bottom_line[24];
+            char bottom_line[64];
             if (state->event_detail[0] != '\0') {
                 snprintf(bottom_line, sizeof(bottom_line), "%s %s", state->event_detail, state->event_result);
             } else {
@@ -398,3 +426,74 @@ void display_ssd1306_refresh(const display_state_t *state)
 
     flush_framebuffer();
 }
+
+bool display_ssd1306_show_qr_modules(const uint8_t *qrcode)
+{
+    if (!s_is_ready || qrcode == NULL) return false;
+
+    int size = qrcodegen_getSize(qrcode);
+    if (size > 29) return false;
+
+    memset(s_framebuffer, 0, sizeof(s_framebuffer));
+
+    int scale = 2;
+    int qr_px = size * scale; /* 29 * 2 = 58 px */
+    int x0 = (SSD1306_WIDTH - qr_px) / 2; /* 35 */
+    int y0 = (SSD1306_HEIGHT - qr_px) / 2; /* 3 */
+
+    /* White quiet zone box around QR code */
+    int quiet_x = 4;
+    draw_rect(x0 - quiet_x, 0, qr_px + (quiet_x * 2), SSD1306_HEIGHT, true, true);
+
+    /* Render modules: dark module -> black (0), light module -> white (1) */
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            bool dark = qrcodegen_getModule(qrcode, x, y);
+            bool pixel_color = !dark; /* black on white quiet zone */
+            for (int dy = 0; dy < scale; dy++) {
+                for (int dx = 0; dx < scale; dx++) {
+                    set_pixel(x0 + x * scale + dx, y0 + y * scale + dy, pixel_color);
+                }
+            }
+        }
+    }
+
+    /* Side status markers */
+    draw_string(2, 28, "PAIR", false);
+    draw_string(98, 28, "120s", false);
+
+    flush_framebuffer();
+    return true;
+}
+
+bool display_ssd1306_show_qr(const char *qr_text)
+{
+    if (!s_is_ready || qr_text == NULL) return false;
+
+    /*
+     * qr_text is the Base32 Static OOB. qrcodegen copies it into tempBuffer as
+     * raw segment data and then into qrcode as the module matrix, so after this
+     * call the task stack holds two more recoverable copies of the secret long
+     * after pairing_fsm has zeroized its own. Wipe both on every exit path, the
+     * successful one included -- the panel already has the pixels it needs.
+     */
+    uint8_t qrcode[qrcodegen_BUFFER_LEN_FOR_VERSION(3)];
+    uint8_t tempBuffer[qrcodegen_BUFFER_LEN_FOR_VERSION(3)];
+
+    bool ok = qrcodegen_encodeText(qr_text, tempBuffer, qrcode,
+                                   qrcodegen_Ecc_MEDIUM,
+                                   qrcodegen_VERSION_MIN, 3,
+                                   qrcodegen_Mask_AUTO, true);
+    if (!ok) {
+        prov_seal_zeroize(tempBuffer, sizeof(tempBuffer));
+        prov_seal_zeroize(qrcode, sizeof(qrcode));
+        ESP_LOGE(TAG, "Failed to encode QR text into Version <= 3 matrix");
+        return false;
+    }
+
+    bool shown = display_ssd1306_show_qr_modules(qrcode);
+    prov_seal_zeroize(tempBuffer, sizeof(tempBuffer));
+    prov_seal_zeroize(qrcode, sizeof(qrcode));
+    return shown;
+}
+

@@ -42,5 +42,8 @@ void display_ssd1306_refresh(const display_state_t *state);
 void display_ssd1306_set_event(display_state_t *state, const char *title, const char *detail, const char *result, uint32_t duration_ms);
 void display_ssd1306_set_enroll_mode(display_state_t *state, display_enroll_type_t type, int stage, const char *prompt, uint32_t duration_ms);
 void display_ssd1306_clear_enroll_mode(display_state_t *state);
+bool display_ssd1306_show_qr(const char *qr_text);
+bool display_ssd1306_show_qr_modules(const uint8_t *qrcode);
 
 #endif /* DISPLAY_SSD1306_H */
+

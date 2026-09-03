@@ -45,6 +45,13 @@ fp_maintenance_result_t fp_maintenance_run_enrollment(
         return finish(ops, FP_MAINTENANCE_UI_FAILED,
                 FP_MAINTENANCE_GATE_FAILED);
     }
+    if (ops->id_mark != NULL && !ops->id_mark(ops->ctx, user_id)) {
+        /* Without a persisted claim the ID could be handed out again after a
+         * reboot; refusing here is what prevents enrolling onto an occupied
+         * ID and later rolling that template away from its real owner. */
+        return finish(ops, FP_MAINTENANCE_UI_FAILED,
+                FP_MAINTENANCE_GATE_FAILED);
+    }
 
     tzm1026_op_status_t enroll_status = ops->enroll_3c3r(ops->ctx, user_id);
     ops->relay_force_off(ops->ctx);
@@ -79,6 +86,9 @@ fp_maintenance_result_t fp_maintenance_run_enrollment(
     ops->show(ops->ctx, FP_MAINTENANCE_UI_ROLLBACK);
     bool module_deleted = ops->delete_module_user(ops->ctx, user_id);
     bool store_deleted = ops->store_delete(ops->ctx, user_id);
+    if (ops->id_release != NULL) {
+        (void)ops->id_release(ops->ctx, user_id);
+    }
     ops->relay_force_off(ops->ctx);
     if (module_deleted && store_deleted) return FP_MAINTENANCE_ROLLED_BACK;
     return finish(ops, FP_MAINTENANCE_UI_FAILED,

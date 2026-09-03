@@ -46,18 +46,6 @@
 #define SFM_TOUCH_RELEASE_DEBOUNCE_US 75000LL
 
 typedef enum {
-    SFM_RX_COMPLETE = 0,
-    SFM_RX_NO_BYTES,
-    SFM_RX_PARTIAL,
-    SFM_RX_BAD_START,
-    SFM_RX_BAD_END,
-    SFM_RX_BAD_RESERVED,
-    SFM_RX_BAD_CHECKSUM,
-    SFM_RX_WRONG_COMMAND,
-    SFM_RX_UART_ERROR,
-} sfm_rx_status_t;
-
-typedef enum {
     SFM_TRANSACTION_OK = 0,
     SFM_TRANSACTION_TIMEOUT,
     SFM_TRANSACTION_MALFORMED,
@@ -87,6 +75,48 @@ static int s_touch_active_level = 1;
 static int s_tx_pin = -1;
 static int s_rx_pin = -1;
 static int s_baud_rate;
+static tzm1026_diag_sink_t s_diag_sink;
+static void *s_diag_sink_ctx;
+
+void tzm1026_set_diag_sink(tzm1026_diag_sink_t sink, void *ctx)
+{
+    s_diag_sink = sink;
+    s_diag_sink_ctx = ctx;
+}
+
+/*
+ * Reports the transaction to the observer, if one is installed. Observation
+ * only: the return value of execute_command() is decided before this runs and
+ * is never affected by it.
+ */
+static void report_transaction_diag(uint8_t command, sfm_rx_status_t status,
+                                    const sfm_receive_result_t *received,
+                                    int64_t started_us)
+{
+    if (s_diag_sink == NULL) return;
+
+    int64_t elapsed_ms = (esp_timer_get_time() - started_us) / 1000;
+    if (elapsed_ms < 0) elapsed_ms = 0;
+    if (elapsed_ms > UINT16_MAX) elapsed_ms = UINT16_MAX;
+
+    tzm1026_transaction_diag_t diag;
+    memset(&diag, 0, sizeof(diag));
+    diag.command = command;
+    diag.rx_status = (uint8_t)status;
+    diag.duration_ms = (uint16_t)elapsed_ms;
+    diag.touch_level = tzm1026_touch_level();
+    if (status == SFM_RX_COMPLETE) {
+        diag.q1 = received->ack.q1;
+        diag.q2 = received->ack.q2;
+        diag.q3 = received->ack.q3;
+    }
+    size_t copied = received->raw_length > sizeof(diag.raw)
+            ? sizeof(diag.raw) : received->raw_length;
+    memcpy(diag.raw, received->raw_bytes, copied);
+    diag.raw_length = (uint8_t)copied;
+
+    s_diag_sink(s_diag_sink_ctx, &diag);
+}
 
 static void diagnostic_hex(const char *label, const uint8_t *bytes, size_t length)
 {
@@ -323,17 +353,24 @@ static sfm_transaction_status_t execute_command(
         tx_label = "TM1026 RECOGNITION 0x0C TX";
         rx_label = "TM1026 RECOGNITION 0x0C RX";
     }
+    sfm_receive_result_t received;
+    memset(&received, 0, sizeof(received));
+    int64_t started_us = esp_timer_get_time();
     if (!clear_stale_rx("before_command", false)) {
+        report_transaction_diag(command[1], SFM_RX_UART_ERROR, &received,
+                started_us);
         return SFM_TRANSACTION_HARDWARE_ERROR;
     }
     if (!transmit_frame(command, tx_label, true)) {
+        report_transaction_diag(command[1], SFM_RX_UART_ERROR, &received,
+                started_us);
         return SFM_TRANSACTION_HARDWARE_ERROR;
     }
 
-    sfm_receive_result_t received;
     sfm_rx_status_t receive_status = receive_matching_ack(
             command[1], timeout_ms, &received);
     diagnostic_hex(rx_label, received.raw_bytes, received.raw_length);
+    report_transaction_diag(command[1], receive_status, &received, started_us);
     if (receive_status == SFM_RX_COMPLETE) {
         *ack = received.ack;
         if (received.wrong_command_count > 0) {

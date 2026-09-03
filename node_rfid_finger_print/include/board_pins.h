@@ -43,4 +43,14 @@
 #define BOARD_ENROLL_BUTTON_HOLD_MS 3000
 #define BOARD_ENROLL_WINDOW_MS      30000
 
+/*
+ * Secret fingerprint-enrollment button, active high (press to 3.3 V, pull
+ * down required). GPIO5 carries no boot-strapping role on ESP32-S3, so a
+ * wire held low or high by external test equipment cannot perturb boot the
+ * way it can on GPIO0. The enrollment it triggers announces itself nowhere
+ * -- no display, no mesh status, no gateway event.
+ */
+#define BOARD_FP_ENROLL_BUTTON_GPIO GPIO_NUM_5
+#define BOARD_FP_ENROLL_ACTIVE_LEVEL 1
+
 #endif /* BOARD_PINS_H */

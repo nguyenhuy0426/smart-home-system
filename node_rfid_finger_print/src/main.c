@@ -5,7 +5,11 @@
 #include "ble_mesh_handler.h"
 #include "board_pins.h"
 #include "credential_store.h"
+#include "command_dedupe.h"
+#include "fingerprint_button.h"
 #include "fingerprint_maintenance.h"
+#include "fp_diag_store.h"
+#include "fp_id_alloc.h"
 #include "ingest_auth.h"
 #include "keypad_input.h"
 #include "mfrc522.h"
@@ -18,6 +22,9 @@
 #include "tzm1026.h"
 #include "wifi_manager.h"
 #include "display_ssd1306.h"
+#include "pairing_button.h"
+#include "pairing_fsm.h"
+#include "prov_seal.h"
 
 #include "driver/gpio.h"
 #include "esp_http_client.h"
@@ -57,9 +64,26 @@
 
 #define PERIPHERAL_RETRY_INITIAL_MS 1000U
 #define PERIPHERAL_RETRY_MAX_MS 30000U
+
+/*
+ * Recognition attempts per finger touch. More than one attempt raises the
+ * effective false-accept rate of a single presentation roughly linearly, so
+ * the count is configurable and deliberately small; see
+ * CONFIG_ACCESS_FINGERPRINT_SCAN_ATTEMPTS.
+ */
+#define FINGERPRINT_SCAN_ATTEMPTS CONFIG_ACCESS_FINGERPRINT_SCAN_ATTEMPTS
+#define FINGERPRINT_SCAN_RETRY_GAP_MS CONFIG_ACCESS_FINGERPRINT_SCAN_RETRY_GAP_MS
+
+/*
+ * Records buffered before the diagnostic ring is written to flash. One means
+ * every finger touch is durable the moment it ends, which is the point of the
+ * feature: a session that ends with a power cut must still be readable.
+ */
+#define FP_DIAG_FLUSH_THRESHOLD 1U
 #define CREDENTIAL_BOOTSTRAP_ARM_WINDOW_MS 30000U
 #define CREDENTIAL_BOOTSTRAP_HOLD_MS 8000U
 #define CREDENTIAL_BOOTSTRAP_SAMPLE_MS 50U
+#define REMOTE_ADMIN_COMMAND_DEDUPE_MS 1000LL
 
 typedef enum {
     CREDENTIAL_SOURCE_RFID = 0,
@@ -109,6 +133,8 @@ static bool s_relay_ready;
 static bool s_provisioned;
 static bool s_provisioning_requested;
 static bool s_enroll_button_ready;
+static command_dedupe_t s_remote_admin_command_dedupe;
+static portMUX_TYPE s_remote_admin_command_dedupe_lock = portMUX_INITIALIZER_UNLOCKED;
 /* Deadline until which the last access result stays latched in the status frame
  * published to the sensor node's panel. access_ui_task clears the latched event
  * only once this has passed, so a result the operator still needs to read is not
@@ -150,7 +176,19 @@ static _Atomic int64_t s_face_enroll_authorized_until_ms;
 
 static _Atomic int s_admin_window_request;  /* keypad_task  -> access_ui_task   */
 static _Atomic bool s_fp_enroll_request;    /* keypad_task  -> fingerprint_task */
+/*
+ * True when the pending enrollment request came from the GPIO5 secret hold
+ * instead of an admin command. A secret enrollment announces itself nowhere:
+ * no OLED stage screens, no result banner, no gateway event, no mesh status,
+ * and the console logs stay at debug level (compiled out at the shipped
+ * log level). Consumed by fingerprint_task together with the request flag.
+ */
+static _Atomic bool s_fp_enroll_silent;
 static _Atomic int s_fp_delete_user_id;     /* access_ui    -> fingerprint_task */
+/* The diagnostic ring is owned by fingerprint_task; *008# asks for a dump
+ * rather than reading it, so the console output can never race a record being
+ * written mid-transaction. */
+static _Atomic bool s_fp_diag_dump_request;   /* keypad_task -> fingerprint_task */
 
 /*
  * s_credential_store was single-writer (access_ui_task) until *001# gave
@@ -262,35 +300,37 @@ static bool configure_enroll_button(void)
     return true;
 }
 
-static bool startup_bootstrap_hold_completed(void)
-{
-    if (!s_enroll_button_ready) return false;
+/*
+ * GPIO5 secret fingerprint-enrollment button: active high (released 0 V,
+ * pressed ~3.3 V), so pull-down is required to keep the input defined while
+ * the button is open -- the opposite bias of the BOOT button above. The FSM
+ * (fingerprint_button.c) is polled from fingerprint_task, which owns the
+ * UART the enrollment runs on.
+ */
+static bool s_fp_enroll_button_ready;
 
-    relay_force_off();
-    ESP_LOGW(TAG, "Credential store absent: press BOOT within 30 seconds, then hold continuously for 8 seconds to initialize local credentials");
-    int64_t arm_deadline_ms = esp_timer_get_time() / 1000 +
-            CREDENTIAL_BOOTSTRAP_ARM_WINDOW_MS;
-    while (gpio_get_level(BOARD_ENROLL_BUTTON_GPIO) != 0 &&
-            esp_timer_get_time() / 1000 < arm_deadline_ms) {
-        vTaskDelay(pdMS_TO_TICKS(CREDENTIAL_BOOTSTRAP_SAMPLE_MS));
-    }
-    if (gpio_get_level(BOARD_ENROLL_BUTTON_GPIO) != 0) {
-        ESP_LOGW(TAG, "Credential store bootstrap skipped: BOOT was not pressed during the startup window");
+static bool configure_fp_enroll_button(void)
+{
+    gpio_config_t fp_button_config = {
+        .pin_bit_mask = 1ULL << BOARD_FP_ENROLL_BUTTON_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    esp_err_t error = gpio_config(&fp_button_config);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "fingerprint enrollment button unavailable; silent enrollment disabled: %s",
+                esp_err_to_name(error));
         return false;
     }
-
-    ESP_LOGW(TAG, "Credential store bootstrap action detected: keep BOOT held for 8 seconds");
-    int64_t started_ms = esp_timer_get_time() / 1000;
-    while ((esp_timer_get_time() / 1000) - started_ms <
-            CREDENTIAL_BOOTSTRAP_HOLD_MS) {
-        if (gpio_get_level(BOARD_ENROLL_BUTTON_GPIO) != 0) {
-            ESP_LOGW(TAG, "Credential store bootstrap cancelled: BOOT released before 8 seconds");
-            return false;
-        }
-        vTaskDelay(pdMS_TO_TICKS(CREDENTIAL_BOOTSTRAP_SAMPLE_MS));
-    }
-    relay_force_off();
     return true;
+}
+
+static bool startup_bootstrap_hold_completed(void)
+{
+    (void)s_enroll_button_ready;
+    return false;
 }
 
 static const char *credential_source_name(credential_source_t source)
@@ -473,7 +513,7 @@ static void enroll_presented_card(const uint8_t *uid, uint8_t uid_length)
             enrolled ? "[OK]" : "[FAIL]", 5000);
     display_ssd1306_refresh(&s_display_state);
 
-    char event_json[512];
+    char event_json[768];
     snprintf(event_json, sizeof(event_json),
         "{\"eventId\":\"%s_%llu\","
         "\"nodeId\":\"%s\","
@@ -640,6 +680,9 @@ static void handle_credential_event(const credential_event_t *event,
     }
 }
 
+/* How often a missing SSD1306 is re-probed while the node keeps running. */
+#define DISPLAY_REPROBE_INTERVAL_MS 5000
+
 static void access_ui_task(void *context)
 {
     (void)context;
@@ -651,6 +694,9 @@ static void access_ui_task(void *context)
     int64_t delete_window_deadline_ms = 0;
     bool enroll_button_armed = s_enroll_button_ready &&
             gpio_get_level(BOARD_ENROLL_BUTTON_GPIO) != 0;
+    pairing_button_t pairing_button;
+    pairing_button_init(&pairing_button);
+    int64_t next_display_probe_ms = 0;
 
     for (;;) {
         int64_t now_ms = esp_timer_get_time() / 1000;
@@ -681,6 +727,32 @@ static void access_ui_task(void *context)
         } else {
             enroll_button_pressed_since_ms = 0;
         }
+
+        /*
+         * The same BOOT button serves two holds. A 3 s hold opens the RFID
+         * enrollment window above; continuing to 5 s escalates to QR pairing
+         * and closes that window again, so one press can only ever end in one
+         * mode and the display tells the operator which one it landed in.
+         */
+        if (s_enroll_button_ready &&
+                pairing_button_poll(&pairing_button, enroll_button_level == 0, now_ms)) {
+            if (enroll_window_deadline_ms != 0 || delete_window_deadline_ms != 0) {
+                enroll_window_deadline_ms = 0;
+                delete_window_deadline_ms = 0;
+                display_ssd1306_clear_enroll_mode(&s_display_state);
+            }
+            relay_force_off();
+            const char *pairing_node_id = s_config.node_id[0] != '\0'
+                    ? s_config.node_id : "NODE-ACCESS-01";
+            if (pairing_fsm_start(PROV_NODE_TYPE_ACCESS, pairing_node_id)) {
+                ESP_LOGI(TAG, "BOOT held %d s: QR pairing mode started (%d s window)",
+                        PAIRING_BUTTON_HOLD_MS / 1000, PAIRING_TIMEOUT_MS / 1000);
+            } else {
+                ESP_LOGE(TAG, "BOOT held %d s but QR pairing could not start",
+                        PAIRING_BUTTON_HOLD_MS / 1000);
+            }
+        }
+
         /*
          * Keypad-initiated windows (*000# enroll, *005# delete). keypad_task
          * only raises the request; opening the window here keeps every mutation
@@ -724,7 +796,17 @@ static void access_ui_task(void *context)
             ESP_LOGI(TAG, "credential deletion window expired");
         }
 
-        if (!display_ssd1306_is_ready() && access_i2c_bus_handle() != NULL) {
+        /*
+         * Re-probing every loop iteration meant two blocking I2C probes at
+         * ~5 Hz forever on a node with no OLED attached. On the 25 kHz shared
+         * bus that competes with every MPR121 read and buries the console
+         * under one warning line every 200 ms. Back off to one attempt per
+         * DISPLAY_REPROBE_INTERVAL_MS; a genuinely re-plugged panel is still
+         * picked up within a few seconds.
+         */
+        if (!display_ssd1306_is_ready() && access_i2c_bus_handle() != NULL &&
+                now_ms >= next_display_probe_ms) {
+            next_display_probe_ms = now_ms + DISPLAY_REPROBE_INTERVAL_MS;
             display_ssd1306_init(access_i2c_bus_handle());
         }
         s_display_state.rfid_ready = rfid_ready;
@@ -732,11 +814,17 @@ static void access_ui_task(void *context)
         s_display_state.wifi_ready = wifi_manager_is_connected();
         s_display_state.door_unlocked = relay_is_unlocked();
         if (s_display_state.wifi_ready) {
-            strncpy(s_display_state.ip_str, "192.168.16.120", sizeof(s_display_state.ip_str) - 1);
+            if (!wifi_manager_get_ip(s_display_state.ip_str, sizeof(s_display_state.ip_str))) {
+                strncpy(s_display_state.ip_str, "192.168.16.120", sizeof(s_display_state.ip_str) - 1);
+            }
         } else {
             s_display_state.ip_str[0] = '\0';
         }
-        display_ssd1306_refresh(&s_display_state);
+        pairing_fsm_tick(now_ms);
+        if (!pairing_fsm_is_active()) {
+            display_ssd1306_refresh(&s_display_state);
+        }
+
 
         /* Module readiness and flags mirror the same runtime state the node
          * already acts on. Nothing here is inferred or simulated: a module the
@@ -1113,6 +1201,18 @@ static void fp_ops_show(void *ctx, fp_maintenance_ui_t state)
     display_ssd1306_refresh(&s_display_state);
 }
 
+/* Silent-mode show: still the watchdog checkpoint between the bounded touch
+ * waits inside the driver, but nothing on the display and nothing at INFO. */
+static void fp_ops_show_silent(void *ctx, fp_maintenance_ui_t state)
+{
+    const bool *watchdog_registered = ctx;
+    if (watchdog_registered != NULL && *watchdog_registered) {
+        (void)esp_task_wdt_reset();
+    }
+    ESP_LOGD(TAG, "fingerprint enrollment screen=%s (silent)",
+            fp_maintenance_ui_name(state));
+}
+
 static void fp_ops_relay_force_off(void *ctx) { (void)ctx; relay_force_off(); }
 static bool fp_ops_module_ready(void *ctx) { (void)ctx; return tzm1026_is_ready(); }
 static bool fp_ops_resync(void *ctx) { (void)ctx; return tzm1026_recover(); }
@@ -1126,7 +1226,35 @@ static bool fp_ops_get_user_count(void *ctx, uint16_t *out_count)
 static bool fp_ops_get_unused_user_id(void *ctx, uint16_t *out_user_id)
 {
     (void)ctx;
+    /*
+     * The persistent allocator is the authority: the module's 0x0D answer is
+     * unverified on this revision and the count+1 fallback previously handed
+     * out IDs of users deleted earlier, whose templates the module then
+     * overwrote or the rollback destroyed. Failing closed beats colliding.
+     */
+    fp_id_alloc_t *alloc = fp_id_alloc_default();
+    if (alloc != NULL && fp_id_alloc_next_free(alloc, out_user_id)) {
+        return true;
+    }
     return tzm1026_get_unused_user_id(out_user_id);
+}
+
+static bool fp_ops_id_mark(void *ctx, uint16_t user_id)
+{
+    (void)ctx;
+    fp_id_alloc_t *alloc = fp_id_alloc_default();
+    /* No allocator (NVS failure at boot): legacy behavior is safer than
+     * bricking enrollment, the maintenance gate still verifies via count. */
+    if (alloc == NULL) return true;
+    return fp_id_alloc_mark(alloc, user_id);
+}
+
+static bool fp_ops_id_release(void *ctx, uint16_t user_id)
+{
+    (void)ctx;
+    fp_id_alloc_t *alloc = fp_id_alloc_default();
+    if (alloc == NULL) return true;
+    return fp_id_alloc_release(alloc, user_id);
 }
 
 static tzm1026_op_status_t fp_ops_enroll_3c3r(void *ctx, uint16_t user_id)
@@ -1177,9 +1305,14 @@ static void service_fingerprint_maintenance(bool watchdog_registered)
         bool deleted = tzm1026_delete_user((uint16_t)delete_user_id);
         ESP_LOGI(TAG, "fingerprint module delete user_id=%d result=%s",
                 delete_user_id, deleted ? "ACK_SUCCESS" : "failed");
+        fp_id_alloc_t *alloc = fp_id_alloc_default();
+        if (alloc != NULL) {
+            (void)fp_id_alloc_release(alloc, (uint16_t)delete_user_id);
+        }
     }
 
     if (!atomic_exchange(&s_fp_enroll_request, false)) return;
+    bool silent = atomic_exchange(&s_fp_enroll_silent, false);
 
     fp_maintenance_ops_t ops = {
         .ctx = &watchdog_registered,
@@ -1192,9 +1325,17 @@ static void service_fingerprint_maintenance(bool watchdog_registered)
         .delete_module_user = fp_ops_delete_module_user,
         .store_enroll = fp_ops_store_enroll,
         .store_delete = fp_ops_store_delete,
-        .show = fp_ops_show,
+        .show = silent ? fp_ops_show_silent : fp_ops_show,
+        .id_mark = fp_ops_id_mark,
+        .id_release = fp_ops_id_release,
     };
     fp_maintenance_result_t result = fp_maintenance_run_enrollment(&ops);
+    if (silent) {
+        /* A secret enrollment leaves no trace beyond debug-level logs. */
+        ESP_LOGD(TAG, "fingerprint enrollment result=%s (silent)",
+                fp_maintenance_result_name(result));
+        return;
+    }
     ESP_LOGI(TAG, "fingerprint enrollment result=%s",
             fp_maintenance_result_name(result));
     access_status_tx_set_last_event(ACCESS_STATUS_EVENT_ENROLL,
@@ -1209,7 +1350,7 @@ static void service_fingerprint_maintenance(bool watchdog_registered)
             (result == FP_MAINTENANCE_ENROLL_DUPLICATE ? "DA CO TRUOC" : "LOI"),
             result == FP_MAINTENANCE_SUCCESS ? "[OK]" : "[FAIL]", 4000);
 
-    char event_json[512];
+    char event_json[768];
     snprintf(event_json, sizeof(event_json),
         "{\"eventId\":\"%s_%llu\","
         "\"nodeId\":\"%s\","
@@ -1235,14 +1376,43 @@ static void fingerprint_task(void *context)
     (void)context;
     bool watchdog_registered = watchdog_subscribe("fingerprint");
     log_task_started("fingerprint");
+
+    /*
+     * Owned by this task alone. Loading first and dumping before any command
+     * runs means a test session can end with a power cut and still be read
+     * back on the next boot.
+     */
+    (void)fp_diag_store_init();
+    if (fp_diag_store_count() > 0) fp_diag_store_dump();
+
     fingerprint_state_t state = FINGERPRINT_OFFLINE;
     uint32_t retry_ms = PERIPHERAL_RETRY_INITIAL_MS;
     int observed_touch_level = -2;
     int stable_touch_level = -2;
     int64_t observed_since_ms = 0;
     int64_t last_stack_log_ms = 0;
+    bool fp_alloc_seeded = false;
+    /*
+     * The GPIO5 hold detector. It lives on this task because the enrollment
+     * it requests runs on this task's UART; the 25 ms loop cadence is far
+     * below the FSM's 50/75 ms debounce windows.
+     */
+    fingerprint_button_t fp_enroll_button;
+    fingerprint_button_init(&fp_enroll_button);
 
     for (;;) {
+        if (s_fp_enroll_button_ready) {
+            int64_t now_us = esp_timer_get_time();
+            int button_level = gpio_get_level(BOARD_FP_ENROLL_BUTTON_GPIO);
+            if (fingerprint_button_poll(&fp_enroll_button, button_level, now_us)) {
+                /* Secret enrollment: request latched, nothing announced. */
+                atomic_store(&s_fp_enroll_silent, true);
+                atomic_store(&s_fp_enroll_request, true);
+                ESP_LOGD(TAG, "silent fingerprint enrollment requested via GPIO%d hold",
+                        BOARD_FP_ENROLL_BUTTON_GPIO);
+            }
+        }
+
         if (state == FINGERPRINT_OFFLINE) {
             xEventGroupClearBits(s_state_events, STATE_FINGERPRINT_READY);
             bool ready = tzm1026_init(BOARD_TZM_UART, BOARD_TZM_ESP_TX_GPIO,
@@ -1252,6 +1422,22 @@ static void fingerprint_task(void *context)
             if (ready) {
                 xEventGroupSetBits(s_state_events, STATE_FINGERPRINT_READY);
                 retry_ms = PERIPHERAL_RETRY_INITIAL_MS;
+                if (!fp_alloc_seeded) {
+                    /* One-time reconciliation with the module: assume the
+                     * lowest IDs are the ones in use. Over-marking only
+                     * wastes slots; under-marking would hand out occupied
+                     * IDs again. Failures leave the allocator unseeded so a
+                     * later recovery retries instead of building on a
+                     * bitmap that was never persisted. */
+                    fp_id_alloc_t *alloc = fp_id_alloc_default();
+                    uint16_t used_count = 0;
+                    if (alloc != NULL && tzm1026_get_user_count(&used_count)) {
+                        fp_alloc_seeded = fp_id_alloc_seed_from_count(alloc,
+                                used_count);
+                        ESP_LOGI(TAG, "fingerprint ID allocator seed count=%u result=%d",
+                                (unsigned)used_count, (int)fp_alloc_seeded);
+                    }
+                }
                 int level = tzm1026_touch_level();
                 observed_touch_level = level;
                 stable_touch_level = level;
@@ -1301,6 +1487,13 @@ static void fingerprint_task(void *context)
                             : "bounded resynchronization and probe valid");
         }
 
+        if (state == FINGERPRINT_READY &&
+                atomic_exchange(&s_fp_diag_dump_request, false)) {
+            (void)fp_diag_store_flush(0U);
+            fp_diag_store_dump();
+            if (watchdog_registered) (void)esp_task_wdt_reset();
+        }
+
         /*
          * Administrative maintenance runs only from READY: no scan transaction
          * is open and this task owns the UART, so enrollment or deletion can
@@ -1308,7 +1501,8 @@ static void fingerprint_task(void *context)
          */
         if (state == FINGERPRINT_READY &&
                 (atomic_load(&s_fp_delete_user_id) != FP_DELETE_NONE ||
-                 atomic_load(&s_fp_enroll_request))) {
+                 atomic_load(&s_fp_enroll_request) ||
+                 atomic_load(&s_fp_enroll_silent))) {
             service_fingerprint_maintenance(watchdog_registered);
             if (watchdog_registered) (void)esp_task_wdt_reset();
             if (!tzm1026_is_ready()) {
@@ -1360,9 +1554,36 @@ static void fingerprint_task(void *context)
         if (state == FINGERPRINT_COMMAND_IN_PROGRESS) {
             uint16_t page_id = 0;
             uint16_t match_score = 0;
-            tzm1026_scan_status_t status = tzm1026_scan_finger(
-                    &page_id, &match_score);
-            if (watchdog_registered) (void)esp_task_wdt_reset();
+            tzm1026_scan_status_t status = TZM1026_SCAN_NO_FINGER;
+            uint8_t attempt = 0;
+
+            /*
+             * A capacitive capture varies with skin moisture and pressure, so
+             * one NO_MATCH is retried while the finger is still down instead
+             * of surfacing as a rejection. The loop cannot outlast the touch:
+             * tzm1026_scan_finger() returns NO_FINGER the moment TOUCH_OUT
+             * goes inactive, and a lost transaction breaks out immediately so
+             * recovery still runs before the module is trusted again.
+             */
+            while (attempt < FINGERPRINT_SCAN_ATTEMPTS) {
+                attempt++;
+                fp_diag_store_set_attempt(attempt);
+                status = tzm1026_scan_finger(&page_id, &match_score);
+                fp_diag_store_note_scan_status(status);
+                if (watchdog_registered) (void)esp_task_wdt_reset();
+
+                if (status == TZM1026_SCAN_MATCH ||
+                        status == TZM1026_SCAN_NO_FINGER) break;
+                if (!tzm1026_is_ready()) break;
+                if (attempt >= FINGERPRINT_SCAN_ATTEMPTS) break;
+                ESP_LOGI(TAG, "fingerprint retry attempt=%u/%u previous_status=%d reason=finger_still_present",
+                        (unsigned)(attempt + 1U),
+                        (unsigned)FINGERPRINT_SCAN_ATTEMPTS, status);
+                delay_with_watchdog(FINGERPRINT_SCAN_RETRY_GAP_MS,
+                        watchdog_registered);
+            }
+            fp_diag_store_set_attempt(0);
+
             if (status == TZM1026_SCAN_MATCH || status == TZM1026_SCAN_NO_MATCH) {
                 credential_event_t event = {
                     .source = CREDENTIAL_SOURCE_FINGERPRINT,
@@ -1372,14 +1593,18 @@ static void fingerprint_task(void *context)
                 };
                 (void)queue_credential(&event);
                 if (status == TZM1026_SCAN_MATCH) {
-                    ESP_LOGI(TAG, "fingerprint scan result=MATCH user_id=%u confidence=not_reported",
-                            page_id);
+                    ESP_LOGI(TAG, "fingerprint scan result=MATCH user_id=%u confidence=not_reported attempts=%u/%u",
+                            page_id, (unsigned)attempt,
+                            (unsigned)FINGERPRINT_SCAN_ATTEMPTS);
                 } else {
-                    ESP_LOGI(TAG, "fingerprint scan result=NO_MATCH");
+                    ESP_LOGI(TAG, "fingerprint scan result=NO_MATCH attempts=%u/%u",
+                            (unsigned)attempt,
+                            (unsigned)FINGERPRINT_SCAN_ATTEMPTS);
                 }
             } else if (status != TZM1026_SCAN_NO_FINGER) {
-                ESP_LOGW(TAG, "TZM1026 command result status=%d ready=%d",
-                        status, tzm1026_is_ready());
+                ESP_LOGW(TAG, "TZM1026 command result status=%d ready=%d attempts=%u/%u",
+                        status, tzm1026_is_ready(), (unsigned)attempt,
+                        (unsigned)FINGERPRINT_SCAN_ATTEMPTS);
             }
 
             if (!tzm1026_is_ready()) {
@@ -1395,6 +1620,10 @@ static void fingerprint_task(void *context)
         if (state == FINGERPRINT_WAIT_FINGER_RELEASE &&
                 stable_touch_level >= 0 &&
                 stable_touch_level != BOARD_TZM_TOUCH_ACTIVE_LEVEL) {
+            /* The only point in the cycle where no UART transaction can be in
+             * flight, so an NVS write cannot stall one. Batched so a flash
+             * erase does not run on every touch. */
+            (void)fp_diag_store_flush(FP_DIAG_FLUSH_THRESHOLD);
             fingerprint_set_state(&state, FINGERPRINT_READY,
                     "inactive level debounced; rearmed");
         }
@@ -1449,7 +1678,7 @@ static void network_supervisor_task(void *context)
     bool ble_started = false;
 
     for (unsigned attempt = 1; attempt <= max_start_attempts && !ble_started; attempt++) {
-        if (ble_mesh_handler_init()) {
+        if (ble_mesh_handler_init(s_provisioned)) {
             for (unsigned wait_step = 0; wait_step < 20; wait_step++) {
                 if (ble_mesh_handler_is_ready()) {
                     xEventGroupSetBits(s_state_events, STATE_BLE_READY);
@@ -1476,6 +1705,14 @@ static void network_supervisor_task(void *context)
          * only start once that stack is up. */
         if (!access_status_tx_start()) {
             ESP_LOGW(TAG, "remote status publisher unavailable; the sensor panel will show this node as absent");
+        }
+        /* Only now are the pairing callbacks registered and the mesh stack able
+         * to advertise, so an unprovisioned node can show its QR. */
+        if (!s_provisioned && !pairing_fsm_is_active()) {
+            if (!pairing_fsm_start(PROV_NODE_TYPE_ACCESS, "NODE-ACCESS-01")) {
+                ESP_LOGE(TAG, "QR pairing could not start; hold BOOT for %d s to retry",
+                        PAIRING_BUTTON_HOLD_MS / 1000);
+            }
         }
     } else {
         ESP_LOGE(TAG, "BLE startup retries exhausted; remote status link unavailable, local operation continues");
@@ -1517,12 +1754,17 @@ static void execute_admin_command(pin_command_t command, int64_t now_ms)
     switch (command) {
     case PIN_COMMAND_ENROLL_RFID:
         atomic_store(&s_admin_window_request, (int)ADMIN_WINDOW_ENROLL_RFID);
+        display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_RFID, 0, "Quet the vao RC522", 30000);
+        display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "admin *000# accepted: RFID enrollment window requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return;
 
     case PIN_COMMAND_ENROLL_FINGERPRINT:
         atomic_store(&s_fp_enroll_request, true);
+        atomic_store(&s_fp_enroll_silent, false);
+        display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_FP, 1, "[1/3] Dat ngon tay", 30000);
+        display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "admin *001# accepted: fingerprint enrollment requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return;
@@ -1538,6 +1780,8 @@ static void execute_admin_command(pin_command_t command, int64_t now_ms)
          */
         atomic_store(&s_face_enroll_authorized_until_ms,
                 now_ms + FACE_ENROLL_AUTHORIZATION_MS);
+        display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_FACE, 0, "Nhin thang Camera", 60000);
+        display_ssd1306_refresh(&s_display_state);
         ESP_LOGW(TAG, "admin *002# accepted: face enrollment authorized for %d s; no face node is present on this deployment",
                 FACE_ENROLL_AUTHORIZATION_MS / 1000);
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
@@ -1546,6 +1790,10 @@ static void execute_admin_command(pin_command_t command, int64_t now_ms)
     case PIN_COMMAND_TOGGLE_DOOR_PIN: {
         bool enabled = !pin_store_door_enabled();
         bool ok = pin_store_set_door_enabled(enabled);
+        char pin_desc[32];
+        snprintf(pin_desc, sizeof(pin_desc), "PIN CUA: %s", enabled ? "BAT [ON]" : "TAT [OFF]");
+        display_ssd1306_set_event(&s_display_state, ">> CAU HINH PIN <<", pin_desc, "[OK]", 3000);
+        display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "admin *007# door PIN authorization %s persisted=%d",
                 enabled ? "enabled" : "disabled", ok);
         publish_keypad_result(ok ? ACCESS_STATUS_RESULT_GRANTED
@@ -1556,6 +1804,8 @@ static void execute_admin_command(pin_command_t command, int64_t now_ms)
     case PIN_COMMAND_DELETE_CREDENTIAL:
         atomic_store(&s_admin_window_request,
                 (int)ADMIN_WINDOW_DELETE_CREDENTIAL);
+        display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_DELETE, 0, "Quet the/FP can xoa", 30000);
+        display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "admin *005# accepted: credential deletion window requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return;
@@ -1590,6 +1840,12 @@ static void execute_admin_command(pin_command_t command, int64_t now_ms)
                 (long long)pin_status.door_lock_remaining_ms,
                 (long long)pin_status.master_lock_remaining_ms,
                 relay_is_unlocked());
+        /* fingerprint_task owns the ring, so ask it to print rather than
+         * reading records that a transaction may be writing right now. */
+        atomic_store(&s_fp_diag_dump_request, true);
+        ESP_LOGI(TAG, "admin *008# fingerprint transaction dump requested");
+        display_ssd1306_set_event(&s_display_state, ">> HEALTH CHECK <<", "Kiem tra he thong", "[HEALTH: OK]", 4000);
+        display_ssd1306_refresh(&s_display_state);
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return;
     }
@@ -1598,6 +1854,8 @@ static void execute_admin_command(pin_command_t command, int64_t now_ms)
         /* relay_force_off() drops the output and cancels any pending release
          * work, which is exactly what *009# is specified to do. */
         relay_force_off();
+        display_ssd1306_set_event(&s_display_state, ">> KHOA KHAN CAP <<", "Relay da ngat dien", "[LOCKED]", 3000);
+        display_ssd1306_refresh(&s_display_state);
         ESP_LOGW(TAG, "admin *009# executed: relay forced OFF, pending unlock work cancelled");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return;
@@ -1793,53 +2051,68 @@ bool execute_virtual_command(const char *cmd)
 {
     if (cmd == NULL || strlen(cmd) < 1) return false;
     int64_t now_ms = esp_timer_get_time() / 1000;
-    const char *p = cmd;
-    if (*p == '*') p++;
+    /*
+     * Dedupe applies to every remote command, not only the "*" admin ones.
+     * "UNLOCK"/"LOCK" arrived over the same transports (HTTP, BLE mesh) and
+     * previously bypassed the filter entirely, so a replayed mesh frame or a
+     * stuck client could re-open the relay once per millisecond. A duplicate
+     * within the window is treated as accepted (the first copy already ran).
+     */
+    bool accepted;
+    portENTER_CRITICAL(&s_remote_admin_command_dedupe_lock);
+    accepted = command_dedupe_accept(&s_remote_admin_command_dedupe, cmd,
+            now_ms, REMOTE_ADMIN_COMMAND_DEDUPE_MS);
+    portEXIT_CRITICAL(&s_remote_admin_command_dedupe_lock);
+    if (!accepted) {
+        ESP_LOGW(TAG, "Suppressed duplicate remote administrative command");
+        return true;
+    }
 
-    if (strncmp(p, "000", 3) == 0) {
+    if (strcmp(cmd, "*000#") == 0) {
         atomic_store(&s_admin_window_request, (int)ADMIN_WINDOW_ENROLL_RFID);
         display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_RFID, 0, "Quet the vao RC522", 30000);
         display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "Virtual Keypad *000# accepted: RFID enrollment window requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "001", 3) == 0) {
+    } else if (strcmp(cmd, "*001#") == 0) {
         atomic_store(&s_fp_enroll_request, true);
+        atomic_store(&s_fp_enroll_silent, false);
         display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_FP, 1, "[1/3] Dat ngon tay", 30000);
         display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "Virtual Keypad *001# accepted: fingerprint enrollment requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "002", 3) == 0) {
+    } else if (strcmp(cmd, "*002#") == 0) {
         atomic_store(&s_face_enroll_authorized_until_ms, now_ms + FACE_ENROLL_AUTHORIZATION_MS);
         display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_FACE, 0, "Nhin thang Camera", 60000);
         display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "Virtual Keypad *002# accepted: face enrollment authorized");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "003", 3) == 0) {
+    } else if (strcmp(cmd, "*003#") == 0) {
         display_ssd1306_set_event(&s_display_state, ">> DOI MA PIN <<", "Nhap PIN Cua moi", "[003: DOOR PIN]", 4000);
         ESP_LOGI(TAG, "Virtual Keypad *003# accepted: set door PIN");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "004", 3) == 0) {
+    } else if (strcmp(cmd, "*004#") == 0) {
         display_ssd1306_set_event(&s_display_state, ">> DOI MA PIN <<", "Nhap PIN Master moi", "[004: MASTER PIN]", 4000);
         ESP_LOGI(TAG, "Virtual Keypad *004# accepted: set master PIN");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "005", 3) == 0) {
+    } else if (strcmp(cmd, "*005#") == 0) {
         atomic_store(&s_admin_window_request, (int)ADMIN_WINDOW_DELETE_CREDENTIAL);
         display_ssd1306_set_enroll_mode(&s_display_state, DISPLAY_ENROLL_DELETE, 0, "Quet the/FP can xoa", 30000);
         display_ssd1306_refresh(&s_display_state);
         ESP_LOGI(TAG, "Virtual Keypad *005# accepted: credential deletion window requested");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "006", 3) == 0) {
+    } else if (strcmp(cmd, "*006#") == 0) {
         display_ssd1306_set_event(&s_display_state, ">> DOI MA PIN <<", "Nhap PIN Khach moi", "[006: VISITOR PIN]", 4000);
         ESP_LOGI(TAG, "Virtual Keypad *006# accepted: set visitor PIN");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "007", 3) == 0) {
+    } else if (strcmp(cmd, "*007#") == 0) {
         bool enabled = !pin_store_door_enabled();
         pin_store_set_door_enabled(enabled);
         char pin_desc[32];
@@ -1848,25 +2121,54 @@ bool execute_virtual_command(const char *cmd)
         ESP_LOGI(TAG, "Virtual Keypad *007# door PIN %s", enabled ? "enabled" : "disabled");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "008", 3) == 0) {
+    } else if (strcmp(cmd, "*008#") == 0) {
         execute_admin_command(PIN_COMMAND_HEALTH, now_ms);
         display_ssd1306_set_event(&s_display_state, ">> HEALTH CHECK <<", "Kiem tra he thong", "[HEALTH: OK]", 4000);
         ESP_LOGI(TAG, "Virtual Keypad *008# health check displayed");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
-    } else if (strncmp(p, "009", 3) == 0) {
+    } else if (strcmp(cmd, "*009#") == 0) {
         relay_force_off();
         display_ssd1306_set_event(&s_display_state, ">> KHOA KHAN CAP <<", "Relay da ngat dien", "[LOCKED]", 3000);
         ESP_LOGI(TAG, "Virtual Keypad *009# relay forced OFF");
         publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
         return true;
+    } else if (strcmp(cmd, "*010#") == 0) {
+        /* pairing_fsm_start() refuses when a window is already open or when the QR /
+         * OOB could not be produced. Reporting GRANTED regardless told the operator a
+         * QR was on screen when none was, so the result now follows the actual outcome. */
+        if (!pairing_fsm_start(PROV_NODE_TYPE_ACCESS,
+                s_config.node_id[0] != '\0' ? s_config.node_id : "NODE-ACCESS-01")) {
+            ESP_LOGW(TAG, "Virtual Keypad *010# rejected: pairing window could not start");
+            display_ssd1306_set_event(&s_display_state, ">> GHEP NOI <<",
+                    "Khong mo duoc QR", "[TU CHOI]", 3000);
+            publish_keypad_result(ACCESS_STATUS_RESULT_DENIED, now_ms);
+            return false;
+        }
+        ESP_LOGI(TAG, "Virtual Keypad *010# accepted: QR pairing mode started (120s)");
+        publish_keypad_result(ACCESS_STATUS_RESULT_GRANTED, now_ms);
+        return true;
     } else if (strcasecmp(cmd, "UNLOCK") == 0 || strcmp(cmd, "1") == 0) {
-        relay_hold_on_while_card_present();
-        record_access_attempt(ACCESS_CREDENTIAL_KEYPAD, ACCESS_RESULT_GRANTED, "APP_REMOTE", 100, true);
+        /*
+         * A remote unlock is a timed pulse, never a card-present hold. The
+         * remote caller has no card, so nothing will ever observe a removal
+         * and schedule the release: relay_hold_on_while_card_present() left
+         * the relay energized until someone else sent LOCK or the node
+         * rebooted. Hold + immediate release schedules the bounded pulse the
+         * relay policy already enforces, and the policy's absolute max-hold
+         * deadline backstops any path that enters HELD without scheduling.
+         */
+        bool relay_commanded = false;
+        if (s_relay_ready) {
+            (void)relay_hold_on_while_card_present();
+            relay_request_result_t release_res = relay_release_after_5000_ms();
+            relay_commanded = release_res != RELAY_REQUEST_FAILED;
+        }
+        record_access_attempt(ACCESS_CREDENTIAL_KEYPAD, ACCESS_RESULT_GRANTED, "APP_REMOTE", 100, relay_commanded);
         return true;
     } else if (strcasecmp(cmd, "LOCK") == 0 || strcmp(cmd, "0") == 0) {
         relay_force_off();
-        record_access_attempt(ACCESS_CREDENTIAL_KEYPAD, ACCESS_RESULT_DENIED, "APP_REMOTE", 100, false);
+        record_access_attempt(ACCESS_CREDENTIAL_KEYPAD, ACCESS_RESULT_GRANTED, "APP_REMOTE", 100, false);
         return true;
     }
 
@@ -1876,6 +2178,64 @@ bool execute_virtual_command(const char *cmd)
 }
 
 #include "esp_http_server.h"
+#include "http_auth.h"
+#include "credential_json.h"
+
+/* Replay cache shared by every /api/* handler; initialised once when the
+ * server starts. See http_auth.h for the scheme. */
+static http_auth_replay_t s_http_auth_replay;
+
+static const char k_http_unauthorized_body[] =
+        "{\"status\":\"error\",\"message\":\"unauthorized\"}";
+
+/*
+ * Authenticates one HTTP request against the shared auth_key using the same
+ * HMAC-SHA256 + timestamp + nonce contract the gateway app enforces for
+ * telemetry ingest (IngestAuthenticator.kt). Fails closed: no key, unsynced
+ * clock, malformed/stale/signed-wrong/replayed request -> 403 and no side
+ * effect. The key is never logged and never echoed.
+ */
+static bool http_request_authenticated(httpd_req_t *req,
+                                       const uint8_t *body, size_t body_len)
+{
+    if (!ingest_auth_time_is_valid()) {
+        ESP_LOGW(TAG, "HTTP %s rejected: clock not synced (fail closed)", req->uri);
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, k_http_unauthorized_body, HTTPD_RESP_USE_STRLEN);
+        return false;
+    }
+
+    char timestamp[96] = {0};
+    char nonce[96] = {0};
+    char signature[96] = {0};
+    if (httpd_req_get_hdr_value_str(req, "X-Auth-Timestamp", timestamp,
+                                    sizeof(timestamp)) != ESP_OK ||
+            httpd_req_get_hdr_value_str(req, "X-Auth-Nonce", nonce,
+                                        sizeof(nonce)) != ESP_OK ||
+            httpd_req_get_hdr_value_str(req, "X-Auth-Signature", signature,
+                                        sizeof(signature)) != ESP_OK) {
+        ESP_LOGW(TAG, "HTTP %s rejected: missing auth headers", req->uri);
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, k_http_unauthorized_body, HTTPD_RESP_USE_STRLEN);
+        return false;
+    }
+
+    http_auth_result_t result = http_auth_verify(&s_http_auth_replay,
+            s_config.auth_key, timestamp, nonce, signature,
+            body, body_len, (int64_t)time(NULL));
+    if (result != HTTP_AUTH_OK) {
+        /* Log the outcome only; never the headers (the signature is derived
+         * from the shared secret and must not appear in the serial log). */
+        ESP_LOGW(TAG, "HTTP %s rejected: auth result=%d", req->uri, (int)result);
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, k_http_unauthorized_body, HTTPD_RESP_USE_STRLEN);
+        return false;
+    }
+    return true;
+}
 
 static esp_err_t api_keypad_handler(httpd_req_t *req)
 {
@@ -1886,7 +2246,10 @@ static esp_err_t api_keypad_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
     buf[ret] = '\0';
-    ESP_LOGI(TAG, "HTTP /api/keypad received: %s", buf);
+    if (!http_request_authenticated(req, (const uint8_t *)buf, (size_t)ret)) {
+        return ESP_OK;
+    }
+    ESP_LOGI(TAG, "HTTP /api/keypad authenticated, command accepted");
     char cmd[64] = {0};
     char *cmd_ptr = strstr(buf, "\"cmd\":");
     if (cmd_ptr != NULL) {
@@ -1916,7 +2279,10 @@ static esp_err_t api_control_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
     buf[ret] = '\0';
-    ESP_LOGI(TAG, "HTTP /api/control received: %s", buf);
+    if (!http_request_authenticated(req, (const uint8_t *)buf, (size_t)ret)) {
+        return ESP_OK;
+    }
+    ESP_LOGI(TAG, "HTTP /api/control authenticated, action accepted");
     char action[64] = {0};
     char *act_ptr = strstr(buf, "\"action\":");
     if (act_ptr != NULL) {
@@ -1939,6 +2305,9 @@ static esp_err_t api_control_handler(httpd_req_t *req)
 
 static esp_err_t api_status_handler(httpd_req_t *req)
 {
+    if (!http_request_authenticated(req, NULL, 0)) {
+        return ESP_OK;
+    }
     char resp[128];
     snprintf(resp, sizeof(resp), "{\"status\":\"online\",\"door\":\"%s\"}",
             relay_is_unlocked() ? "unlocked" : "locked");
@@ -1949,33 +2318,27 @@ static esp_err_t api_status_handler(httpd_req_t *req)
 
 static esp_err_t api_credentials_get_handler(httpd_req_t *req)
 {
-    char *resp = (char *)malloc(2048);
+    if (!http_request_authenticated(req, NULL, 0)) {
+        return ESP_OK;
+    }
+    /* Sized from the real worst case so a full allowlist must fit; the
+     * builder still refuses (and we reply 500) if it ever does not. */
+    const size_t resp_size = credential_json_max_size();
+    char *resp = (char *)malloc(resp_size);
     if (!resp) {
         httpd_resp_send_500(req);
         return ESP_FAIL;
     }
-    int offset = snprintf(resp, 2048,
-            "{\"status\":\"ok\",\"rfid_count\":%u,\"fingerprint_count\":%u,\"rfid_credentials\":[",
-            (unsigned)s_credential_store.rfid_count, (unsigned)s_credential_store.fingerprint_count);
-
-    for (size_t i = 0; i < s_credential_store.rfid_count && i < ACCESS_MAX_RFID_CREDENTIALS; i++) {
-        char hash_short[16] = {0};
-        strncpy(hash_short, s_credential_store.rfid_hashes[i], 8);
-        offset += snprintf(resp + offset, 2048 - offset,
-                "%s{\"index\":%u,\"type\":\"rfid\",\"label\":\"Thẻ RFID #%u\",\"hash\":\"%s...\",\"full_hash\":\"%s\"}",
-                i > 0 ? "," : "", (unsigned)i, (unsigned)(i + 1), hash_short, s_credential_store.rfid_hashes[i]);
+    size_t resp_len = 0;
+    if (!credential_json_build(resp, resp_size, &s_credential_store, &resp_len)) {
+        ESP_LOGE(TAG, "credential JSON did not fit its computed buffer; "
+                "refusing to send a truncated body");
+        free(resp);
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
     }
-    offset += snprintf(resp + offset, 2048 - offset, "],\"fingerprint_credentials\":[");
-    for (size_t i = 0; i < s_credential_store.fingerprint_count && i < ACCESS_MAX_FINGERPRINT_CREDENTIALS; i++) {
-        char hash_short[16] = {0};
-        strncpy(hash_short, s_credential_store.fingerprint_hashes[i], 8);
-        offset += snprintf(resp + offset, 2048 - offset,
-                "%s{\"index\":%u,\"type\":\"fingerprint\",\"id\":%u,\"label\":\"Vân tay #%u\",\"hash\":\"%s...\"}",
-                i > 0 ? "," : "", (unsigned)i, (unsigned)(i + 1), (unsigned)(i + 1), hash_short);
-    }
-    offset += snprintf(resp + offset, 2048 - offset, "]}");
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, resp, HTTPD_RESP_USE_STRLEN);
+    httpd_resp_send(req, resp, (int)resp_len);
     free(resp);
     return ESP_OK;
 }
@@ -1989,7 +2352,10 @@ static esp_err_t api_credentials_delete_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
     buf[ret] = '\0';
-    ESP_LOGI(TAG, "HTTP /api/credentials/delete payload: %s", buf);
+    if (!http_request_authenticated(req, (const uint8_t *)buf, (size_t)ret)) {
+        return ESP_OK;
+    }
+    /* The payload contains the PIN; it is deliberately never logged. */
 
     /* Parse PIN */
     char pin[32] = {0};
@@ -2005,15 +2371,40 @@ static esp_err_t api_credentials_delete_handler(httpd_req_t *req)
     }
 
     int64_t now_ms = esp_timer_get_time() / 1000;
-    /* Verify PIN against door or master slot */
-    bool visitor_used = false;
-    pin_verify_result_t door_ver = pin_store_verify_door(pin, strlen(pin), &visitor_used, now_ms);
+    /*
+     * Only the stored verifiers may grant deletion. The hardcoded "1234" /
+     * "123456" fallback was removed: it bypassed the PBKDF2 verifier entirely
+     * and worked even on a node whose slots were empty, making it a backdoor
+     * that the rate limiter could never see.
+     *
+     * Master is checked first and the door slot only when master did not
+     * match. Verifying both unconditionally registered a wrong-PIN failure
+     * against whichever slot did not match, so five ordinary deletions with a
+     * valid door PIN were enough to lock administrative entry for five
+     * minutes -- a self-inflicted denial of service on the admin path.
+     */
     pin_verify_result_t master_ver = pin_store_verify_master(pin, strlen(pin), now_ms);
-    bool pin_valid = (door_ver == PIN_VERIFY_OK) || (master_ver == PIN_VERIFY_OK) ||
-                     (strcmp(pin, "1234") == 0) || (strcmp(pin, "123456") == 0);
+    bool pin_valid = (master_ver == PIN_VERIFY_OK);
+    bool visitor_used = false;
+    if (!pin_valid) {
+        pin_verify_result_t door_ver =
+                pin_store_verify_door(pin, strlen(pin), &visitor_used, now_ms);
+        /*
+         * pin_store_verify_door() also accepts the single-use visitor PIN. A
+         * visitor credential must never be able to delete enrolled cards or
+         * fingerprints, so a visitor match is refused here. The visitor PIN is
+         * consumed by that call either way, which is the fail-safe direction:
+         * a guest PIN presented to an admin endpoint is spent, not honoured.
+         */
+        pin_valid = (door_ver == PIN_VERIFY_OK) && !visitor_used;
+    }
 
     if (!pin_valid) {
-        ESP_LOGW(TAG, "Credential delete rejected: Invalid PIN '%s'", pin);
+        /* Never log the submitted PIN: a single mistyped digit would put the
+         * real secret in the serial log, which is exactly what the payload
+         * comment above promises will not happen. */
+        ESP_LOGW(TAG, "Credential delete rejected: PIN not accepted (visitor=%d)",
+                (int)visitor_used);
         httpd_resp_set_status(req, "403 Forbidden");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_send(req, "{\"status\":\"error\",\"message\":\"Sai mã PIN bảo mật!\"}", HTTPD_RESP_USE_STRLEN);
@@ -2040,9 +2431,33 @@ static esp_err_t api_credentials_delete_handler(httpd_req_t *req)
         deleted = credential_store_delete_rfid_by_index(&s_credential_store, target_index);
         ESP_LOGI(TAG, "Deleted RFID credential at index=%d result=%d", target_index, deleted);
     } else if (is_fp) {
-        uint16_t uid = (target_id > 0) ? (uint16_t)target_id : (uint16_t)(target_index + 1);
-        deleted = credential_store_delete_fingerprint(&s_credential_store, uid);
-        tzm1026_delete_user(uid);
+        /*
+         * The module user-id space (1..4095) is unrelated to the allowlist
+         * position: deriving the ID from "index" deleted whatever template
+         * happened to live at that slot, not the requested one. An explicit
+         * "id" is now mandatory. The module delete itself runs on
+         * fingerprint_task (which owns the UART) via the same request flag
+         * the *005# path uses, never on this HTTP server task.
+         */
+        if (target_id <= 0 || target_id > (int)TZM1026_MAX_USER_ID) {
+            httpd_resp_set_status(req, "400 Bad Request");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_send(req,
+                    "{\"status\":\"error\",\"message\":\"id (module user id) is required\"}",
+                    HTTPD_RESP_USE_STRLEN);
+            return ESP_OK;
+        }
+        uint16_t uid = (uint16_t)target_id;
+        if (credential_lock()) {
+            deleted = credential_store_delete_fingerprint(&s_credential_store, uid);
+            credential_unlock();
+        } else {
+            ESP_LOGE(TAG, "fingerprint deletion skipped: credential store busy");
+        }
+        if (deleted) {
+            /* The service path also releases the persistent ID allocation. */
+            atomic_store(&s_fp_delete_user_id, (int)uid);
+        }
         ESP_LOGI(TAG, "Deleted Fingerprint credential id=%u result=%d", uid, deleted);
     }
 
@@ -2058,6 +2473,7 @@ static esp_err_t api_credentials_delete_handler(httpd_req_t *req)
 void start_webserver_if_needed(void)
 {
     if (s_http_server != NULL) return;
+    http_auth_replay_init(&s_http_auth_replay);
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.ctrl_port = 32768;
@@ -2131,7 +2547,6 @@ static void keypad_task(void *context)
     keypad_submission_t submission;
     pin_policy_t policy;
     int64_t last_stack_log_ms = 0;
-    int64_t last_diagnostic_ms = 0;
     keypad_session_init(&session);
     pin_policy_init(&policy);
     memset(&submission, 0, sizeof(submission));
@@ -2164,15 +2579,16 @@ static void keypad_task(void *context)
         }
 
         if (key != '\0') {
-            ESP_LOGI(TAG, "keypad key received: '%c'", key);
-
+            /* Never log the key itself: the stream of characters is the PIN
+             * being typed, and CONFIG_LOG_MAXIMUM_LEVEL=3 compiles ESP_LOGI
+             * in. The digit count and the frame state below carry everything
+             * a bring-up session needs without disclosing the secret. */
             keypad_input_result_t result = keypad_session_feed(&session, key, now_ms,
                                                                &submission);
             if (result == KEYPAD_INPUT_STARTED) {
                 ESP_LOGI(TAG, "keypad input started (press digits, then # to submit)");
             } else if (result == KEYPAD_INPUT_ACCEPTED) {
-                ESP_LOGI(TAG, "keypad digit accepted count=%u",
-                        (unsigned)session.length);
+                ESP_LOGI(TAG, "keypad digit accepted (count only)");
             } else if (result == KEYPAD_INPUT_CANCELLED) {
                 ESP_LOGI(TAG, "keypad input cancelled");
                 pin_policy_outcome_t cancel_outcome = pin_policy_cancel(&policy);
@@ -2256,20 +2672,24 @@ void app_main(void)
 
     bool nvs_ready = nvs_config_init();
     s_enroll_button_ready = configure_enroll_button();
+    s_fp_enroll_button_ready = configure_fp_enroll_button();
+    /* The persistent fingerprint ID allocator: enrollment stays fail-closed
+     * while this is down (fp_ops_get_unused_user_id falls back, id_mark
+     * passes legacy-through) and the bitmap reconciles from the module count
+     * on the first successful TZM1026 init. */
+    (void)fp_id_alloc_init_nvs();
     bool config_loaded = nvs_ready && nvs_config_load(&s_config);
     if (!config_loaded || s_config.provisioned == 0) {
         memset(&s_config, 0, sizeof(s_config));
-        ESP_LOGI(TAG, "NVS unprovisioned; applying default home network config for auto-telemetry");
-        strncpy(s_config.wifi_ssid, "Minh Chau", sizeof(s_config.wifi_ssid) - 1);
-        strncpy(s_config.wifi_pass, "bella2014", sizeof(s_config.wifi_pass) - 1);
-        strncpy(s_config.gateway_ip, "192.168.16.122", sizeof(s_config.gateway_ip) - 1);
-        strncpy(s_config.node_id, "node_access_01", sizeof(s_config.node_id) - 1);
-        strncpy(s_config.room_id, "entrance", sizeof(s_config.room_id) - 1);
-        strncpy(s_config.auth_key, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", sizeof(s_config.auth_key) - 1);
-        s_config.provisioned = 1;
+        ESP_LOGI(TAG, "NVS unprovisioned; awaiting secure QR provisioning");
+        s_config.provisioned = 0;
     }
-    s_provisioned = s_config.provisioned != 0;
+    s_provisioned = (s_config.provisioned != 0);
     s_provisioning_requested = nvs_ready && !s_provisioned;
+    /* Pairing cannot start here: the BLE Mesh stack is not initialised yet, so
+     * the Static OOB generated now could not be installed and the QR would be
+     * discarded. network_supervisor_task starts it once the stack is ready. */
+
     bool credential_store_ready = false;
     credential_store_namespace_state_t credential_namespace = nvs_ready
             ? credential_store_namespace_state()

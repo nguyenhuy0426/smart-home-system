@@ -16,17 +16,25 @@ CONFIG_BLE_MESH=y
 CONFIG_BLE_MESH_NODE=y
 CONFIG_BLE_MESH_PROV=y
 CONFIG_BLE_MESH_PB_ADV=y
-# CONFIG_BLE_MESH_PB_GATT is not set
+# PB-GATT is mandatory, not optional. The AOSP gateway provisions through the
+# Nordic Android Mesh SDK, which is a PB-GATT/Proxy-only provisioner: it
+# discovers a node by the Mesh Provisioning Service (0x1827) service data that
+# carries the 16-byte device UUID, then runs the whole provisioning exchange over
+# a GATT link. A PB-ADV-only build advertises the Unprovisioned Device Beacon
+# (AD type 0x2B), which carries no 16-bit service UUID at all, so the gateway's
+# ScanFilter can never match it and QR pairing silently never starts.
+CONFIG_BLE_MESH_PB_GATT=y
 CONFIG_BLE_MESH_SETTINGS=y
 CONFIG_BLE_MESH_TX_SEG_MSG_COUNT=10
 CONFIG_BLE_MESH_RX_SEG_MSG_COUNT=10
 CONFIG_BLE_MESH_CFG_CLI=y
 
-# Status link to the sensor node's panel. The mesh stack's BLE advertising
-# coexistence API (esp_ble_mesh_ble_api.h) carries one manufacturer-specific
-# AD structure per status update alongside mesh traffic on the same controller.
-# Without this the access_status_tx module fails the build on purpose rather
-# than silently never advertising.
+# The status link to the sensor node's panel is NOT raw BLE advertising:
+# access_status_tx.c publishes through ble_mesh_handler_publish_access_status(),
+# i.e. a vendor-model message on group 0xC001. It therefore needs no BLE adv
+# coexistence. (An earlier comment here claimed the build would fail without
+# this symbol -- it does not, and never did once the module moved to the mesh
+# vendor model.)
 # CONFIG_BLE_MESH_SUPPORT_BLE_ADV is not set
 
 # App requirements
@@ -39,6 +47,9 @@ CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
 # module; the existing board/driver configuration is active-high.
 CONFIG_ACCESS_RELAY_ACTIVE_LEVEL=1
 CONFIG_ACCESS_RELAY_UNLOCK_PULSE_MS=5000
-# CONFIG_ACCESS_TZM1026_HEX_LOG is not set
+CONFIG_ACCESS_TZM1026_HEX_LOG=y
 CONFIG_ACCESS_KEYPAD_DIAGNOSTIC_LOG=y
 CONFIG_ACCESS_TZM1026_FD_Q3_ZERO_COMPAT=y
+CONFIG_ACCESS_FINGERPRINT_SCAN_ATTEMPTS=3
+CONFIG_ACCESS_FINGERPRINT_SCAN_RETRY_GAP_MS=150
+CONFIG_ACCESS_FP_DIAG_LOG=y

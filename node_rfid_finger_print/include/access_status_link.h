@@ -8,7 +8,8 @@
  * ------------
  * Transport: Bluetooth Mesh Vendor Model (CID 0x02E5, Model ID 0x0001)
  * Group Address: 0xC001
- * Opcode: ESP_BLE_MESH_MODEL_OP_3(0x04, 0x02E5)
+ * Opcode: ESP_BLE_MESH_MODEL_OP_3(0x0B, 0x02E5)
+ *   (was 0x04, which collided with RELAY_CTRL -- see mesh_vendor_opcodes.h)
  *
  * The RFID/Access node publishes status snapshots to group 0xC001.
  * The Sensor node subscribes to group 0xC001 and receives vendor model messages.
@@ -47,11 +48,11 @@
  * 256 s, so a long-running node is never rendered as freshly booted. */
 #define ACCESS_STATUS_LINK_UPTIME_MAX_S 255U
 
-#ifndef ESP_BLE_MESH_MODEL_OP_3
-#define ESP_BLE_MESH_MODEL_OP_3(b0, cid) ((((b0) << 16) | 0xC00000) | (cid))
-#endif
-#define ESP_BLE_MESH_VND_MODEL_OP_ACCESS_STATUS  ESP_BLE_MESH_MODEL_OP_3(0x04, 0x02E5)
-#define ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_ACT     ESP_BLE_MESH_MODEL_OP_3(0x03, 0x02E5)
+/* Opcode numbers live in one registry so they cannot drift apart again. */
+#include "mesh_vendor_opcodes.h"
+
+#define ESP_BLE_MESH_VND_MODEL_OP_ACCESS_STATUS  MESH_VND_OP(MESH_VND_OP_B0_ACCESS_STATUS)
+#define ESP_BLE_MESH_VND_MODEL_OP_KEYPAD_ACT     MESH_VND_OP(MESH_VND_OP_B0_KEYPAD_ACT)
 
 typedef enum {
     ACCESS_STATUS_MODULE_OFFLINE = 0,

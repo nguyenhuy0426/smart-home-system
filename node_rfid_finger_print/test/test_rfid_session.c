@@ -415,6 +415,79 @@ static void test_errors_during_post_removal_hold_cannot_leave_relay_on(void)
     assert(simulation.relay_off_transitions == 1U);
 }
 
+static void test_remote_hold_without_release_is_bounded(void)
+{
+    relay_policy_t policy;
+    relay_policy_init(&policy, RFID_SESSION_POST_REMOVAL_HOLD_US);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_HOLD_ON_WHILE_CARD_PRESENT, 0) ==
+            RELAY_POLICY_TRANSITION_ON);
+    assert(policy.mode == RELAY_POLICY_HELD);
+
+    /* Just inside the cap: still HELD, and a release request at 29.9 s
+     * still resolves through the normal delay path afterwards. */
+    assert(relay_policy_tick(&policy,
+            RELAY_POLICY_MAX_HOLD_US - 100000LL) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_HELD);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_RELEASE_AFTER_DELAY,
+            RELAY_POLICY_MAX_HOLD_US - 100000LL) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_RELEASE_PENDING);
+    assert(relay_policy_tick(&policy,
+            RELAY_POLICY_MAX_HOLD_US - 100000LL +
+                    RFID_SESSION_POST_REMOVAL_HOLD_US) ==
+            RELAY_POLICY_TRANSITION_OFF);
+    assert(policy.mode == RELAY_POLICY_OFF);
+
+    /* Exactly at the cap: a fresh policy with no release must be forced
+     * OFF by the tick itself. */
+    relay_policy_init(&policy, RFID_SESSION_POST_REMOVAL_HOLD_US);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_HOLD_ON_WHILE_CARD_PRESENT, 0) ==
+            RELAY_POLICY_TRANSITION_ON);
+    assert(relay_policy_tick(&policy, RELAY_POLICY_MAX_HOLD_US) ==
+            RELAY_POLICY_TRANSITION_OFF);
+    assert(policy.mode == RELAY_POLICY_OFF);
+
+    /* After the cap fired, a stale RELEASE must not re-energize the
+     * output, and a new HOLD starts a fresh deadline. */
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_RELEASE_AFTER_DELAY,
+            RELAY_POLICY_MAX_HOLD_US + 1000000LL) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_OFF);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_HOLD_ON_WHILE_CARD_PRESENT,
+            RELAY_POLICY_MAX_HOLD_US + 2000000LL) ==
+            RELAY_POLICY_TRANSITION_ON);
+    assert(policy.mode == RELAY_POLICY_HELD);
+    assert(relay_policy_tick(&policy,
+            RELAY_POLICY_MAX_HOLD_US + 2000000LL - 100000LL) ==
+            RELAY_POLICY_TRANSITION_NONE);
+    assert(relay_policy_tick(&policy,
+            RELAY_POLICY_MAX_HOLD_US + 2000000LL +
+                    RELAY_POLICY_MAX_HOLD_US) ==
+            RELAY_POLICY_TRANSITION_OFF);
+}
+
+static void test_rehold_does_not_extend_deadline(void)
+{
+    relay_policy_t policy;
+    relay_policy_init(&policy, RFID_SESSION_POST_REMOVAL_HOLD_US);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_HOLD_ON_WHILE_CARD_PRESENT, 0) ==
+            RELAY_POLICY_TRANSITION_ON);
+    assert(relay_policy_apply(&policy,
+            RELAY_POLICY_COMMAND_HOLD_ON_WHILE_CARD_PRESENT,
+            20LL * 1000000LL) == RELAY_POLICY_TRANSITION_NONE);
+    assert(policy.mode == RELAY_POLICY_HELD);
+    assert(relay_policy_tick(&policy, 30LL * 1000000LL) ==
+            RELAY_POLICY_TRANSITION_OFF);
+    assert(policy.mode == RELAY_POLICY_OFF);
+}
+
 int main(void)
 {
     test_authorized_card_one_session_and_exact_timing();
@@ -429,6 +502,8 @@ int main(void)
     test_long_uptime_uses_64_bit_elapsed_time();
     test_invalid_uid_fails_off_and_recovers();
     test_relay_commands_are_idempotent();
+    test_remote_hold_without_release_is_bounded();
+    test_rehold_does_not_extend_deadline();
     test_errors_during_post_removal_hold_cannot_leave_relay_on();
     puts("rfid_session_tests: all tests passed");
     return 0;

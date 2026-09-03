@@ -3,7 +3,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "mbedtls/md.h"
+#include "psa/crypto.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -32,8 +32,6 @@ typedef struct {
 static const pin_slot_keys_t s_slot_keys[] = {
     [PIN_SLOT_DOOR]    = {"d_salt", "d_ver", "d_fail", "d_gen"},
     [PIN_SLOT_MASTER]  = {"m_salt", "m_ver", "m_fail", "m_gen"},
-    /* The visitor slot shares the door lockout: a visitor attempt is a door
-     * attempt as far as rate limiting is concerned. */
     [PIN_SLOT_VISITOR] = {"v_salt", "v_ver", "d_fail", "d_gen"},
 };
 
@@ -74,49 +72,71 @@ static int64_t lock_duration_ms(size_t index, uint8_t generation)
 }
 
 /*
- * PBKDF2-HMAC-SHA256 with one output block, built directly on the mbedtls HMAC
- * primitives that this project already uses for ingest signing. RFC 8018
- * section 5.2: T_1 = U_1 xor U_2 ... xor U_c, U_1 = PRF(P, S || INT(1)).
+ * PBKDF2-HMAC-SHA256 with one output block, built directly on PSA Crypto HMAC.
+ * RFC 8018 section 5.2: T_1 = U_1 xor U_2 ... xor U_c, U_1 = PRF(P, S || INT(1)).
  */
 static bool pbkdf2_hmac_sha256(const uint8_t *password, size_t password_length,
                                const uint8_t *salt, size_t salt_length,
                                uint32_t iterations, uint8_t *out,
                                size_t out_length)
 {
-    if (out_length != PIN_STORE_VERIFIER_SIZE) return false;
-    const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    if (info == NULL) return false;
+    if (out_length != PIN_STORE_VERIFIER_SIZE || password == NULL || salt == NULL || iterations == 0) return false;
 
-    mbedtls_md_context_t context;
+    psa_status_t status = psa_crypto_init();
+    if (status != PSA_SUCCESS) return false;
+
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t key_id = 0;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attributes, password_length * 8);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+
+    status = psa_import_key(&attributes, password, password_length, &key_id);
+    psa_reset_key_attributes(&attributes);
+    if (status != PSA_SUCCESS) return false;
+
     uint8_t block[PIN_STORE_VERIFIER_SIZE];
     uint8_t accumulator[PIN_STORE_VERIFIER_SIZE];
-    const uint8_t counter[4] = {0x00, 0x00, 0x00, 0x01};
-    bool ok = false;
+    uint8_t msg[64 + 4];
+    if (salt_length > 64) {
+        psa_destroy_key(key_id);
+        return false;
+    }
+    memcpy(msg, salt, salt_length);
+    msg[salt_length] = 0x00;
+    msg[salt_length + 1] = 0x00;
+    msg[salt_length + 2] = 0x00;
+    msg[salt_length + 3] = 0x01;
 
-    mbedtls_md_init(&context);
-    if (mbedtls_md_setup(&context, info, 1) != 0) goto cleanup;
-    if (mbedtls_md_hmac_starts(&context, password, password_length) != 0) goto cleanup;
-    if (mbedtls_md_hmac_update(&context, salt, salt_length) != 0) goto cleanup;
-    if (mbedtls_md_hmac_update(&context, counter, sizeof(counter)) != 0) goto cleanup;
-    if (mbedtls_md_hmac_finish(&context, block) != 0) goto cleanup;
+    size_t out_len = 0;
+    status = psa_mac_compute(key_id, PSA_ALG_HMAC(PSA_ALG_SHA_256),
+                             msg, salt_length + 4,
+                             block, sizeof(block), &out_len);
+    if (status != PSA_SUCCESS || out_len != sizeof(block)) {
+        psa_destroy_key(key_id);
+        return false;
+    }
     memcpy(accumulator, block, sizeof(accumulator));
 
     for (uint32_t iteration = 1; iteration < iterations; ++iteration) {
-        if (mbedtls_md_hmac_reset(&context) != 0) goto cleanup;
-        if (mbedtls_md_hmac_update(&context, block, sizeof(block)) != 0) goto cleanup;
-        if (mbedtls_md_hmac_finish(&context, block) != 0) goto cleanup;
+        status = psa_mac_compute(key_id, PSA_ALG_HMAC(PSA_ALG_SHA_256),
+                                 block, sizeof(block),
+                                 block, sizeof(block), &out_len);
+        if (status != PSA_SUCCESS) {
+            psa_destroy_key(key_id);
+            return false;
+        }
         for (size_t byte = 0; byte < sizeof(accumulator); ++byte) {
             accumulator[byte] ^= block[byte];
         }
     }
-    memcpy(out, accumulator, out_length);
-    ok = true;
 
-cleanup:
-    mbedtls_md_free(&context);
+    psa_destroy_key(key_id);
+    memcpy(out, accumulator, out_length);
     secure_clear(block, sizeof(block));
     secure_clear(accumulator, sizeof(accumulator));
-    return ok;
+    return true;
 }
 
 static bool read_blob(nvs_handle_t handle, const char *key, void *out,
@@ -178,15 +198,17 @@ bool pin_store_init(void)
     nvs_close(handle);
 
     s_ready = true;
-    if (!s_present[PIN_SLOT_MASTER]) {
-        ESP_LOGI(TAG, "Bootstrapping default master PIN (123456)");
-        pin_store_set(PIN_SLOT_MASTER, "123456", 6);
-    }
-    if (!s_present[PIN_SLOT_DOOR]) {
-        ESP_LOGI(TAG, "Bootstrapping default door PIN (1234)");
-        pin_store_set(PIN_SLOT_DOOR, "1234", 4);
-    }
-    ESP_LOGI(TAG, "PIN verifiers ready master=%d door=%d(enabled=%d) visitor=%d kdf_iterations=%u",
+
+    /* No default PINs are ever bootstrapped. A factory node ships with no
+     * verifier in any slot, so every PIN entry is denied (verify_slots returns
+     * PIN_VERIFY_ABSENT) until the operator creates a master PIN via the
+     * keypad's first-run *004# flow (pin_policy.c skips the master prompt
+     * while no master verifier exists). The previous defaults -- master
+     * "123456" and door "1234" -- were public knowledge shipped in this
+     * firmware and remained valid until an operator happened to change them;
+     * that is the definition of a backdoor, not a bootstrap. */
+    ESP_LOGI(TAG, "PIN verifiers ready master=%d door=%d(enabled=%d) visitor=%d kdf_iterations=%u "
+            "(no default PINs bootstrapped; absent slots deny)",
             s_present[PIN_SLOT_MASTER], s_present[PIN_SLOT_DOOR], s_door_enabled,
             s_present[PIN_SLOT_VISITOR], (unsigned)PIN_KDF_ITERATIONS);
     return true;

@@ -4,6 +4,16 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Local replica of pin_store.c's secure_clear: the volatile write keeps the
+ * compiler from eliding the wipe on any return path. app_config_t carries
+ * auth_key[65] and wifi_pass[64] straight out of NVS, so a stack instance
+ * must be zeroized before leaving scope (audit finding 3). */
+static void secure_clear(void *value, size_t length)
+{
+    volatile unsigned char *cursor = value;
+    while (length-- > 0U) *cursor++ = 0U;
+}
+
 int access_control_pipeline_build_event(const access_control_attempt_t *attempt,
                                         char *out_json,
                                         size_t out_json_size)
@@ -63,5 +73,9 @@ int access_control_pipeline_build_event(const access_control_attempt_t *attempt,
             hash_json,
             attempt->confidence,
             commanded_state);
+    /* Wipe before every return past the declaration: the struct holds the
+     * NVS auth_key and Wi-Fi passphrase. Early returns above precede the
+     * declaration and touch no secrets. */
+    secure_clear(&config, sizeof(config));
     return written > 0 && (size_t)written < out_json_size;
 }

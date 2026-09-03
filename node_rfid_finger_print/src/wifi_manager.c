@@ -46,16 +46,20 @@ static void schedule_retry(void)
             ? MAX_RETRY_DELAY_MS : s_retry_delay_ms * 2;
 }
 
+static char s_ip_str[32] = {0};
+
 static void event_handler(void *arg, esp_event_base_t event_base,
                           int32_t event_id, void *event_data)
 {
     (void)arg;
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        s_ip_str[0] = '\0';
         if (s_state_events != NULL) xEventGroupClearBits(s_state_events, WIFI_CONNECTED_BIT);
         schedule_retry();
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
-        ESP_LOGI(TAG, "connected IP=" IPSTR, IP2STR(&event->ip_info.ip));
+        snprintf(s_ip_str, sizeof(s_ip_str), IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI(TAG, "connected IP=%s", s_ip_str);
         if (s_state_events != NULL) xEventGroupSetBits(s_state_events, WIFI_CONNECTED_BIT);
         s_retry_delay_ms = INITIAL_RETRY_DELAY_MS;
         if (s_retry_timer != NULL) (void)esp_timer_stop(s_retry_timer);
@@ -130,7 +134,21 @@ bool wifi_manager_connect(const char *ssid, const char *password)
             .pmf_cfg = {.capable = true, .required = false},
         },
     };
-    strlcpy((char *)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid));
+    /*
+     * Not strlcpy: it always writes a NUL, so copying into the 32-octet
+     * sta.ssid field silently truncated a legal 32-character SSID to 31 and the
+     * join then failed against an AP that really does exist. esp_wifi reads
+     * sta.ssid as 32 octets with no terminator required, and wifi_config is
+     * zero-initialised above, so copy the exact length and refuse anything
+     * longer than IEEE 802.11 allows rather than mangling it.
+     */
+    size_t ssid_length = strnlen(ssid, sizeof(wifi_config.sta.ssid) + 1);
+    if (ssid_length > sizeof(wifi_config.sta.ssid)) {
+        ESP_LOGE(TAG, "connect rejected: ssid length %u exceeds 32 octets",
+                (unsigned)ssid_length);
+        return false;
+    }
+    memcpy(wifi_config.sta.ssid, ssid, ssid_length);
     strlcpy((char *)wifi_config.sta.password,
             password == NULL ? "" : password, sizeof(wifi_config.sta.password));
     esp_err_t error = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
@@ -141,7 +159,9 @@ bool wifi_manager_connect(const char *ssid, const char *password)
     s_credentials_configured = true;
     s_retry_delay_ms = INITIAL_RETRY_DELAY_MS;
     error = esp_wifi_connect();
-    ESP_LOGI(TAG, "connect requested SSID=%s result=%s", ssid, esp_err_to_name(error));
+    /* The SSID is provisioned material and must not reach the serial log --
+     * the log is readable by anyone with physical access to the USB port. */
+    ESP_LOGI(TAG, "connect requested result=%s", esp_err_to_name(error));
     return error == ESP_OK;
 }
 
@@ -157,4 +177,14 @@ bool wifi_manager_is_connected(void)
 {
     return s_state_events != NULL &&
             (xEventGroupGetBits(s_state_events) & WIFI_CONNECTED_BIT) != 0;
+}
+
+bool wifi_manager_get_ip(char *out_ip, size_t max_len)
+{
+    if (out_ip == NULL || max_len == 0) return false;
+    if (s_ip_str[0] != '\0') {
+        strlcpy(out_ip, s_ip_str, max_len);
+        return true;
+    }
+    return false;
 }

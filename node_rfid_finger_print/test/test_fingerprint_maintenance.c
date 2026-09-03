@@ -317,6 +317,12 @@ typedef struct {
     int store_enroll_calls;
     bool store_delete_ok;
     int store_delete_calls;
+    bool id_mark_ok;
+    int id_mark_calls;
+    uint16_t id_marked_id;
+    bool id_release_ok;
+    int id_release_calls;
+    uint16_t id_released_id;
     fp_maintenance_ui_t screens[FAKE_MAX_EVENTS];
     size_t screen_count;
 } fake_ops_ctx_t;
@@ -387,6 +393,22 @@ static bool ops_store_delete(void *ctx, uint16_t user_id)
     return fake->store_delete_ok;
 }
 
+static bool ops_id_mark(void *ctx, uint16_t user_id)
+{
+    fake_ops_ctx_t *fake = ctx;
+    fake->id_mark_calls++;
+    fake->id_marked_id = user_id;
+    return fake->id_mark_ok;
+}
+
+static bool ops_id_release(void *ctx, uint16_t user_id)
+{
+    fake_ops_ctx_t *fake = ctx;
+    fake->id_release_calls++;
+    fake->id_released_id = user_id;
+    return fake->id_release_ok;
+}
+
 static void ops_show(void *ctx, fp_maintenance_ui_t state)
 {
     fake_ops_ctx_t *fake = ctx;
@@ -408,6 +430,8 @@ static fp_maintenance_ops_t make_ops(fake_ops_ctx_t *ctx)
         .store_enroll = ops_store_enroll,
         .store_delete = ops_store_delete,
         .show = ops_show,
+        .id_mark = ops_id_mark,
+        .id_release = ops_id_release,
     };
     return ops;
 }
@@ -427,6 +451,8 @@ static fake_ops_ctx_t make_happy_ops_ctx(void)
     ctx.module_delete_ok = true;
     ctx.store_enroll_ok = true;
     ctx.store_delete_ok = true;
+    ctx.id_mark_ok = true;
+    ctx.id_release_ok = true;
     return ctx;
 }
 
@@ -598,6 +624,61 @@ static void test_maintenance_rejects_missing_ops(void)
     assert(ctx.enroll_calls == 0);
 }
 
+static void test_maintenance_id_mark_failure_blocks_enroll(void)
+{
+    /* The allocation is claimed after the gate and before any module
+     * command: an unpersisted claim could be handed out again after a
+     * reboot, so a failed mark must abort before 0x01 is ever sent. */
+    fake_ops_ctx_t ctx = make_happy_ops_ctx();
+    ctx.id_mark_ok = false;
+    fp_maintenance_ops_t ops = make_ops(&ctx);
+    assert(fp_maintenance_run_enrollment(&ops) == FP_MAINTENANCE_GATE_FAILED);
+    assert(ctx.enroll_calls == 0);
+    assert(ctx.id_mark_calls == 1);
+    assert(ctx.id_marked_id == 0x0023U);
+    /* Not the rollback path: nothing was ever enrolled. */
+    assert(ctx.module_delete_calls == 0);
+}
+
+static void test_maintenance_success_claims_id_without_release(void)
+{
+    fake_ops_ctx_t ctx = make_happy_ops_ctx();
+    fp_maintenance_ops_t ops = make_ops(&ctx);
+    assert(fp_maintenance_run_enrollment(&ops) == FP_MAINTENANCE_SUCCESS);
+    assert(ctx.id_mark_calls == 1);
+    assert(ctx.id_marked_id == 0x0023U);
+    assert(ctx.id_release_calls == 0);
+}
+
+static void test_maintenance_rollback_releases_claimed_id(void)
+{
+    fake_ops_ctx_t ctx = make_happy_ops_ctx();
+    ctx.store_enroll_ok = false;
+    fp_maintenance_ops_t ops = make_ops(&ctx);
+    assert(fp_maintenance_run_enrollment(&ops) == FP_MAINTENANCE_ROLLED_BACK);
+    assert(ctx.id_mark_calls == 1);
+    assert(ctx.id_release_calls == 1);
+    assert(ctx.id_released_id == 0x0023U);
+}
+
+static void test_maintenance_ops_without_allocator_still_work(void)
+{
+    /* NULL id_mark/id_release preserves the pre-allocator behavior. */
+    fake_ops_ctx_t ctx = make_happy_ops_ctx();
+    fp_maintenance_ops_t ops = make_ops(&ctx);
+    ops.id_mark = NULL;
+    ops.id_release = NULL;
+    assert(fp_maintenance_run_enrollment(&ops) == FP_MAINTENANCE_SUCCESS);
+
+    ctx = make_happy_ops_ctx();
+    ctx.store_enroll_ok = false;
+    ops = make_ops(&ctx);
+    ops.id_mark = NULL;
+    ops.id_release = NULL;
+    assert(fp_maintenance_run_enrollment(&ops) == FP_MAINTENANCE_ROLLED_BACK);
+    assert(ctx.module_delete_calls == 1);
+}
+
 int main(void)
 {
     test_button_fires_once_after_debounced_hold();
@@ -623,6 +704,10 @@ int main(void)
     test_maintenance_verify_failure_rolls_back();
     test_maintenance_failed_rollback_reports_partial();
     test_maintenance_rejects_missing_ops();
+    test_maintenance_id_mark_failure_blocks_enroll();
+    test_maintenance_success_claims_id_without_release();
+    test_maintenance_rollback_releases_claimed_id();
+    test_maintenance_ops_without_allocator_still_work();
     puts("fingerprint_maintenance_tests: all tests passed");
     return 0;
 }

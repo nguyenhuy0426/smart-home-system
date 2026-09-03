@@ -19,6 +19,7 @@
 | TZM1026 pin 5 | module RX | GPIO16 (ESP TX) | Module RX <- ESP32 UART1 TX |
 | TZM1026 pin 6 | GND | GND | Common ground |
 | Enrollment | BOOT button | GPIO0 | Existing local enrollment input |
+| Secret FP enroll | Hold button | GPIO5 (active-high) | Silent fingerprint enrollment; announces nowhere |
 
 `include/board_pins.h` is the single source of truth. Its compile-time used-pin
 mask must contain exactly 12 unique GPIOs; invalid output pins, duplicate
@@ -204,9 +205,30 @@ required before rearming.
 
 `CONFIG_ACCESS_TZM1026_HEX_LOG` enables bounded TX/RX hex logs (at most 32
 received bytes) and defaults off. Enable it only for a bounded hardware capture.
-No command `0x01`, `0x02`, or `0x03` enrollment implementation exists. Those
-commands must remain absent until both a valid physical `0x09` ACK and a valid
-physical touch-gated `0x0C` recognition ACK have been captured.
+
+**2026-09-03 correction:** the three statements below this paragraph in the
+previous revision are stale and contradicted by the current source.
+
+- Enrollment `0x01`/`0x02`/`0x03` (3C3R) IS implemented: `src/tzm1026_enroll.c`
+  runs the debounced place/remove sequencer, and
+  `src/fingerprint_maintenance.c` gates, rolls back, and reconciles the NVS
+  allowlist around it.
+- `0x0C` responses are decoded by `tzm1026_decode_recognition()`
+  (`src/tzm1026_protocol.c`): a nonzero user id with Q3 1..3 is a MATCH, the
+  `user_id=0/Q3=0x00` tuple is NO_MATCH, `0x18` is INTERRUPTED; only tuples
+  still outside that table (observed live: Q3 `0x83`) remain blocked as
+  `UNVERIFIED_SEMANTICS` and denied.
+- Enrollment, deletion (`0x04` + NVS), and persistent allowlisting
+  (`HMAC-SHA256(page_id)` in the `access_auth` namespace) are wired end to end.
+
+Still true and unchanged: no similarity score is fabricated, and every
+undocumented ACK tuple fails closed. See `docs/TM1026M_SERIAL_EVIDENCE.md` for
+which wire facts are physically proven. User IDs are allocated from the NVS
+bitmap in namespace `fp_ids` (`src/fp_id_alloc.c`), seeded once from the
+module user count; the module's `0x0D` answer is treated as unverified, so a
+persistent allocator — not `count + 1` — decides the next ID. A secret
+enrollment path exists on GPIO5 (active-high hold button, `BOARD_FP_ENROLL_BUTTON_GPIO`):
+it requests the same 3C3R flow with no OLED, mesh, or gateway announcement.
 
 ## Failure isolation and recovery
 
@@ -277,6 +299,12 @@ compatible exact `0xFD/Q3=0x00` response, and a valid matching `0x09` ACK with
 user count zero. Real-finger touch gating also physically issued `0x0C`, but
 the observed complete response used undocumented Q3 `0x00`; another attempt
 timed out and later produced a stale Q3 `0x18` frame. No valid MATCH, NO_USER,
-or documented acquisition-failure response is proven. Fingerprint enrollment,
-deletion, enumeration, persistent allowlisting, and post-reboot recognition
-therefore remain gated and unimplemented.
+or documented acquisition-failure response is proven.
+
+**2026-09-03 correction:** recognition semantics are now decoded (MATCH for
+`user_id>0, Q3 1..3`; NO_MATCH for `user_id=0, Q3=0x00`; INTERRUPTED for
+`0x18`), and only undocumented tuples such as the live-observed `0x83` remain
+blocked. Enrollment/deletion/allowlisting are implemented and covered by the
+`fingerprint_maintenance_tests` and `fp_id_alloc_tests` host suites. The
+physically-proven facts above (handshake, `0x09`, touch gating, the raw
+frames) are unchanged.

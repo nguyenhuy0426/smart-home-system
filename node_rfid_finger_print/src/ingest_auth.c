@@ -4,7 +4,7 @@
 #include "esp_random.h"
 #include "esp_sntp.h"
 #include "esp_timer.h"
-#include "mbedtls/md.h"
+#include "psa/crypto.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -53,9 +53,22 @@ bool ingest_auth_sign(const char *auth_key,
     }
     memset(out_headers, 0, sizeof(*out_headers));
 
+    /*
+     * Fail closed on an unsynced clock instead of fabricating a timestamp.
+     * The old fallback substituted MIN_VALID_EPOCH + uptime, i.e. a
+     * 2024-01-01-ish value. The gateway (IngestAuthenticator.kt) only accepts
+     * timestamps within +/- MAX_CLOCK_SKEW_SECONDS (300 s) of its own clock, so
+     * every such request was signed, transmitted and then answered with a 403
+     * STALE_TIMESTAMP -- burning the payload and leaving the operator to debug
+     * a rejection whose real cause (no SNTP yet) was never reported. It also
+     * quietly weakened the replay window that timestamp exists to enforce.
+     * ingest_auth.h has always documented this as a false; the implementation
+     * simply did not honour it.
+     */
     long long now = (long long)time(NULL);
     if (now < MIN_VALID_EPOCH) {
-        now = MIN_VALID_EPOCH + (long long)(esp_timer_get_time() / 1000000ULL);
+        ESP_LOGW(TAG, "refusing to sign: wall clock not synced yet (SNTP pending)");
+        return false;
     }
     int written = snprintf(out_headers->timestamp,
             sizeof(out_headers->timestamp), "%lld", now);
@@ -74,22 +87,39 @@ bool ingest_auth_sign(const char *auth_key,
         return false;
     }
 
-    const mbedtls_md_info_t *md_info =
-            mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    if (md_info == NULL) return false;
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t key_id = 0;
+    size_t digest_len = 0;
     unsigned char digest[32];
-    mbedtls_md_context_t context;
-    mbedtls_md_init(&context);
-    bool success = mbedtls_md_setup(&context, md_info, 1) == 0 &&
-            mbedtls_md_hmac_starts(&context,
-                    (const unsigned char *)auth_key, strlen(auth_key)) == 0 &&
-            mbedtls_md_hmac_update(&context,
-                    (const unsigned char *)prefix, (size_t)prefix_length) == 0 &&
-            mbedtls_md_hmac_update(&context,
-                    (const unsigned char *)body, body_length) == 0 &&
-            mbedtls_md_hmac_finish(&context, digest) == 0;
-    mbedtls_md_free(&context);
-    if (!success) return false;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attributes, strlen(auth_key) * 8);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+
+    psa_status_t status = psa_crypto_init();
+    if (status == PSA_SUCCESS) {
+        status = psa_import_key(&attributes, (const uint8_t *)auth_key, strlen(auth_key), &key_id);
+    }
+    psa_mac_operation_t op = psa_mac_operation_init();
+    if (status == PSA_SUCCESS) {
+        status = psa_mac_sign_setup(&op, key_id, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+    }
+    if (status == PSA_SUCCESS) {
+        status = psa_mac_update(&op, (const uint8_t *)prefix, (size_t)prefix_length);
+    }
+    if (status == PSA_SUCCESS) {
+        status = psa_mac_update(&op, (const uint8_t *)body, body_length);
+    }
+    if (status == PSA_SUCCESS) {
+        status = psa_mac_sign_finish(&op, digest, sizeof(digest), &digest_len);
+    }
+    psa_mac_abort(&op);
+    if (key_id != 0) (void)psa_destroy_key(key_id);
+    psa_reset_key_attributes(&attributes);
+
+    if (status != PSA_SUCCESS || digest_len != sizeof(digest)) {
+        return false;
+    }
     to_lower_hex(digest, sizeof(digest), out_headers->signature);
     return true;
 }

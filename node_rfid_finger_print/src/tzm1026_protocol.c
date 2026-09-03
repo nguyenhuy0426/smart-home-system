@@ -53,11 +53,12 @@ bool tzm1026_fd_zero_compat_frame_valid(const uint8_t *frame,
 bool tzm1026_decode_user_count(const tzm1026_ack_t *ack,
                                uint16_t *out_user_count)
 {
-    if (ack == NULL || out_user_count == NULL || ack->command != 0x09U ||
-            (ack->q3 != 0x00U && ack->q3 != 0x01U)) {
+    if (ack == NULL || out_user_count == NULL ||
+            ack->command != TZM1026_CMD_USER_COUNT ||
+            ack->q3 != 0x00U || ack->reserved != 0x00U) {
         return false;
     }
-    uint16_t user_count = ((uint16_t)ack->q1 << 8) | ack->q2;
+    uint16_t user_count = (uint16_t)(((uint16_t)ack->q1 << 8) | ack->q2);
     if (user_count > TZM1026_MAX_USER_ID) return false;
     *out_user_count = user_count;
     return true;

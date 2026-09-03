@@ -205,3 +205,76 @@ the same finger after reboot, and a different finger after enrollment. The
 exact connected-module enrollment command, stage parameters, release
 requirements, page-ID encoding, privilege values, ACK results, and rollback
 behavior remain unverified.
+
+## Collecting the captures (retained diagnostic log, 2026-08-28)
+
+The four missing captures listed above cannot be gathered from a live console
+alone: the interesting failures happen hours or days apart, and the session
+that shows a previously-enrolled finger being rejected is usually one where
+nobody is watching the terminal. The firmware therefore retains every TZM1026
+transaction in a bounded ring that survives power loss.
+
+Build settings (already set in `sdkconfig.esp32-s3-devkitc-1`):
+
+```text
+CONFIG_ACCESS_FP_DIAG_LOG=y
+CONFIG_ACCESS_TZM1026_HEX_LOG=y
+```
+
+What is recorded, per transaction: the command byte, the receive outcome, the
+ACK's Q1/Q2/Q3, the first eight raw bytes actually received, the transaction
+duration, the TOUCH_OUT level, the retry index within the touch, and the
+verdict the driver decoded. Nothing else. No credential hash, PIN, or card UID
+is stored, and the log cannot influence an authorization decision — it is
+written after `execute_command()` has already returned its result.
+
+Capacity is 64 records (roughly 20-60 finger touches). The ring overwrites the
+oldest record when full, and is written to NVS at the end of every touch, in
+its own `fp_diag` namespace. If flash ever refuses the write, persistence
+disables itself for the rest of the boot and the blob is erased, so
+diagnostics can never displace credential or PIN storage.
+
+### Procedure
+
+1. Flash and test normally. Include the case that matters: enroll a finger,
+   confirm it works, then come back the next day and try the same finger.
+2. Power-cycle, or press `*008#` on the keypad.
+3. Read the console. Every retained record prints between the dump markers.
+
+At boot the dump happens before any command runs, so a session that ended with
+the power being pulled is still fully readable.
+
+```text
+I FP_DIAG: ==== FPDIAG DUMP begin records=17 capacity=64 boot_id=4 ====
+I FP_DIAG: FPDIAG seq=41 boot=3 t=124902 try=1 cmd=0x0C touch=1 dur=291 rx=VALID_ACK scan=MATCH Q=00/07/01 uid=7 raw=F50C000701000AF5
+I FP_DIAG: FPDIAG seq=42 boot=3 t=125430 try=1 cmd=0x0C touch=1 dur=318 rx=VALID_ACK scan=UNVERIFIED Q=00/00/83 uid=0 raw=F50C000083008FF5
+I FP_DIAG: ==== FPDIAG DUMP end ====
+```
+
+Field meanings: `seq` is monotonic across reboots and `boot` increments once
+per power-on, so the two together order the whole history and mark where each
+session began. `try` is the retry index inside one finger touch. `dur` is TX
+start to ACK or timeout. `rx` is the framing outcome; `scan` is the verdict
+the driver returned to the access path.
+
+### The questions this is meant to answer
+
+- **What does `Q3=0x83` actually mean on this module revision?** Compare the
+  `scan=UNVERIFIED Q=00/00/83` records against what the operator observed at
+  that moment. If `0x83` consistently appears on presentations of an enrolled
+  finger and never on an unenrolled one, that is the first real evidence for a
+  mapping. It stays denied until then.
+- **Is the reported failure a NO_MATCH or a blocked UNVERIFIED?** These look
+  identical to the operator and have completely different fixes.
+- **Does the module answer at all?** `rx=NO_BYTES dur=3500` means the
+  recognition timed out, not that the finger was rejected.
+- **Does retrying help?** `try=2` or `try=3` records ending in MATCH show
+  false rejects that the retry loop is now absorbing; if the retries all come
+  back NO_MATCH, the template itself is the problem.
+- **Does the module reject a repeat enrollment of an already-enrolled
+  finger?** The `0x01` stage records show the ACK, which decides whether the
+  same finger can be enrolled under several user IDs.
+
+Turn `CONFIG_ACCESS_FP_DIAG_LOG` off before deployment once the captures are
+in hand. Doing so compiles the ring out entirely; it does not need the NVS
+blob to be erased, but `nvs_erase_key` on the `fp_diag` namespace will drop it.

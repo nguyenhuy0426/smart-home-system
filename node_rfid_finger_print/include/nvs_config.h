@@ -19,7 +19,16 @@
 #define NVS_KEY_ACCESS_SEQ   "access_seq"
 
 typedef struct {
-    char wifi_ssid[32];
+    /*
+     * 33, not 32: IEEE 802.11-2020 7.3.2.1 makes an SSID up to 32 octets, and
+     * provisioning_parser.c's parse_field() rejects a field whose length is
+     * >= the destination size because it must also store the NUL. At 32 this
+     * node refused a perfectly legal 32-character SSID -- provisioning failed
+     * with a bare "config parse failed" that named no field, while NODE-ENV-01
+     * (which already declared 33) paired off the same QR without complaint.
+     * Keep this one octet wider than the longest legal SSID.
+     */
+    char wifi_ssid[33];
     char wifi_pass[64];
     char gateway_ip[16];
     char node_id[64];

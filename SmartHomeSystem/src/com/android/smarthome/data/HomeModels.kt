@@ -134,3 +134,12 @@ object DeviceActions {
     const val DISABLE_HUMAN_DETECTION = "disable_human_detection"
 }
 
+data class AccessCredentialItem(
+    val id: String,
+    val type: String,
+    val label: String,
+    val detail: String,
+    val index: Int = 0,
+    val hardwareId: Int = 0
+)
+

@@ -107,20 +107,21 @@ public class RoomDetailFragment extends Fragment implements SmartHomeAppControll
     private void render(HomeUiState state) {
         HomeSnapshot snapshot = state.snapshot;
         if (snapshot == null || roomId == null) {
-            tvTitle.setText("Phòng");
-            tvSubtitle.setText("Chưa có dữ liệu");
-            tvCameraName.setText("Camera giám sát");
-            tvCameraStatus.setText("Chưa chọn nhà");
+            tvTitle.setText(R.string.tab_rooms);
+            tvSubtitle.setText(R.string.room_no_data);
+            tvCameraName.setText(R.string.camera_name);
+            tvCameraStatus.setText(R.string.rooms_no_home_selected);
             deviceAdapter.submitList(new ArrayList<>());
             emptyDevicesLayout.setVisibility(View.VISIBLE);
-            tvDeviceCount.setText("0 thiết bị");
+            tvDeviceCount.setText(getString(R.string.room_device_count, 0));
             return;
         }
 
         RoomSummary room = findRoom(snapshot);
-        String roomName = room == null ? "Phòng" : room.label;
+        String roomName = room == null ? getString(R.string.tab_rooms) : room.label;
         tvTitle.setText(roomName);
-        tvSubtitle.setText(snapshot.home.displayName == null ? "Đang giám sát" : snapshot.home.displayName);
+        tvSubtitle.setText(snapshot.home.displayName == null
+                ? getString(R.string.room_watching) : snapshot.home.displayName);
 
         List<NodeSummary> nodesInRoom = snapshot.nodes.stream()
                 .filter(node -> roomId.equals(node.roomId))
@@ -130,18 +131,18 @@ public class RoomDetailFragment extends Fragment implements SmartHomeAppControll
                 .findFirst()
                 .orElse(null);
         if (camera == null) {
-            tvCameraName.setText("Camera giám sát");
-            tvCameraStatus.setText("Chưa có camera trong phòng này");
+            tvCameraName.setText(R.string.camera_name);
+            tvCameraStatus.setText(R.string.room_no_camera);
         } else {
             tvCameraName.setText(camera.label);
-            tvCameraStatus.setText("Đang theo dõi • " + camera.status);
+            tvCameraStatus.setText(getString(R.string.room_camera_tracking, camera.status));
         }
 
         List<NodeSummary> devices = nodesInRoom.stream()
                 .filter(this::classifyAsControllableDevice)
                 .collect(Collectors.toList());
         deviceAdapter.submitList(devices);
-        tvDeviceCount.setText(devices.size() + " thiết bị");
+        tvDeviceCount.setText(getString(R.string.room_device_count, devices.size()));
         emptyDevicesLayout.setVisibility(devices.isEmpty() ? View.VISIBLE : View.GONE);
     }
 

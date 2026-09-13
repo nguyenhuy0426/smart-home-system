@@ -53,9 +53,22 @@ bool ingest_auth_sign(const char *auth_key,
     }
     memset(out_headers, 0, sizeof(*out_headers));
 
+    /*
+     * Fail closed on an unsynced clock instead of fabricating a timestamp.
+     * The old fallback substituted MIN_VALID_EPOCH + uptime, i.e. a
+     * 2024-01-01-ish value. The gateway (IngestAuthenticator.kt) only accepts
+     * timestamps within +/- MAX_CLOCK_SKEW_SECONDS (300 s) of its own clock, so
+     * every such request was signed, transmitted and then answered with a 403
+     * STALE_TIMESTAMP -- burning the payload and leaving the operator to debug
+     * a rejection whose real cause (no SNTP yet) was never reported. It also
+     * quietly weakened the replay window that timestamp exists to enforce.
+     * ingest_auth.h has always documented this as a false; the implementation
+     * simply did not honour it.
+     */
     long long now = (long long)time(NULL);
     if (now < MIN_VALID_EPOCH) {
-        now = MIN_VALID_EPOCH + (long long)(esp_timer_get_time() / 1000000ULL);
+        ESP_LOGW(TAG, "refusing to sign: wall clock not synced yet (SNTP pending)");
+        return false;
     }
     int written = snprintf(out_headers->timestamp,
             sizeof(out_headers->timestamp), "%lld", now);

@@ -94,7 +94,9 @@ void wifi_manager_connect(const char *ssid, const char *password)
     memcpy(wifi_config.sta.password, s_pass, password_length);
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
-    ESP_LOGI(TAG, "Connecting to Wi-Fi SSID: %s", s_ssid);
+    /* The SSID is provisioned material and must not reach the serial log --
+     * the log is readable by anyone with physical access to the USB port. */
+    ESP_LOGI(TAG, "Connecting to provisioned Wi-Fi");
     s_retry_delay_ms = 1000;
     esp_wifi_connect();
 }

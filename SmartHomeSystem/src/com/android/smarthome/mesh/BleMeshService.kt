@@ -21,6 +21,7 @@ class BleMeshService : Service() {
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var isScanning = false
     private lateinit var controller: NordicMeshController
+    private var qrProvisioning: QrProvisioningCoordinator? = null
     private val vendorListeners = LinkedHashSet<(Int, Int, Any) -> Unit>()
 
     companion object {
@@ -54,13 +55,21 @@ class BleMeshService : Service() {
             }
             override fun onConfigured(nodeAddress: Int) {
                 Log.i(TAG, "AppKey bound to access vendor model node=0x${nodeAddress.toString(16)}")
+                qrProvisioning?.onConfigured(nodeAddress)
             }
             override fun onVendorMessage(source: Int, opcode: Int, value: Any) {
+                // A running QR attempt has to see the node's OP_STATUS answer; without it
+                // provisioning could only ever report "sent", never "accepted".
+                qrProvisioning?.onVendorMessage(source, opcode, value)
                 synchronized(vendorListeners) { vendorListeners.toList() }
                     .forEach { it(source, opcode, value) }
             }
-            override fun onError(detail: String) { Log.e(TAG, detail) }
+            override fun onError(detail: String) {
+                Log.e(TAG, detail)
+                qrProvisioning?.onProvisioningFailed(detail)
+            }
         })
+        qrProvisioning = QrProvisioningCoordinator(controller)
         controller.load()
         startScanning()
     }
@@ -114,10 +123,16 @@ class BleMeshService : Service() {
         }
     }
 
-    fun provisionNode(deviceAddress: String): Boolean = controller.provisionNode(deviceAddress)
+    fun provisionNode(deviceAddress: String, authData: ByteArray? = null, nodeName: String = "SmartHome Node"): Boolean =
+        controller.provisionNode(deviceAddress, authData, nodeName)
+
+    fun getCandidateUuid(deviceAddress: String): UUID? = controller.getCandidateUuid(deviceAddress)
 
     fun sendVendor(destination: Int, opcode: Int, payload: ByteArray): Boolean =
         controller.sendVendor(destination, opcode, payload)
+
+    fun isReady(): Boolean = controller.isReady()
+
 
     fun addVendorListener(listener: (Int, Int, Any) -> Unit) {
         synchronized(vendorListeners) { vendorListeners.add(listener) }
@@ -156,17 +171,44 @@ class BleMeshService : Service() {
         }
     }
 
-    fun sendSetConfig(
-        destination: Int,
-        ssid: String,
-        pass: String,
-        gatewayIp: String,
+    /**
+     * Runs the full QR pairing sequence: match the advertising node against the scanned
+     * NODEID, provision it with the QR's Static OOB secret, then seal the credentials
+     * against the node's real device UUID and deliver them.
+     *
+     * There is deliberately no plaintext counterpart. `OP_SET_CONFIG` carries Wi-Fi
+     * credentials, and the firmware rejects any payload that is not sealed (version 0x02).
+     */
+    fun provisionWithQr(
         nodeId: String,
+        oobSecret: ByteArray,
+        ssid: CharArray,
+        pass: CharArray,
+        gatewayIp: String,
         roomId: String,
-        authKey: String
-    ): Boolean {
-        val payload = MeshVendorCodec.encodeSetConfig(ssid, pass, gatewayIp, nodeId, roomId, authKey)
-        return sendVendor(destination, MeshVendorCodec.OP_SET_CONFIG, payload)
+        authKey: String,
+        callback: (Boolean, String) -> Unit
+    ): Boolean = qrProvisioning?.start(
+        nodeId = nodeId,
+        oobSecret = oobSecret,
+        ssid = ssid,
+        password = pass,
+        gatewayIp = gatewayIp,
+        roomId = roomId,
+        authKey = authKey,
+        knownNodes = getDiscoveredNodes(),
+        callback = callback,
+    ) ?: false
+
+
+    fun sendKeypadCommand(destination: Int = 0x0002, cmd: String): Boolean {
+        val payload = cmd.toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+        return sendVendor(destination, MeshVendorCodec.OP_KEYPAD_CMD, payload)
+    }
+
+    fun sendRelayControl(destination: Int = 0x0002, unlock: Boolean): Boolean {
+        val payload = byteArrayOf(if (unlock) 1 else 0)
+        return sendVendor(destination, MeshVendorCodec.OP_RELAY_CTRL, payload)
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -187,6 +229,7 @@ class BleMeshService : Service() {
                     synchronized(discoveryListeners) { discoveryListeners.toList() }
                         .forEach { it(currentList) }
                     Log.i(TAG, "Found BLE node: $name [$address] (rssi: $rssi dBm, proxy: $isProxy)")
+                    qrProvisioning?.onCandidate(address, result.scanRecord?.deviceName, isProxy)
                 } catch (e: SecurityException) {
                     Log.w(TAG, "Cannot read device details due to permission restrictions")
                 }

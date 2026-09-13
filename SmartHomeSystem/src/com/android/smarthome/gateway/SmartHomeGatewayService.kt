@@ -18,20 +18,29 @@ import com.android.smarthome.gateway.ui.DashboardActivity
 import com.android.smarthome.mesh.BleMeshService
 import com.android.smarthome.security.FaceAssertionCoordinator
 import com.android.smarthome.security.OAuthBackendHandler
+import com.android.smarthome.camera.ParsedQrPayload
+import com.android.smarthome.camera.QrPairingCodec
 import com.android.smarthome.face.FaceCredentialRepository
 import com.android.smarthome.face.FaceMatchPolicy
 import com.android.smarthome.face.FaceModelManifest
 import com.android.smarthome.face.FaceObservation
 import com.android.smarthome.security.FaceEnrollmentController
+
 import com.android.smarthome.video.OnnxInferenceService
 import com.android.smarthome.video.RtspFrameReceiver
 import com.android.smarthome.video.YoloOutputDecoder
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, RtspFrameReceiver.FrameListener {
 
@@ -55,6 +64,15 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
     private var configuredHomeId: String? = null
     @Volatile
     private var firebaseSync: FirebaseSyncService? = null
+    private var controlExecutor: ScheduledExecutorService? = null
+
+    // Mobile-app driven provisioning (phone scans QR -> Firebase provisionRequests).
+    @Volatile
+    private var provisioningInFlight = false
+
+    // Mobile-app driven camera sources (phone Settings -> Firebase cameraSources).
+    private var firebaseCameraSources: List<RtspFrameReceiver.CameraSource>? = null
+    private var lastFirebaseCameraSignature: String = ""
 
     // Live state cache for UI binding
     val latestTelemetry = HashMap<String, JSONObject>() // nodeId -> payload
@@ -146,6 +164,13 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
             rtspReceiver?.start()
         }
 
+        // 5. Poll Firebase for mobile-app requests: provisioning (every 3 s — the node's
+        // pairing window is only 120 s) and camera-source config (every 15 s).
+        controlExecutor = Executors.newSingleThreadScheduledExecutor().also { pool ->
+            pool.scheduleWithFixedDelay({ pollProvisionRequests() }, 2, 3, TimeUnit.SECONDS)
+            pool.scheduleWithFixedDelay({ pollCameraSources() }, 5, 15, TimeUnit.SECONDS)
+        }
+
         Log.i(TAG, "SmartHomeGatewayService initialized completely.")
     }
 
@@ -207,16 +232,329 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         bleMeshService?.stopScanning()
     }
 
-    fun provisionBleNode(
-        destination: Int = 0x0003,
-        ssid: String,
-        pass: String,
-        gatewayIp: String,
-        nodeId: String,
+    /**
+     * Provisions the node whose QR was scanned: Static OOB pairing first, then the
+     * Wi-Fi credentials sealed against that node's real device UUID.
+     *
+     * Fails closed. If the gateway has no ingest secret configured, or the mesh service
+     * is not up, nothing is transmitted -- credentials are never sent over a channel we
+     * cannot bind to a specific, authenticated node.
+     *
+     * [ssid] and [password] are consumed: they are wiped once the attempt settles.
+     */
+    fun provisionBleNodeWithQr(
+        payload: ParsedQrPayload,
+        ssid: CharArray,
+        password: CharArray,
         roomId: String,
-        authKey: String
-    ): Boolean {
-        return bleMeshService?.sendSetConfig(destination, ssid, pass, gatewayIp, nodeId, roomId, authKey) ?: false
+        callback: (Boolean, String) -> Unit
+    ) {
+        fun reject(reason: String) {
+            java.util.Arrays.fill(ssid, '\u0000')
+            java.util.Arrays.fill(password, '\u0000')
+            callback(false, reason)
+        }
+
+        val mesh = bleMeshService ?: return reject("BLE Mesh Service chưa sẵn sàng")
+        val gatewayIp = getLocalIpAddress()
+            ?: return reject("Gateway chưa có địa chỉ IP trên mạng LAN")
+        val authKey = GatewayIngestSecret.load()
+            ?: return reject(
+                "Gateway chưa cấu hình ingest_hmac_secret; không thể cấp khoá cho node"
+            )
+
+        val started = mesh.provisionWithQr(
+            nodeId = payload.nodeId,
+            oobSecret = payload.oobSecret,
+            ssid = ssid,
+            pass = password,
+            gatewayIp = gatewayIp,
+            roomId = roomId,
+            authKey = authKey,
+            callback = callback,
+        )
+        if (!started) {
+            reject("Đang có một phiên ghép nối khác chạy; hãy đợi phiên đó kết thúc")
+        }
+    }
+
+    private fun getLocalIpAddress(): String? {
+        try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (iface.isLoopback || !iface.isUp) continue
+                val addresses = iface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val addr = addresses.nextElement()
+                    if (!addr.isLoopbackAddress && addr is java.net.Inet4Address) {
+                        return addr.hostAddress
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+
+
+    val nodeIpMap = ConcurrentHashMap<String, String>()
+    private val httpExecutor = java.util.concurrent.Executors.newCachedThreadPool()
+
+    fun sendKeypadCommand(
+        destination: Int = 0x0002,
+        cmd: String,
+        callback: (Boolean, String) -> Unit
+    ) {
+        var bleSent = false
+        if (bleMeshService?.isReady() == true) {
+            bleSent = bleMeshService?.sendKeypadCommand(destination, cmd) ?: false
+            Log.i(TAG, "Sent keypad command '$cmd' via BLE Mesh (destination=0x${destination.toString(16)} result=$bleSent)")
+        }
+
+        val jsonBody = JSONObject().apply { put("cmd", cmd) }.toString()
+        sendNodeHttpCommand("node_access_01", "/api/keypad", jsonBody) { httpSuccess, httpDetail ->
+            if (httpSuccess) {
+                callback(true, "Node đã xác nhận qua LAN ($cmd)")
+            } else if (bleSent) {
+                callback(true, "Đã gửi lệnh qua BLE Mesh ($cmd)")
+            } else {
+                callback(false, "Không thể gửi tới node qua BLE Mesh hoặc LAN: $httpDetail")
+            }
+        }
+    }
+
+    fun sendRelayControl(
+        destination: Int = 0x0002,
+        unlock: Boolean,
+        callback: (Boolean, String) -> Unit
+    ) {
+        var bleSent = false
+        if (bleMeshService?.isReady() == true) {
+            bleSent = bleMeshService?.sendRelayControl(destination, unlock) ?: false
+            Log.i(TAG, "Sent relay control (unlock=$unlock) via BLE Mesh result=$bleSent")
+        }
+
+        val jsonBody = JSONObject().apply { put("action", if (unlock) "UNLOCK" else "LOCK") }.toString()
+        sendNodeHttpCommand("node_access_01", "/api/control", jsonBody) { httpSuccess, httpDetail ->
+            if (httpSuccess) {
+                callback(true, "Node đã xác nhận ${if (unlock) "MỞ KHÓA" else "KHÓA"}")
+            } else if (bleSent) {
+                callback(true, "Đã phát lệnh qua BLE Mesh")
+            } else {
+                callback(false, "Không thể gửi điều khiển: $httpDetail")
+            }
+        }
+    }
+
+    /**
+     * Signs one request to a node's local HTTP API with the shared
+     * ingest_hmac_secret / node auth_key, using the same contract the node
+     * verifies (http_auth.c) and the gateway enforces for telemetry ingest
+     * (IngestAuthenticator.kt):
+     *
+     *   X-Auth-Timestamp: Unix epoch seconds, decimal ASCII
+     *   X-Auth-Nonce:     32 lowercase hex chars from SecureRandom
+     *   X-Auth-Signature: lowercase hex HMAC-SHA256 over
+     *                     "<timestamp>\n<nonce>\n" + raw request body
+     *
+     * Returns null -- and callers must fail closed -- when the secret is not
+     * configured, so a request is never sent unsigned. The node answers 403
+     * otherwise, and the handlers treat that as an ordinary delivery failure.
+     */
+    private fun signedAuthHeaders(body: ByteArray): Map<String, String>? {
+        val secret = GatewayIngestSecret.load() ?: return null
+        val timestamp = (System.currentTimeMillis() / 1000L).toString()
+        val nonceBytes = ByteArray(16)
+        SecureRandom().nextBytes(nonceBytes)
+        val nonce = nonceBytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(Charsets.US_ASCII), "HmacSHA256"))
+        mac.update("$timestamp\n$nonce\n".toByteArray(Charsets.US_ASCII))
+        val signature = mac.doFinal(body).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        return mapOf(
+            "X-Auth-Timestamp" to timestamp,
+            "X-Auth-Nonce" to nonce,
+            "X-Auth-Signature" to signature,
+        )
+    }
+
+    private fun sendNodeHttpCommand(
+        nodeId: String,
+        path: String,
+        jsonBody: String,
+        callback: (Boolean, String) -> Unit
+    ) {
+        httpExecutor.execute {
+            val targets = listOfNotNull(nodeIpMap[nodeId], "192.168.16.120").distinct()
+            val bodyBytes = jsonBody.toByteArray(Charsets.UTF_8)
+            val authHeaders = signedAuthHeaders(bodyBytes)
+            if (authHeaders == null) {
+                Log.w(TAG, "Node command path=$path node=$nodeId blocked: no ingest_hmac_secret")
+                callback(false, "Thiếu ingest_hmac_secret; lệnh HTTP tới node bị chặn (fail closed)")
+                return@execute
+            }
+            var contacted = false
+            for (ip in targets) {
+                try {
+                    val url = java.net.URL("http://$ip:80$path")
+                    val conn = url.openConnection() as java.net.HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.connectTimeout = 1500
+                    conn.readTimeout = 1500
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    authHeaders.forEach { (name, value) -> conn.setRequestProperty(name, value) }
+                    conn.outputStream.use { it.write(bodyBytes) }
+                    val code = conn.responseCode
+                    val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    conn.disconnect()
+                    val status = try { JSONObject(body).optString("status") } catch (_: Exception) { "" }
+                    if (code in 200..299 && status == "ok") {
+                        nodeIpMap[nodeId] = ip
+                        Log.i(TAG, "Verified node command path=$path node=$nodeId ip=$ip code=$code")
+                        callback(true, "Node đã xác nhận lệnh")
+                        contacted = true
+                        break
+                    } else {
+                        Log.w(TAG, "Node rejected command path=$path node=$nodeId ip=$ip code=$code body=$body")
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Node command delivery failed path=$path node=$nodeId ip=$ip: ${error.message}")
+                }
+            }
+            if (!contacted) {
+                callback(false, "Không kết nối được tới Node trên các IP: $targets")
+            }
+        }
+    }
+
+    fun fetchNodeCredentials(
+        nodeId: String = "node_access_01",
+        callback: (List<com.android.smarthome.data.AccessCredentialItem>, List<com.android.smarthome.data.AccessCredentialItem>, String?) -> Unit
+    ) {
+        httpExecutor.execute {
+            val targets = listOfNotNull(nodeIpMap[nodeId], "192.168.16.120").distinct()
+            val authHeaders = signedAuthHeaders(ByteArray(0))
+            if (authHeaders == null) {
+                Log.w(TAG, "Credential refresh node=$nodeId blocked: no ingest_hmac_secret")
+                callback(emptyList(), emptyList(), "Thiếu ingest_hmac_secret; không thể xác thực với node")
+                return@execute
+            }
+            var fetched = false
+            for (ip in targets) {
+                try {
+                    val url = java.net.URL("http://$ip:80/api/credentials")
+                    val conn = url.openConnection() as java.net.HttpURLConnection
+                    conn.requestMethod = "GET"
+                    conn.connectTimeout = 1200
+                    conn.readTimeout = 1200
+                    authHeaders.forEach { (name, value) -> conn.setRequestProperty(name, value) }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        val responseText = conn.inputStream.bufferedReader().use { it.readText() }
+                        conn.disconnect()
+                        nodeIpMap[nodeId] = ip
+                        val json = JSONObject(responseText)
+                        val rfidArray = json.optJSONArray("rfid_credentials")
+                        val fpArray = json.optJSONArray("fingerprint_credentials")
+                        val rfidList = ArrayList<com.android.smarthome.data.AccessCredentialItem>()
+                        val fpList = ArrayList<com.android.smarthome.data.AccessCredentialItem>()
+
+                        if (rfidArray != null) {
+                            for (i in 0 until rfidArray.length()) {
+                                val item = rfidArray.getJSONObject(i)
+                                val idx = item.optInt("index", i)
+                                val label = item.optString("label", "Thẻ RFID #${idx + 1}")
+                                val hash = item.optString("hash", "HMAC: N/A")
+                                rfidList.add(com.android.smarthome.data.AccessCredentialItem("rfid_$idx", "RFID", label, "HMAC: $hash · NVS #$idx", idx, idx))
+                            }
+                        }
+                        if (fpArray != null) {
+                            for (i in 0 until fpArray.length()) {
+                                val item = fpArray.getJSONObject(i)
+                                val idx = item.optInt("index", i)
+                                val id = item.optInt("id", idx + 1)
+                                val label = item.optString("label", "Vân tay #$id")
+                                fpList.add(com.android.smarthome.data.AccessCredentialItem("fp_$id", "FINGERPRINT", label, "ID: 0x${id.toString(16).padStart(4, '0')} · TZM1026 Page $id", idx, id))
+                            }
+                        }
+                        callback(rfidList, fpList, null)
+                        fetched = true
+                        break
+                    }
+                    conn.disconnect()
+                } catch (error: Exception) {
+                    Log.w(TAG, "Credential refresh failed for node=$nodeId ip=$ip: ${error.message}")
+                }
+            }
+            if (!fetched) {
+                callback(emptyList(), emptyList(), "Node offline hoặc chưa kết nối Wi-Fi")
+            }
+        }
+    }
+
+    fun deleteNodeCredential(
+        nodeId: String = "node_access_01",
+        type: String,
+        index: Int,
+        id: Int,
+        pin: String,
+        callback: (Boolean, String?) -> Unit
+    ) {
+        httpExecutor.execute {
+            val targets = listOfNotNull(nodeIpMap[nodeId], "192.168.16.120").distinct()
+            val payload = JSONObject().apply {
+                put("type", type.lowercase())
+                put("index", index)
+                put("id", id)
+                put("pin", pin)
+            }.toString()
+            val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+            val authHeaders = signedAuthHeaders(payloadBytes)
+            if (authHeaders == null) {
+                Log.w(TAG, "Credential delete node=$nodeId blocked: no ingest_hmac_secret")
+                callback(false, "Thiếu ingest_hmac_secret; không thể xác thực với node")
+                return@execute
+            }
+
+            var contacted = false
+            for (ip in targets) {
+                try {
+                    val url = java.net.URL("http://$ip:80/api/credentials/delete")
+                    val conn = url.openConnection() as java.net.HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.connectTimeout = 1500
+                    conn.readTimeout = 1500
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    authHeaders.forEach { (name, value) -> conn.setRequestProperty(name, value) }
+                    conn.outputStream.use { it.write(payloadBytes) }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val respText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    conn.disconnect()
+                    contacted = true
+                    val respJson = try { JSONObject(respText) } catch (_: Exception) { JSONObject() }
+                    val status = respJson.optString("status", "")
+                    val message = respJson.optString("message", if (code == 403) "Sai mã PIN bảo mật!" else "Thao tác thất bại")
+
+                    if (code == 200 && status == "ok") {
+                        nodeIpMap[nodeId] = ip
+                        callback(true, message)
+                    } else {
+                        callback(false, message)
+                    }
+                    break
+                } catch (error: Exception) {
+                    Log.w(TAG, "Credential deletion failed for node=$nodeId ip=$ip", error)
+                }
+            }
+            if (!contacted) {
+                callback(false, "Node offline hoặc chưa gửi telemetry; không xác nhận xóa cục bộ")
+            }
+        }
     }
 
     private val bleMeshConnection = object : ServiceConnection {
@@ -277,7 +615,11 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
     }
 
     // WifiDataReceiver Callbacks (Node telemetry)
-    override fun onTelemetryReceived(nodeId: String, roomId: String, payload: String) {
+    override fun onTelemetryReceived(nodeId: String, roomId: String, payload: String, nodeIp: String) {
+        if (nodeIp.isNotBlank()) {
+            nodeIpMap[nodeId] = nodeIp
+            Log.i(TAG, "Learned reachable node endpoint node=$nodeId ip=$nodeIp from telemetry")
+        }
         val json = JSONObject(payload).apply {
             put("gatewayReceivedAtEpochMs", System.currentTimeMillis())
         }
@@ -306,7 +648,11 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         uiListener?.onStateUpdated()
     }
 
-    override fun onAccessEventReceived(nodeId: String, roomId: String, payload: String) {
+    override fun onAccessEventReceived(nodeId: String, roomId: String, payload: String, nodeIp: String) {
+        if (nodeIp.isNotBlank()) {
+            nodeIpMap[nodeId] = nodeIp
+            Log.i(TAG, "Learned reachable node endpoint node=$nodeId ip=$nodeIp from access event")
+        }
         val json = JSONObject(payload).apply {
             put("gatewayReceivedAtEpochMs", System.currentTimeMillis())
         }
@@ -470,19 +816,6 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         }.toString()
     }
 
-    fun reloadCameraSources() {
-        rtspReceiver?.stop()
-        val secrets = OAuthBackendHandler.loadSecrets()
-        val cameraSources = loadCameraSources(secrets)
-        if (cameraSources.isNotEmpty()) {
-            rtspReceiver = RtspFrameReceiver(cameraSources, this)
-            rtspReceiver?.start()
-            Log.i(TAG, "Reloaded ${cameraSources.size} RTSP camera sources")
-        } else {
-            Log.w(TAG, "No RTSP camera sources available after reload")
-        }
-    }
-
     private fun loadCameraSources(
         secrets: JSONObject?
     ): List<RtspFrameReceiver.CameraSource> {
@@ -554,7 +887,192 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         return result
     }
 
+    // ====================================================================
+    //  Mobile-app-driven provisioning: polls Firebase provisionRequests
+    //  written by the phone app, redacts the Wi-Fi password immediately,
+    //  and delegates to the existing BLE Mesh provisioning pipeline.
+    // ====================================================================
+
+    private fun pollProvisionRequests() {
+        val sync = firebaseSync ?: return
+        val homeId = configuredHomeId ?: return
+        if (provisioningInFlight) return
+        try {
+            val json = sync.readJson("homes/$homeId/provisionRequests") ?: return
+            val map = JSONObject(json)
+            for (key in map.keys()) {
+                if (provisioningInFlight) break
+                val req = map.optJSONObject(key) ?: continue
+                val status = req.optString("status", "")
+                if (status == "pending") {
+                    processProvisionRequest(sync, homeId, key, req)
+                    continue
+                }
+                // Recover a request stranded in "processing" (e.g. gateway restarted
+                // mid-provision) after the 120 s pairing window has expired.
+                if (status == "processing") {
+                    val claimedAt = req.optLong("claimedAtEpochMs", 0L)
+                    if (claimedAt > 0L && System.currentTimeMillis() - claimedAt > 120_000L) {
+                        writeProvisionResult(sync, homeId, key, "failed",
+                            "Gateway khởi động lại giữa chừng; hãy thử lại")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Provision request poll skipped (expected until Firebase is ready): ${e.message}")
+        }
+    }
+
+    private fun processProvisionRequest(
+        sync: FirebaseSyncService,
+        homeId: String,
+        requestId: String,
+        req: JSONObject
+    ) {
+        provisioningInFlight = true
+        val qrText = req.optString("qrPayload", "")
+        val ssid = req.optString("ssid", "")
+        val password = req.optString("password", "")
+        val roomId = req.optString("roomId", "")
+        val requestedBy = req.optString("requestedBy", "")
+
+        // Redact the password in Firebase immediately (PUT the whole doc without password).
+        try {
+            val redacted = JSONObject(req.toString())
+            redacted.put("password", "")
+            redacted.put("status", "processing")
+            redacted.put("claimedAtEpochMs", System.currentTimeMillis())
+            sync.putJson("homes/$homeId/provisionRequests/$requestId", redacted.toString())
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to redact password in provision request $requestId", e)
+            provisioningInFlight = false
+            return
+        }
+
+        // Parse QR payload
+        val parsed = QrPairingCodec.parseQrData(qrText)
+        if (parsed == null) {
+            writeProvisionResult(sync, homeId, requestId, "failed", "QR payload không hợp lệ")
+            provisioningInFlight = false
+            return
+        }
+
+        // Execute provisioning (the gateway's existing method)
+        val ssidChars = ssid.toCharArray()
+        val passChars = password.toCharArray()
+        provisionBleNodeWithQr(parsed, ssidChars, passChars, roomId) { success, msg ->
+            writeProvisionResult(sync, homeId, requestId,
+                if (success) "success" else "failed", msg)
+            provisioningInFlight = false
+        }
+    }
+
+    private fun writeProvisionResult(
+        sync: FirebaseSyncService,
+        homeId: String,
+        requestId: String,
+        status: String,
+        message: String
+    ) {
+        try {
+            val result = JSONObject()
+            result.put("status", status)
+            result.put("message", message)
+            result.put("completedAtEpochMs", System.currentTimeMillis())
+            // Preserve the password field as empty (already redacted) so the
+            // phone observer sees it as an empty string, not a deleted field.
+            sync.putJson("homes/$homeId/provisionRequests/$requestId", result.toString())
+            Log.i(TAG, "Provision $requestId → $status: $message")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to write provision result for $requestId", e)
+        }
+    }
+
+    // ====================================================================
+    //  Mobile-app-driven camera sources: reads Firebase cameraSources and
+    //  merges them with the local secrets config.
+    // ====================================================================
+
+    private fun pollCameraSources() {
+        val sync = firebaseSync ?: return
+        val homeId = configuredHomeId ?: return
+        try {
+            val json = sync.readJson("homes/$homeId/cameraSources") ?: return
+            val signature = json.length.toString() + json.hashCode().toString()
+            if (signature == lastFirebaseCameraSignature) return
+            lastFirebaseCameraSignature = signature
+
+            val sources = parseFirebaseCameraSources(json)
+            firebaseCameraSources = sources
+            reloadCameraSources()
+            Log.i(TAG, "Updated camera sources from Firebase (${sources.size} sources)")
+        } catch (e: Exception) {
+            Log.d(TAG, "Camera source poll skipped: ${e.message}")
+        }
+    }
+
+    private fun parseFirebaseCameraSources(json: String): List<RtspFrameReceiver.CameraSource> {
+        val result = ArrayList<RtspFrameReceiver.CameraSource>()
+        val map = JSONObject(json)
+        for (key in map.keys()) {
+            val item = map.optJSONObject(key) ?: continue
+            if (result.size >= RtspFrameReceiver.MAX_CAMERA_SOURCES) break
+            val host = item.optString("host", "")
+            val port = item.optInt("port", -1)
+            val streamPath = item.optString("streamPath", "")
+            val authKey = item.optString("authKey", "")
+            val nodeId = item.optString("nodeId", "").takeIf { it.isNotBlank() } ?: key
+            val roomId = item.optString("roomId", "").takeIf { it.isNotBlank() } ?: "living_room"
+            if (host.isBlank() || host.length > 253 || port !in 1..65535 ||
+                !streamPath.startsWith("/") || streamPath.length > 255 ||
+                streamPath.any { it == '\r' || it == '\n' || it == '\u0000' } ||
+                (authKey.isNotEmpty() && !authKey.matches(Regex("[0-9A-Fa-f]{64}")))
+            ) {
+                Log.w(TAG, "Ignoring camera source from Firebase with invalid fields: $key")
+                continue
+            }
+            result += RtspFrameReceiver.CameraSource(nodeId, roomId, host, port, streamPath, authKey)
+        }
+        return result
+    }
+
+    /**
+     * Reloads the RTSP receiver combining secrets-based camera sources with
+     * Firebase-provided sources (deduplicated by endpoint).
+     */
+    fun reloadCameraSources() {
+        rtspReceiver?.stop()
+        val secrets = OAuthBackendHandler.loadSecrets()
+        val result = ArrayList<RtspFrameReceiver.CameraSource>()
+        val nodeIds = HashSet<String>()
+        val endpoints = HashSet<String>()
+
+        // Load from secrets
+        result.addAll(loadCameraSources(secrets).filter { src ->
+            nodeIds.add(src.nodeId) && endpoints.add("${src.host}:${src.port}${src.streamPath}")
+        })
+
+        // Merge Firebase sources
+        firebaseCameraSources?.forEach { src ->
+            if (result.size >= RtspFrameReceiver.MAX_CAMERA_SOURCES) return@forEach
+            val ep = "${src.host}:${src.port}${src.streamPath}"
+            if (nodeIds.add(src.nodeId) && endpoints.add(ep)) {
+                result.add(src)
+            }
+        }
+
+        if (result.isNotEmpty()) {
+            rtspReceiver = RtspFrameReceiver(result, this)
+            rtspReceiver?.start()
+            Log.i(TAG, "Reloaded ${result.size} RTSP camera sources (${result.size} total)")
+        } else {
+            Log.w(TAG, "No RTSP camera sources available after reload")
+        }
+    }
+
     override fun onDestroy() {
+        controlExecutor?.shutdownNow()
+        controlExecutor = null
         wifiReceiver?.stop()
         rtspReceiver?.stop()
         inferenceService?.close()

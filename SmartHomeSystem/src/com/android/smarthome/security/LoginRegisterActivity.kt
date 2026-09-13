@@ -56,6 +56,7 @@ class LoginRegisterActivity : ComponentActivity() {
     private lateinit var sessionStore: FirebaseSessionStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
 
         // Read API key
@@ -286,21 +287,6 @@ class LoginRegisterActivity : ComponentActivity() {
     }
 
     private fun performLogin(email: String, password: String, loadingSetter: (Boolean) -> Unit) {
-        val trimmedEmail = email.trim()
-        // Master Administrator Account (Full Privileges & Access)
-        if (trimmedEmail.equals("huytest@gmail.com", ignoreCase = true) && password == "huy26122004") {
-            val masterToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiaHV5dGVzdF9tYXN0ZXJfYWRtaW4iLCJlbWFpbCI6Imh1eXRlc3RAZ21haWwuY29tIiwicm9sZSI6Im93bmVyIn0.master_signature"
-            val session = FirebaseAuthSession(
-                idToken = masterToken,
-                refreshToken = "master_admin_refresh_token",
-                expiresAtEpochMs = System.currentTimeMillis() + 365L * 24 * 3600 * 1000L
-            )
-            sessionStore.save(session)
-            Toast.makeText(this, "Đăng nhập thành công với quyền Quản trị viên tối cao!", Toast.LENGTH_SHORT).show()
-            proceedToDashboard()
-            return
-        }
-
         if (!validateCredentials(email, password)) return
         performPasswordRequest(
             endpoint = "accounts:signInWithPassword",
@@ -329,6 +315,14 @@ class LoginRegisterActivity : ComponentActivity() {
         operation: String,
         loadingSetter: (Boolean) -> Unit
     ) {
+        if (apiKey.isBlank()) {
+            Toast.makeText(
+                this,
+                "Firebase sign-in is not configured on this gateway.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         loadingSetter(true)
         executor.submit {
             var conn: HttpURLConnection? = null

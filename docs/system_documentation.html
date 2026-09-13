@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Home System — Tài liệu Kỹ thuật & Hướng dẫn sử dụng</title>
+<meta name="description" content="Tài liệu kiến trúc, sơ đồ phần cứng, sequence diagram và hướng dẫn sử dụng hệ thống Smart Home AOSP + ESP32 BLE Mesh">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   SMART HOME SYSTEM DOCUMENTATION
+   Design system: industrial-dark / engineering blueprint
+   Accents: --red hazard, --amber caution, --green ok
+   ============================================================ */
+:root{
+  --bg:#0a0a0a;
+  --bg-raised:#111214;
+  --bg-panel:#141518;
+  --line:#26282c;
+  --line-strong:#3a3d42;
+  --ink:#e8e8e6;
+  --ink-dim:#9b9ea3;
+  --ink-faint:#64676c;
+  --red:#e62e2e;
+  --red-dim:#7a2020;
+  --amber:#e6a23c;
+  --green:#39b66a;
+  --blue:#4a9fd8;
+  --purple:#9d7bd8;
+  --cyan:#45b8c0;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --sans:'Be Vietnam Pro','Space Grotesk',system-ui,sans-serif;
+  --display:'Space Grotesk',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:15px;line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+::selection{background:var(--red);color:#fff}
+
+/* subtle blueprint grid + noise fixed layer */
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+  background-size:44px 44px;
+}
+main,header,footer,nav{position:relative;z-index:1}
+
+/* ---------- NAV ---------- */
+.topbar{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  display:flex;align-items:center;gap:20px;
+  padding:0 clamp(16px,4vw,40px);height:64px;
+  background:rgba(10,10,10,.86);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:12px;font-family:var(--display);font-weight:700;font-size:15px;letter-spacing:.02em;color:var(--ink);text-decoration:none;white-space:nowrap}
+.brand .mark{
+  width:26px;height:26px;border:2px solid var(--red);position:relative;flex:none;
+}
+.brand .mark::after{
+  content:"";position:absolute;inset:5px;background:var(--red);
+  animation:corePulse 2.4s ease-in-out infinite;
+}
+@keyframes corePulse{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
+.brand small{font-family:var(--mono);font-size:10px;color:var(--ink-faint);display:block;line-height:1;margin-top:2px;letter-spacing:.14em}
+.topnav{margin-left:auto;display:flex;align-items:center;gap:4px}
+.tabbtn{
+  appearance:none;background:none;border:1px solid transparent;color:var(--ink-dim);
+  font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+  padding:8px 16px;cursor:pointer;transition:.18s;display:flex;gap:8px;align-items:center;
+}
+.tabbtn .dot{width:6px;height:6px;background:currentColor;flex:none}
+.tabbtn:hover{color:var(--ink)}
+.tabbtn.active{border-color:var(--line-strong);background:var(--bg-panel);color:var(--ink)}
+.tabbtn.active.eng{box-shadow:inset 0 -2px 0 var(--red)}
+.tabbtn.active.man{box-shadow:inset 0 -2px 0 var(--green)}
+
+/* progress bar */
+.scrollbar-prog{position:fixed;top:64px;left:0;height:2px;background:var(--red);width:100%;transform-origin:left;transform:scaleX(0);z-index:101}
+
+/* ---------- LAYOUT ---------- */
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+.section{display:none;padding-top:64px}
+.section.on{display:block;animation:secIn .5s cubic-bezier(.16,1,.3,1)}
+@keyframes secIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* hero */
+.hero{min-height:92vh;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:56px;align-items:center;padding:96px 0 48px}
+.hero-kicker{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--red);display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.hero-kicker::before{content:"";width:34px;height:1px;background:var(--red)}
+.hero h1{font-family:var(--display);font-size:clamp(38px,5vw,68px);line-height:.98;letter-spacing:-.03em;text-transform:uppercase;font-weight:700}
+.hero h1 em{font-style:normal;color:var(--ink-faint)}
+.hero h1 .hazard{color:var(--red)}
+.hero-sub{margin-top:24px;max-width:58ch;color:var(--ink-dim);font-size:16px;font-weight:300}
+.hero-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:36px}
+.btn{appearance:none;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:10px;
+  font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;
+  padding:14px 22px;border:1px solid var(--line-strong);color:var(--ink);background:transparent;transition:.18s}
+.btn:hover{border-color:var(--ink-dim);transform:translateY(-1px)}
+.btn:active{transform:translateY(1px) scale(.98)}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.btn.primary:hover{background:#f03c3c}
+.btn.ghost-green{border-color:rgba(57,182,106,.4);color:var(--green)}
+.btn.ghost-green:hover{border-color:var(--green)}
+.btn svg{width:14px;height:14px}
+.hero-meta{display:flex;gap:28px;margin-top:52px;border-top:1px solid var(--line);padding-top:20px;flex-wrap:wrap}
+.hm b{display:block;font-family:var(--mono);font-size:20px;color:var(--ink)}
+.hm span{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint)}
+
+/* hero visual: mini system diagram */
+.hero-vis{position:relative}
+.sysmini{width:100%;height:auto;display:block}
+@keyframes dashflow{to{stroke-dashoffset:-14}}
+.wire{stroke:var(--line-strong);stroke-width:1.6;fill:none}
+.wire.flow{stroke-dasharray:4 10;animation:dashflow 1s linear infinite}
+.wire.flow.slow{animation-duration:2s}
+.nodechip{fill:var(--bg-panel);stroke:var(--line-strong);stroke-width:1.2}
+.nodechip.acc{stroke:var(--red)}
+.nodelbl{font-family:var(--mono);font-size:11px;fill:var(--ink);letter-spacing:.04em}
+.nodesub{font-family:var(--mono);font-size:8.5px;fill:var(--ink-faint);letter-spacing:.06em}
+.tiny-dot{animation:blinkDot 1.6s ease-in-out infinite}
+.tiny-dot.d2{animation-delay:.4s}.tiny-dot.d3{animation-delay:.8s}.tiny-dot.d4{animation-delay:1.2s}
+@keyframes blinkDot{0%,100%{opacity:.15}50%{opacity:1}}
+
+/* ---------- COMMON SECTION HEADERS ---------- */
+.sec-head{padding:88px 0 8px;max-width:900px}
+.sec-head .idx{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--red);display:flex;gap:12px;align-items:center}
+.sec-head .idx::before{content:"";width:30px;height:1px;background:var(--red)}
+.sec-head h2{font-family:var(--display);font-size:clamp(28px,3.4vw,44px);line-height:1.02;letter-spacing:-.02em;text-transform:uppercase;margin-top:14px;font-weight:700}
+.sec-head p.lead{margin-top:16px;color:var(--ink-dim);max-width:70ch;font-weight:300}
+.bread{font-family:var(--mono);font-size:11px;color:var(--ink-faint);letter-spacing:.06em;margin-bottom:8px}
+.bread i{color:var(--red);font-style:normal}
+
+/* panels & grids */
+.panel{background:var(--bg-panel);border:1px solid var(--line)}
+.panel-h{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:12px 18px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim)}
+.panel-h .tick{width:8px;height:8px;background:var(--red);flex:none}
+.panel-b{padding:22px 18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+
+/* component function cards */
+.comp-card{border:1px solid var(--line);background:var(--bg-raised);padding:18px;transition:.2s;position:relative;overflow:hidden}
+.comp-card:hover{border-color:var(--line-strong);transform:translateY(-2px)}
+.comp-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--cc,var(--red))}
+.comp-card h4{font-family:var(--display);font-size:15px;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+.comp-card .path{font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);margin-top:2px;display:block;word-break:break-all}
+.comp-card p{margin-top:10px;font-size:13.5px;color:var(--ink-dim)}
+.comp-card .tag{float:right;font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--ink-faint);border:1px solid var(--line-strong);padding:2px 6px;text-transform:uppercase}
+
+/* spec tables */
+.spec-table{width:100%;border-collapse:collapse;font-size:13px}
+.spec-table th{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-strong)}
+.spec-table td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.spec-table tr:last-child td{border-bottom:none}
+.spec-table code,code.k{font-family:var(--mono);font-size:12px;background:rgba(230,46,46,.09);color:#f0a0a0;padding:2px 6px;border:1px solid rgba(230,46,46,.18)}
+code.g{font-family:var(--mono);font-size:12px;background:rgba(57,182,106,.08);color:#8fd6ab;padding:2px 6px;border:1px solid rgba(57,182,106,.2)}
+code.b{font-family:var(--mono);font-size:12px;background:rgba(74,159,216,.08);color:#9cc9e8;padding:2px 6px;border:1px solid rgba(74,159,216,.2)}
+table scrolls::-webkit-scrollbar{height:8px}
+.tbl-scroll{overflow-x:auto}
+.pill{display:inline-block;font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border:1px solid}
+.pill.r{color:#f08c8c;border-color:rgba(230,46,46,.35);background:rgba(230,46,46,.07)}
+.pill.g{color:#8fd6ab;border-color:rgba(57,182,106,.35);background:rgba(57,182,106,.07)}
+.pill.a{color:#eec27f;border-color:rgba(230,162,60,.35);background:rgba(230,162,60,.07)}
+.pill.bl{color:#9cc9e8;border-color:rgba(74,159,216,.35);background:rgba(74,159,216,.07)}
+.pill.p{color:#c5ade4;border-color:rgba(157,123,216,.35);background:rgba(157,123,216,.07)}
+
+/* notes */
+.note{display:flex;gap:12px;padding:14px 16px;border:1px solid;margin-top:18px;font-size:13.5px}
+.note.warn{border-color:rgba(230,162,60,.35);background:rgba(230,162,60,.05)}
+.note.danger{border-color:rgba(230,46,46,.35);background:rgba(230,46,46,.05)}
+.note.ok{border-color:rgba(57,182,106,.35);background:rgba(57,182,106,.05)}
+.note.info{border-color:rgba(74,159,216,.35);background:rgba(74,159,216,.05)}
+.note .nb{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.12em;padding:2px 7px;height:fit-content;flex:none;text-transform:uppercase}
+.note.warn .nb{background:var(--amber);color:#000}
+.note.danger .nb{background:var(--red);color:#fff}
+.note.ok .nb{background:var(--green);color:#000}
+.note.info .nb{background:var(--blue);color:#000}
+
+/* reveal on scroll */
+.rv{opacity:0;transform:translateY(18px);transition:opacity .7s cubic-bezier(.16,1,.3,1),transform .7s cubic-bezier(.16,1,.3,1)}
+.rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}
+}
+@media(max-width:900px){
+  .hero{grid-template-columns:1fr;padding-top:80px;gap:32px}
+  .hero-vis{order:2}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#top">
+    <span class="mark"></span>
+    <span>SMART HOME SYSTEM<small>AOSP GATEWAY + ESP32 MESH</small></span>
+  </a>
+  <nav class="topnav">
+    <button class="tabbtn eng active" data-tab="eng"><span class="dot"></span>Engineer Guide</button>
+    <button class="tabbtn man" data-tab="man"><span class="dot"></span>User Manual</button>
+  </nav>
+</header>
+<div class="scrollbar-prog" id="prog"></div>
+
+<main id="top">
+
+<!-- ==================================================================
+     SECTION 1 : ENGINEER GUIDE
+=================================================================== -->
+<div class="section on" id="sec-eng">
+<div class="wrap">
+
+<!-- HERO -->
+<div class="hero">
+  <div>
+    <div class="hero-kicker">ENGINEERING DOCUMENTATION / REV 2026-08</div>
+    <h1>Smart Home<br>Edge System<em> / AOSP × ESP32</em><br><span class="hazard">BLE Mesh + Edge AI</span></h1>
+    <p class="hero-sub">Hệ sinh thái nhà thông minh privacy-first: Android 15 AOSP Gateway chạy trên Raspberry Pi 4, các node cảm biến &amp; điều khiển ESP32-S3 liên lạc qua BLE Mesh vendor model (CID <code class="k">0x02E5</code>), nhận diện khuôn mặt Edge AI với chống giả mạo, đồng bộ đám mây Firebase. Toàn bộ dữ liệu sinh trắc học lưu cục bộ, không lên cloud.</p>
+    <div class="hero-cta">
+      <button class="btn primary" id="cta-tour">Bắt đầu đọc kiến trúc
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>
+      </button>
+      <button class="btn ghost-green" data-goto="man">Tôi là người dùng cuối</button>
+    </div>
+    <div class="hero-meta">
+      <div class="hm"><b>3</b><span>Tầng hệ thống</span></div>
+      <div class="hm"><b>2+1</b><span>Node ESP32 + Gateway</span></div>
+      <div class="hm"><b>12</b><span>Vendor opcodes</span></div>
+      <div class="hm"><b>103</b><span>JVM tests OK</span></div>
+    </div>
+  </div>
+  <div class="hero-vis rv in">
+    <!-- animated mini topology -->
+    <svg class="sysmini" viewBox="0 0 520 430" aria-label="System topology">
+      <defs>
+        <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" fill="#e62e2e"/>
+        </marker>
+        <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" fill="#39b66a"/>
+        </marker>
+      </defs>
+      <!-- gateway box -->
+      <rect x="150" y="160" width="220" height="120" class="nodechip acc" stroke-width="2"/>
+      <text x="260" y="185" text-anchor="middle" class="nodelbl" style="font-weight:700">GATEWAY · RPi4</text>
+      <text x="260" y="200" text-anchor="middle" class="nodesub">ANDROID 15 AOSP · PRIV-APP</text>
+      <rect x="168" y="212" width="90" height="24" class="nodechip"/><text x="213" y="228" text-anchor="middle" class="nodesub">EDGE AI FACE</text>
+      <rect x="268" y="212" width="84" height="24" class="nodechip"/><text x="310" y="228" text-anchor="middle" class="nodesub">MESH CTRL</text>
+      <rect x="168" y="245" width="184" height="22" class="nodechip"/><text x="260" y="260" text-anchor="middle" class="nodesub">GATEWAY SVC : COMPOSE UI</text>
+      <!-- env node -->
+      <rect x="20" y="30" width="140" height="78" class="nodechip"/>
+      <text x="90" y="55" text-anchor="middle" class="nodelbl">NODE ENV</text>
+      <text x="90" y="69" text-anchor="middle" class="nodesub">BME680 · MQ-7 · DUST</text>
+      <text x="90" y="83" text-anchor="middle" class="nodesub">ST7789 LCD · 0x0003</text>
+      <circle cx="146" cy="42" r="3" fill="#39b66a" class="tiny-dot"/>
+      <!-- access node -->
+      <rect x="360" y="30" width="140" height="78" class="nodechip"/>
+      <text x="430" y="55" text-anchor="middle" class="nodelbl">NODE ACCESS</text>
+      <text x="430" y="69" text-anchor="middle" class="nodesub">RFID · VÂN TAY · PIN</text>
+      <text x="430" y="83" text-anchor="middle" class="nodesub">RELAY CỬA · 0x0002</text>
+      <circle cx="486" cy="42" r="3" fill="#e62e2e" class="tiny-dot d2"/>
+      <!-- mobile -->
+      <rect x="330" y="330" width="170" height="70" class="nodechip"/>
+      <text x="415" y="356" text-anchor="middle" class="nodelbl">MOBILE APP</text>
+      <text x="415" y="370" text-anchor="middle" class="nodesub">FIREBASE AUTH · SYNC</text>
+      <circle cx="486" cy="342" r="3" fill="#4a9fd8" class="tiny-dot d3"/>
+      <!-- cloud -->
+      <ellipse cx="105" cy="365" rx="72" ry="34" class="nodechip"/>
+      <text x="105" y="362" text-anchor="middle" class="nodelbl">FIREBASE</text>
+      <text x="105" y="377" text-anchor="middle" class="nodesub">FIRESTORE · STORAGE</text>
+      <!-- links -->
+      <path d="M115 108 Q150 130 190 160" class="wire flow" marker-end="url(#arrG)"/>
+      <path d="M400 108 Q380 135 340 160" class="wire flow slow" marker-end="url(#arrR)"/>
+      <path d="M330 280 Q350 305 380 330" class="wire flow" marker-end="url(#arrG)"/>
+      <path d="M195 280 Q165 315 140 333" class="wire flow slow" marker-end="url(#arrR)"/>
+      <!-- labels -->
+      <text x="122" y="128" class="nodesub">HTTP/HMAC 1 Hz</text>
+      <text x="352" y="126" class="nodesub">BLE MESH 0x02E5</text>
+      <text x="345" y="308" class="nodesub">REST</text>
+      <text x="152" y="310" class="nodesub">SYNC/Q</text>
+      <!-- footer strip -->
+      <text x="12" y="422" class="nodesub">REV 2026-08 // BP1A.250505.005 // PRIVACY: BIOMETRICS NEVER LEAVE DEVICE</text>
+    </svg>
+  </div>
+</div>
+
+<!-- ============ 01 SYSTEM ARCHITECTURE ============ -->
+<div class="sec-head" id="eng-arch">
+  <div class="bread">ENGINEER GUIDE <i>//</i> PHẦN 01</div>
+  <div class="idx">SYSTEM ARCHITECTURE</div>
+  <h2>Kiến trúc toàn hệ thống</h2>
+  <p class="lead">Ba tầng: các node biên ESP32-S3 trong từng phòng → Gateway Android 15 AOSP trên Raspberry Pi 4 xử lý mọi thứ tại chỗ (Edge AI, state engine) → đám mây Firebase chỉ dùng để đồng bộ và cảnh báo từ xa. Dữ liệu sinh trắc học không bao giờ rời thiết bị.</p>
+</div>
+
+<div class="panel rv" style="margin-top:26px">
+  <div class="panel-h"><span class="tick"></span>HÌNH 1.1 — SƠ ĐỒ KHỐI TỔNG THỂ &amp; CÁC ĐƯỜNG TRUYỀN</div>
+  <div class="panel-b" style="overflow-x:auto">
+  <svg viewBox="0 0 1060 760" style="min-width:860px;width:100%;height:auto" aria-label="System architecture">
+    <defs>
+      <marker id="aR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e62e2e"/></marker>
+      <marker id="aG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#39b66a"/></marker>
+      <marker id="aB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a9fd8"/></marker>
+      <marker id="aP" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9d7bd8"/></marker>
+    </defs>
+
+    <!-- ===== TIER 1 : NODES ===== -->
+    <text x="16" y="30" fill="#64676c" font-family="JetBrains Mono" font-size="11" letter-spacing="3">TẦNG 1 — PERIPHERAL NODES (ESP32-S3)</text>
+    <!-- ENV -->
+    <rect x="120" y="48" width="264" height="118" class="nodechip"/>
+    <rect x="120" y="48" width="264" height="26" fill="#182018" stroke="#39b66a" stroke-opacity=".5" stroke-width="1"/>
+    <text x="252" y="66" text-anchor="middle" class="nodelbl" fill="#8fd6ab" style="font-weight:700">NODE ENV · 0x0003</text>
+    <text x="134" y="96" class="nodelbl">node_sensor_enviroment</text>
+    <text x="134" y="114" class="nodesub">BME680 (I²C 0x76/77) · MQ-7 CO (ADC1)</text>
+    <text x="134" y="129" class="nodesub">GP2Y1014AU0F bụi PM2.5 · ST7789 LCD SPI</text>
+    <text x="134" y="144" class="nodesub">Vòng đo 1000 ms · local-first · SNTP</text>
+    <circle cx="370" cy="60" r="3.5" fill="#39b66a"><animate attributeName="opacity" values="1;.15;1" dur="1.8s" repeatCount="indefinite"/></circle>
+
+    <!-- ACCESS -->
+    <rect x="420" y="48" width="270" height="118" class="nodechip acc"/>
+    <rect x="420" y="48" width="270" height="26" fill="#201212" stroke="#e62e2e" stroke-opacity=".55" stroke-width="1"/>
+    <text x="555" y="66" text-anchor="middle" class="nodelbl" fill="#f08c8c" style="font-weight:700">NODE ACCESS · 0x0002</text>
+    <text x="434" y="96" class="nodelbl">node_rfid_finger_print</text>
+    <text x="434" y="114" class="nodesub">MFRC522 RFID (SPI) · TZM1026 vân tay (UART)</text>
+    <text x="434" y="129" class="nodesub">MPR121 bàn phím cảm ứng + SSD1306 OLED (I²C)</text>
+    <text x="434" y="144" class="nodesub">Relay khóa điện GPIO4 · quyết định offline</text>
+    <circle cx="676" cy="60" r="3.5" fill="#e62e2e"><animate attributeName="opacity" values="1;.15;1" dur="1.8s" begin=".5s" repeatCount="indefinite"/></circle>
+
+    <!-- CAMERA -->
+    <rect x="726" y="48" width="230" height="118" class="nodechip"/>
+    <rect x="726" y="48" width="230" height="26" fill="#101822" stroke="#4a9fd8" stroke-opacity=".5" stroke-width="1"/>
+    <text x="841" y="66" text-anchor="middle" class="nodelbl" fill="#9cc9e8" style="font-weight:700">CAMERA SUBSYSTEM</text>
+    <text x="740" y="96" class="nodelbl">node_camera / CSI ov5647</text>
+    <text x="740" y="114" class="nodesub">RTSP H.264 IP-cam hoặc module CSI</text>
+    <text x="740" y="129" class="nodesub">libcamera HAL + auto-recovery watchdog</text>
+    <text x="740" y="144" class="nodesub">(CameraAccessController.kt)</text>
+    <circle cx="942" cy="60" r="3.5" fill="#4a9fd8"><animate attributeName="opacity" values="1;.15;1" dur="1.8s" begin="1s" repeatCount="indefinite"/></circle>
+
+    <!-- ===== TIER 2 : GATEWAY ===== -->
+    <text x="16" y="215" fill="#64676c" font-family="JetBrains Mono" font-size="11" letter-spacing="3">TẦNG 2 — GATEWAY · RASPBERRY PI 4 · ANDROID 15 AOSP (priv-app SmartHomeSystem)</text>
+    <rect x="90" y="232" width="866" height="308" fill="#131314" stroke="#e62e2e" stroke-width="2"/>
+    <text x="523" y="256" text-anchor="middle" class="nodelbl" style="font-weight:700">SmartHomeGatewayService — state engine · normalizer · httpExecutor · bound service</text>
+
+    <!-- internal row 1 -->
+    <rect x="112" y="276" width="196" height="92" class="nodechip"/><text x="210" y="296" text-anchor="middle" class="nodelbl">COMPOSE UI 1920×1080</text>
+    <text x="122" y="314" class="nodesub">Dashboard bento-grid · Analytics</text>
+    <text x="122" y="328" class="nodesub">Settings · Account · Pairing QR</text>
+    <text x="122" y="342" class="nodesub">LoginRegisterActivity</text>
+    <text x="122" y="356" class="nodesub">SmartHomeController (main thread)</text>
+
+    <rect x="332" y="276" width="208" height="92" class="nodechip"/><text x="436" y="296" text-anchor="middle" class="nodelbl">EDGE AI FACE PIPELINE</text>
+    <text x="342" y="314" class="nodesub">YuNet detect → align 5 điểm</text>
+    <text x="342" y="328" class="nodesub">MiniFASNet PAD chống giả mạo</text>
+    <text x="342" y="342" class="nodesub">MobileFaceNet embedding 512-D</text>
+    <text x="342" y="356" class="nodesub">SQLite AES-GCM (Keystore)</text>
+
+    <rect x="564" y="276" width="188" height="92" class="nodechip"/><text x="658" y="296" text-anchor="middle" class="nodelbl">CAMERA STACK</text>
+    <text x="574" y="314" class="nodesub">CSI YUV frames + watchdog</text>
+    <text x="574" y="328" class="nodesub">RtspReceiver H.264 decode</text>
+    <text x="574" y="342" class="nodesub">QrCodeScanner (ZXing)</text>
+    <text x="574" y="356" class="nodesub">CameraConfigStore / power toggle</text>
+
+    <rect x="776" y="276" width="158" height="92" class="nodechip"/><text x="855" y="296" text-anchor="middle" class="nodelbl">SECURITY</text>
+    <text x="786" y="314" class="nodesub">FaceAssertionSigner</text>
+    <text x="786" y="328" class="nodesub">ECDSA P-256</text>
+    <text x="786" y="342" class="nodesub">IngestAuthenticator</text>
+    <text x="786" y="356" class="nodesub">HMAC-SHA256 + nonce</text>
+
+    <!-- internal row 2 -->
+    <rect x="112" y="392" width="244" height="92" class="nodechip"/><text x="234" y="412" text-anchor="middle" class="nodelbl">WIFIDATARECEIVER : 8080</text>
+    <text x="122" y="430" class="nodesub">HTTP ingest telemetry từ node ENV</text>
+    <text x="122" y="444" class="nodesub">X-Auth-Timestamp/Nonce/Signature</text>
+    <text x="122" y="458" class="nodesub">Lệch giờ ≤ 300 s · nonce cache 10.000 slot</text>
+    <text x="122" y="472" class="nodesub">POST /api/readings → 200/401</text>
+
+    <rect x="380" y="392" width="216" height="92" class="nodechip"/><text x="488" y="412" text-anchor="middle" class="nodelbl">BLE MESH CTRL</text>
+    <text x="390" y="430" class="nodesub">BleMeshService quét PB-GATT 0x1827</text>
+    <text x="390" y="444" class="nodesub">NordicMeshController provisioner</text>
+    <text x="390" y="458" class="nodesub">MeshVendorCodec CID 0x02E5</text>
+    <text x="390" y="472" class="nodesub">MeshConfigSealer HKDF+AES-GCM</text>
+
+    <rect x="620" y="392" width="204" height="92" class="nodechip"/><text x="722" y="412" text-anchor="middle" class="nodelbl">FIREBASE SYNC</text>
+    <text x="630" y="430" class="nodesub">FirebaseSyncService + queue</text>
+    <text x="630" y="444" class="nodesub">Firestore: homes/{id}/readings|events</text>
+    <text x="630" y="458" class="nodesub">Storage: ảnh snapshot khuôn mặt</text>
+    <text x="630" y="472" class="nodesub">REST client, retry khi offline</text>
+
+    <!-- internal arrows -->
+    <path d="M310 322 L332 322" class="wire flow" marker-end="url(#aR)"/>
+    <path d="M540 322 L564 322" class="wire flow" marker-end="url(#aB)"/>
+    <path d="M436 368 L436 392" class="wire flow" marker-end="url(#aR)"/>
+    <path d="M722 368 L722 392" class="wire flow" marker-end="url(#aB)"/>
+
+    <!-- ===== links nodes -> gateway ===== -->
+    <path d="M300 166 L300 232" class="wire flow slow" marker-end="url(#aG)"/>
+    <text x="306" y="200" class="nodesub">HTTP HMAC 1 Hz → :8080 (+ BLE mesh status)</text>
+    <path d="M555 166 L555 232" class="wire flow" marker-end="url(#aR)"/>
+    <text x="561" y="192" class="nodesub">BLE Mesh vendor CID 0x02E5 ⇄ lệnh khóa</text>
+    <path d="M841 166 L841 232" class="wire flow slow" marker-end="url(#aB)"/>
+    <text x="847" y="200" class="nodesub">RTSP H.264 / CSI frames</text>
+
+    <!-- ===== TIER 3 ===== -->
+    <text x="16" y="600" fill="#64676c" font-family="JetBrains Mono" font-size="11" letter-spacing="3">TẦNG 3 — CLOUD &amp; CLIENTS (FIREBASE)</text>
+    <ellipse cx="330" cy="686" rx="130" ry="52" class="nodechip"/>
+    <text x="330" y="680" text-anchor="middle" class="nodelbl">FIREBASE</text>
+    <text x="330" y="697" text-anchor="middle" class="nodesub">FIRESTORE · AUTH · STORAGE</text>
+    <ellipse cx="700" cy="686" rx="105" ry="45" class="nodechip"/>
+    <text x="700" y="681" text-anchor="middle" class="nodelbl">CLOUD FUNCTION</text>
+    <text x="700" y="698" text-anchor="middle" class="nodesub">onAccessEvent → alerts</text>
+    <rect x="850" y="640" width="185" height="88" class="nodechip"/>
+    <text x="942" y="668" text-anchor="middle" class="nodelbl">MOBILE APP</text>
+    <text x="942" y="686" text-anchor="middle" class="nodesub">Firebase Auth/Google Sign-In</text>
+    <text x="942" y="701" text-anchor="middle" class="nodesub">Dashboard · lệnh · lịch sử</text>
+
+    <path d="M523 540 Q450 600 386 650" class="wire flow slow" marker-end="url(#aR)"/>
+    <text x="380" y="585" class="nodesub">REST sync readings/events/snapshots</text>
+    <path d="M700 641 L700 520 Q700 500 690 484" class="wire flow" marker-end="url(#aP)" opacity=".85"/>
+    <path d="M462 680 L594 683" class="wire flow" marker-end="url(#aR)"/>
+    <text x="480" y="672" class="nodesub">trigger events/{eventId}</text>
+    <path d="M806 670 L849 674" class="wire flow" marker-end="url(#aB)"/>
+    <text x="806" y="658" class="nodesub">auth/sync</text>
+  </svg>
+  </div>
+</div>
+
+<!-- tier notes -->
+<div class="note info rv"><span class="nb">ORIGINS</span><div><b>Điều khiển local-first.</b> Node ACCESS tự quyết định mở khóa offline — gateway chỉ nhận thông báo. Node ENV hiển thị số liệu trên LCD ngay cả khi mất Wi-Fi. Mạng là đường phụ, không phải điều kiện sống của hệ thống.</div></div>
+<div class="note ok rv"><span class="nb">DUAL-PATH</span><div>Lệnh từ dashboard xuống node cửa đi song song hai đường: BLE Mesh vendor model <b>và</b> HTTP LAN <code class="g">POST node:80/api/keypad</code>. Node có hàng đợi chống trùng lặp (<code class="k">command_dedupe_accept()</code>) nên lệnh không bao giờ thực thi 2 lần.</div></div>
+
+<!-- transport table -->
+<div class="panel rv" style="margin-top:18px">
+  <div class="panel-h"><span class="tick"></span>BẢNG GIAO THỨC &amp; CỔNG GIỮA CÁC KHỐI</div>
+  <div class="panel-b tbl-scroll">
+  <table class="spec-table">
+    <thead><tr><th>#</th><th>Đường truyền</th><th>Giao thức / Cổng</th><th>Hướng</th><th>Tần suất</th><th>Bảo mật</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>ENV → Gateway</td><td><code class="b">HTTP POST :8080/api/readings</code></td><td>một chiều</td><td>1 Hz (mỗi 1000 ms)</td><td>HMAC-SHA256 headers + timestamp ±300s + nonce</td></tr>
+      <tr><td>2</td><td>ACCESS ⇄ Gateway</td><td><code class="r">BLE Mesh Vendor Model CID 0x02E5</code></td><td>hai chiều</td><td>sự kiện / lệnh</td><td>Static OOB provisioning · ECDSA P-256 assertion</td></tr>
+      <tr><td>3</td><td>ACCESS ⇄ ENV node</td><td><code class="r">BLE Mesh group 0xC001 op 0x0B</code></td><td>node→node</td><td>sự kiện truy cập</td><td>sequence + replay protection list</td></tr>
+      <tr><td>4</td><td>Gateway → ACCESS (LAN)</td><td><code class="b">HTTP POST :80/api/keypad · /api/control</code></td><td>lệnh</td><td>khi người dùng thao tác</td><td>dual-path dự phòng cùng BLE mesh</td></tr>
+      <tr><td>5</td><td>Camera → Gateway</td><td><code class="b">RTSP H.264 :554 / CSI libcamera</code></td><td>stream</td><td>liên tục</td><td>LAN nội bộ</td></tr>
+      <tr><td>6</td><td>Gateway → Firebase</td><td><code class="p">REST Firestore/Storage</code></td><td>đồng bộ</td><td>theo hàng đợi</td><td>Firebase Auth service account</td></tr>
+      <tr><td>7</td><td>Mobile ⇄ Firebase</td><td><code class="p">Auth Google Sign-In + Firestore</code></td><td>hai chiều</td><td>realtime listener</td><td>Firebase Security Rules</td></tr>
+      <tr><td>8</td><td>Provisioning QR</td><td><code class="g">Camera quét SH1: mã QR trên màn hình node</code></td><td>OOB cài đặt</td><td>khi ghép nối</td><td>AES-256-GCM sealed config, HKDF-SHA256(OOB)</td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<!-- ============ 02 GATEWAY ============ -->
+<div class="sec-head" id="eng-gw">
+  <div class="bread">ENGINEER GUIDE <i>//</i> PHẦN 02</div>
+  <div class="idx">AOSP GATEWAY</div>
+  <h2>Gateway Android 15 AOSP trên Raspberry Pi 4</h2>
+  <p class="lead">Ứng dụng hệ thống đặc quyền (priv-app) dựng bằng Soong (<code class="k">Android.bp</code>), khởi động cùng hệ điều hành qua <code class="k">GatewayBootReceiver</code>. Tám khối module chia trách nhiệm rõ ràng dưới đây.</p>
+</div>
+
+<div class="grid3 rv" style="margin-top:26px">
+  <div class="comp-card" style="--cc:var(--blue)"><span class="tag">camera/</span><h4>Camera Stack</h4><code class="path">com.android.smarthome.camera</code><p><b>CameraAccessController</b> quản lý camera CSI qua libcamera HAL kèm watchdog tự phục hồi khi hàng đợi V4L2 rớt frame. <b>RtspReceiver</b> giải mã stream IP-camera ngoài. <b>QrCodeScanner</b> dùng ZXing đọc mã QR ghép nối từ màn hình node; phần giải mã wire-format tách sang <b>QrPairingCodec</b> để chạy test JVM.</p></div>
+  <div class="comp-card" style="--cc:var(--red)"><span class="tag">face/</span><h4>Edge AI Face Pipeline</h4><code class="path">com.android.smarthome.face</code><p><b>YuNetDetector</b> phát hiện khuôn mặt + 5 điểm mốc, <b>MiniFasNetPadEngine</b> chống giả mạo ảnh/màn hình, <b>ArcFaceRecognizer</b> (MobileFaceNet ONNX) trích vector 512-D. <b>TemporalConsensus</b> + <b>FaceMatchPolicy</b> yêu cầu nhiều frame khớp liên tiếp mới xác nhận; <b>HeadTurnChallenge</b> bắt lắc đầu khi cần liveness chủ động.</p></div>
+  <div class="comp-card" style="--cc:var(--green)"><span class="tag">gateway/</span><h4>Gateway Service</h4><code class="path">com.android.smarthome.gateway</code><p><b>SmartHomeGatewayService</b> là bound service trung tâm: state engine cho UI, executor HTTP riêng tránh chặn main thread, chuẩn hóa dữ liệu vào model chung. <b>WifiDataReceiver</b> mở server :8080 nhận telemetry. <b>IngestAuthenticator</b> kiểm HMAC-SHA256, <b>NodeProvisioningCoordinator</b> quản vòng đời ghép nối.</p></div>
+  <div class="comp-card" style="--cc:var(--purple)"><span class="tag">mesh/</span><h4>BLE Mesh Controller</h4><code class="path">com.android.smarthome.mesh</code><p><b>BleMeshService</b> quét PB-GATT (service 0x1827/0x1828, flag <code class="k">neverForLocation</code>). <b>NordicMeshController</b> provisioner theo Nordic Mesh SDK. <b>MeshVendorCodec</b> codec nghiêm ngặt CID 0x02E5. <b>MeshConfigSealer</b> đạo hàm khóa HKDF-SHA256 từ Static OOB rồi seal cấu hình Wi-Fi bằng AES-256-GCM — không bao giờ có bản rõ trên sóng.</p></div>
+  <div class="comp-card" style="--cc:var(--amber)"><span class="tag">gateway/ui/</span><h4>Compose Tablet UI</h4><code class="path">com.android.smarthome.gateway.ui</code><p>Jetpack Compose 1920×1080: Dashboard bento-grid telemetry monospace, Analytics (biểu đồ Bezier 24h/7d/30d, đồng hồ AQI), Settings (4 theme, quét mesh, cấu hình RTSP/NAT, ngôn ngữ VI/EN), Account (đổi mật khẩu, SMS alert, quản lý credential, refresh/delete an toàn thread).</p></div>
+  <div class="comp-card" style="--cc:var(--cyan)"><span class="tag">firebase/</span><h4>Cloud Sync</h4><code class="path">com.android.smarthome.firebase</code><p><b>FirebaseSyncService</b> đẩy reading/event lên Firestore qua REST client <b>FirebaseRestDataSource</b>, hàng đợi <b>FirebaseSyncQueue</b> chịu offline, so sánh payload <b>JsonPayloadComparator</b> tránh ghi trùng. Ảnh snapshot khuôn mặt upload Cloud Storage. Mobile app và Cloud Function đọc cùng bộ collection.</p></div>
+  <div class="comp-card" style="--cc:#d86e6e"><span class="tag">security/</span><h4>Cryptography Core</h4><code class="path">com.android.smarthome.security</code><p><b>FaceAssertionSigner</b> ký nonce challenge bằng ECDSA P-256 với khóa trong Android Keystore. <b>FaceAssertionCoordinator/Codec</b> định dạng trao đổi. Embedding khuôn mặt lưu SQLite mã hóa AES-GCM, khóa bọc bởi Keystore. <b>LoginRegisterActivity</b> khoá màn hình bảng điều khiển.</p></div>
+  <div class="comp-card" style="--cc:#8a8f98"><span class="tag">ota/ · data/</span><h4>OTA &amp; Data Models</h4><code class="path">OtaCoordinator · HomeModels.kt</code><p><b>OtaCoordinator</b> cập nhật firmware node qua đường mạng khi khả dụng. <b>HomeModels.kt</b> định nghĩa model thống nhất: home/node/room/reading/event/status — mọi tầng (UI, service, sync) dùng chung schema, parser tách bạch (<b>HomeSnapshotParser</b>) để test được không thiết bị.</p></div>
+</div>
+
+<!-- ---- FACE PIPELINE ANIMATED ---- -->
+<div class="panel rv" style="margin-top:20px">
+  <div class="panel-h"><span class="tick"></span>HÌNH 2.1 — EDGE AI PIPELINE: TỪ FRAME ĐẾN CHỮ KÝ MỞ CỬA (chạy vòng lặp)</div>
+  <div class="panel-b">
+  <style>
+    .fstep{--i:0;display:flex;gap:14px;padding:13px 14px;border:1px solid var(--line);background:var(--bg-raised);margin-bottom:10px;position:relative}
+    .fstep .no{font-family:var(--mono);font-size:11px;color:var(--ink-faint);border:1px solid var(--line-strong);padding:3px 8px;height:fit-content;flex:none;background:var(--bg-panel)}
+    .fstep h5{font-family:var(--display);font-size:14px}
+    .fstep p{font-size:12.5px;color:var(--ink-dim)}
+    .fstep .lat{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--ink-faint);white-space:nowrap;border-left:1px solid var(--line);padding-left:12px;text-align:right;line-height:1.5}
+    @keyframes fglow{0%,100%{border-color:var(--line);background:var(--bg-raised)}4%{border-color:var(--red);background:#1a1213}}
+    .pipeline-live .fstep{animation:fglow var(--ftot,10.4s) linear infinite;animation-delay:calc(var(--i)*1.3s)}
+  </style>
+  <div class="pipeline-live">
+    <div class="fstep" style="--i:0"><span class="no">S0</span><div><h5>Nguồn frame</h5><p>Camera CSI ov5647 (YUV) hoặc RTSP H.264 từ IP-cam ngoài; CameraAccessController tự phục hồi khi V4L2 rớt queue.</p></div><div class="lat">CSI/RtspReceiver<br>~15–30 fps</div></div>
+    <div class="fstep" style="--i:1"><span class="no">S1</span><div><h5>YuNetDetector — phát hiện khuôn mặt</h5><p>Mô hình ONNX trả bounding box + 5 điểm mốc (mắt, mũi, khóe miệng); FaceTracker gán ID liên frame để giảm nhiễu.</p></div><div class="lat">ONNX Runtime JNI<br>per-frame</div></div>
+    <div class="fstep" style="--i:2"><span class="no">S2</span><div><h5>FaceQualityGate</h5><p>Lọc frame mờ, quá nhỏ, quá tối — chỉ frame đạt chất lượng mới đi tiếp, tiết kiệm CPU cho bước nặng phía sau.</p></div><div class="lat">CPU nhẹ<br>reject sớm</div></div>
+    <div class="fstep" style="--i:3"><span class="no">S3</span><div><h5>MiniFASNet PAD — chống giả mạo</h5><p>Presentation Attack Detection phân biệt người thật với ảnh in / màn hình. Phát hiện giả mạo ⇒ bỏ frame ngay, không sinh challenge.</p></div><div class="lat">MiniFASNet ONNX<br>anti-spoofing</div></div>
+    <div class="fstep" style="--i:4"><span class="no">S4</span><div><h5>ArcFaceRecognizer — vector 512-D</h5><p>Căn chỉnh theo điểm mốc rồi chạy MobileFaceNet/ArcFace ONNX, ra embedding 512 chiều mô tả danh tính.</p></div><div class="lat">MobileFaceNet<br>512-D embed</div></div>
+    <div class="fstep" style="--i:5"><span class="no">S5</span><div><h5>So khớp + TemporalConsensus</h5><p>Cosine similarity với kho embedding mã hóa AES-GCM trong SQLite (Keystore). HeadTurnChallenge ép lắc đầu nếu bật liveness chủ động. Nhiều frame khớp liên tiếp mới đủ ngưỡng đồng thuận.</p></div><div class="lat">cosine + consensus<br>nhiều frame</div></div>
+    <div class="fstep" style="--i:6"><span class="no">S6</span><div><h5>Ký assertion ECDSA P-256</h5><p>Node cửa gửi challenge nonce 16 byte qua BLE Mesh; Gateway ký bằng khóa riêng Keystore (FaceAssertionCoordinator) và trả FACE_ASSERTION.</p></div><div class="lat">ECDSA P-256<br>Keystore HW</div></div>
+    <div class="fstep" style="--i:7"><span class="no">S7</span><div><h5>Node xác minh &amp; mở khóa</h5><p>Node cửa tự kiểm chữ ký + nonce khớp + còn hạn, rồi cấp điện relay. Gateway không bao giờ mở trực tiếp relay — node là bên quyết định cuối.</p></div><div class="lat">verify tại node<br>RELAY ON 5 s</div></div>
+  </div>
+  <div class="note danger"><span class="nb">PRIVACY</span><div>Embedding khuôn mặt, mẫu vân tay: <b>không bao giờ rời thiết bị</b>. Lên cloud chỉ có event trạng thái (granted/denied) và snapshot người dùng chủ động cấu hình. Xoá app = xoá toàn bộ sinh trắc học.</div></div>
+  </div>
+</div>
+
+<!-- ---- MESH PROTOCOL ---- -->
+<div class="sec-head rv" id="eng-mesh" style="padding-top:70px">
+  <div class="idx">BLE MESH PROTOCOL</div>
+  <h2>Giao thức Vendor Model CID 0x02E5</h2>
+  <p class="lead">Toàn bộ tin nhắn ứng dụng đi qua một vendor model với Company ID <code class="k">0x02E5</code>, opcode một byte <code class="k">ESP_BLE_MESH_MODEL_OP_3(b0, 0x02E5)</code>. Codec ở cả hai đầu là phiên bản nghiêm ngặt — sai độ dài payload là từ chối, không đoán.</p>
+</div>
+<div class="grid2 rv">
+<div class="panel"><div class="panel-h"><span class="tick"></span>BẢNG OPCODE (mesh_vendor_opcodes.h ⇄ MeshVendorCodec.java)</div>
+<div class="panel-b tbl-scroll"><table class="spec-table">
+<thead><tr><th>Op</th><th>Tên</th><th>Chiều</th><th>Payload</th></tr></thead>
+<tbody>
+<tr><td><code class="r">0x01</code></td><td>SET_CONFIG</td><td>GW → Node</td><td>sealed v2: <code class="k">[0x02][nonce 12B][cipher][tag 16B]</code> AES-256-GCM chứa ssid/pass/IP/nodeId/roomId/authKey</td></tr>
+<tr><td><code class="r">0x02</code></td><td>STATUS</td><td>Node → GW</td><td>mã kết quả set-config: 00 OK · 01 BAD_VERSION · 02 NOT_PAIRING · 03 DECRYPT_FAILED · 04 BAD_CONTENT · 05 STORAGE_FAILED</td></tr>
+<tr><td><code class="g">0x03</code></td><td>KEYPAD_ACTIVITY</td><td>Node → GW</td><td>báo phím nhấn bàn phím vật lý</td></tr>
+<tr><td><code class="g">0x04</code></td><td>RELAY_CTRL</td><td>GW → Node</td><td>UNLOCK / LOCK trực tiếp relay</td></tr>
+<tr><td><code class="g">0x05</code></td><td>KEYPAD_CMD</td><td>GW → Node</td><td>chuỗi lệnh <code class="k">*NNN#</code> chạy execute_virtual_command()</td></tr>
+<tr><td><code class="b">0x06</code></td><td>FACE_CHALLENGE_RESPONSE</td><td>Node → GW</td><td>nonce 16 byte đã sinh</td></tr>
+<tr><td><code class="b">0x07</code></td><td>FACE_ASSERTION</td><td>GW → Node</td><td>nonce + chữ ký ECDSA P-256 + keyId</td></tr>
+<tr><td><code class="b">0x08</code></td><td>FACE_ASSERTION_RESULT</td><td>Node → GW</td><td>GRANTED / DENIED sau xác minh chữ ký</td></tr>
+<tr><td><code class="p">0x09</code></td><td>FACE_ENROLLMENT</td><td>hai chiều</td><td>phiên ghi danh khuôn mặt (liên kết QR/camera)</td></tr>
+<tr><td><span style="color:var(--ink-faint)">0x0A</span></td><td>KEYPAD_ALT</td><td>dự phòng</td><td>chưa dùng — từng bị trùng zakres với 0x04/0x05, đã tách riêng</td></tr>
+<tr><td><code class="g">0x0B</code></td><td>ACCESS_STATUS</td><td>Node → Node</td><td>group 0xC001: node cửa phát trạng thái mở/khóa, LCD phòng hiển thị; sequence + RPL chống replay</td></tr>
+<tr><td><code class="b">0x0C</code></td><td>FACE_CHALLENGE_REQUEST</td><td>GW → Node</td><td>yêu cầu sinh challenge trước khi ký</td></tr>
+</tbody></table></div></div>
+
+<div class="panel"><div class="panel-h"><span class="tick"></span>ENDPOINT HTTP GIỮA GATEWAY &amp; NODE</div>
+<div class="panel-b tbl-scroll"><table class="spec-table">
+<thead><tr><th>Hướng</th><th>Endpoint</th><th>Payload</th><th>Xử lý tại</th></tr></thead>
+<tbody>
+<tr><td>ENV → GW</td><td><code class="b">POST :8080/api/readings</code></td><td>JSON telemetry + 3 header <code class="k">X-Auth-*</code></td><td>WifiDataReceiver.kt → IngestAuthenticator</td></tr>
+<tr><td>GW → ACCESS</td><td><code class="b">POST :80/api/keypad</code></td><td><code class="k">{"cmd":"*000#"}</code></td><td>api_keypad_handler (firmware)</td></tr>
+<tr><td>GW → ACCESS</td><td><code class="b">POST :80/api/control</code></td><td><code class="k">{"action":"UNLOCK|LOCK"}</code></td><td>api_control_handler</td></tr>
+<tr><td>GW → ACCESS</td><td><code class="b">GET :80/api/credentials</code></td><td>— (timeout 1200 ms)</td><td>api_credentials_get_handler</td></tr>
+<tr><td>GW → ACCESS</td><td><code class="b">POST :80/api/credentials/delete</code></td><td><code class="k">{"type","index","id","pin"}</code></td><td>api_credentials_delete_handler</td></tr>
+</tbody></table>
+<div class="note warn" style="margin-bottom:0"><span class="nb">401</span><div>Bản telemetry sai chữ ký, trùng nonce hoặc lệch giờ &gt; 300 s bị từ chối 401 — bản tin bỏ đi, không retry tự động; chu kỳ sau gửi lại với seq/nonce mới.</div></div>
+</div></div>
+</div>
+
+<!-- ============ 03 ACCESS NODE HARDWARE ============ -->
+<div class="sec-head" id="eng-access">
+  <div class="bread">ENGINEER GUIDE <i>//</i> PHẦN 03</div>
+  <div class="idx">HARDWARE · NODE ACCESS</div>
+  <h2>Node kiểm soát cửa đa nhân tố — <code style="font-family:var(--mono);font-size:.6em;color:var(--red)">node_rfid_finger_print</code></h2>
+  <p class="lead">ESP32-S3-DevKitC-1, mesh unicast <code class="k">0x0002</code>. Năm ngoại vi trên ba bus (SPI / I²C / UART) + relay khóa điện. Node tự quyết định mở cửa hoàn toàn offline; nguồn sự thật là NVS nội bộ, không phụ thuộc mạng để mở khóa.</p>
+</div>
+
+<div class="panel rv" style="margin-top:26px">
+  <div class="panel-h"><span class="tick"></span>HÌNH 3.1 — SƠ ĐỒ ĐẤU NỐI PHẦN CỨNG (bus đang "chạy" dữ liệu)</div>
+  <div class="panel-b" style="overflow-x:auto">
+  <svg viewBox="0 0 1020 600" style="min-width:880px;width:100%;height:auto" aria-label="Access node wiring">
+    <!-- ESP32 chip -->
+    <rect x="392" y="196" width="216" height="270" fill="#15181d" stroke="#e62e2e" stroke-width="2"/>
+    <rect x="404" y="208" width="192" height="34" fill="#1c1f24" stroke="#3a3d42"/>
+    <text x="500" y="230" text-anchor="middle" class="nodelbl" fill="#f08c8c">ESP32-S3</text>
+    <text x="500" y="258" text-anchor="middle" class="nodesub">DevKitC-1 · dual-core LX7</text>
+    <text x="500" y="278" text-anchor="middle" class="nodesub">Wi-Fi + BLE Mesh</text>
+    <text x="500" y="296" text-anchor="middle" class="nodesub">mesh addr 0x0002</text>
+    <text x="500" y="330" text-anchor="middle" class="nodesub">FLASH/NVS: credential_store</text>
+    <text x="500" y="346" text-anchor="middle" class="nodesub">pin_store · nvs_config</text>
+    <text x="500" y="374" text-anchor="middle" class="nodesub">LOCAL_TASK_CORE = 1</text>
+    <text x="500" y="390" text-anchor="middle" class="nodesub">BT/BLE controller → core 0</text>
+    <text x="500" y="430" text-anchor="middle" class="nodesub">RELAY_PULSE_MS = 5000</text>
+
+    <!-- MFRC522 -->
+    <rect x="52" y="46" width="240" height="106" class="nodechip"/><circle cx="286" cy="58" r="3" fill="#9d7bd8"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" repeatCount="indefinite"/></circle>
+    <text x="66" y="72" class="nodelbl">MFRC522 — ĐỌC THẺ RFID 13,56 MHz</text>
+    <text x="66" y="90" class="nodesub">SPI2_HOST · gain 43 dB · IRQ bỏ trống</text>
+    <text x="66" y="105" class="nodesub">ver reg 0x92 khi detect OK</text>
+    <text x="66" y="124" class="nodesub">UID → HMAC-SHA256 → so khớp NVS</text>
+    <text x="66" y="139" class="nodesub">(không lưu UID gốc)</text>
+    <!-- SPI wires -->
+    <path d="M292 96 H340 Q352 96 352 110 V230 Q352 244 366 244 H392" class="wire flow" stroke="#9d7bd8"/>
+    <path d="M292 112 H332 Q344 112 344 126 V268 Q344 282 358 282 H392" class="wire flow slow" stroke="#9d7bd8"/>
+    <rect x="310" y="70" width="118" height="42" fill="#141414" stroke="#3a3d42"/>
+    <text x="369" y="87" text-anchor="middle" class="nodesub" fill="#c5ade4">SPI2 bus</text>
+    <text x="369" y="101" text-anchor="middle" class="nodesub" fill="#c5ade4">CS10·SCK12·MOSI11·MISO13·RST14</text>
+
+    <!-- TZM1026 -->
+    <rect x="52" y="206" width="240" height="118" class="nodechip"/><circle cx="286" cy="218" r="3" fill="#45b8c0"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" begin=".5s" repeatCount="indefinite"/></circle>
+    <text x="66" y="232" class="nodelbl">TZM1026 — VÂN TAY QUANG HỌC</text>
+    <text x="66" y="250" class="nodesub">UART1 @115200 · handshake 0xFE</text>
+    <text x="66" y="265" class="nodesub">Ghi danh 3 bước · user_count trong NVS</text>
+    <text x="66" y="280" class="nodesub">TOUCH_OUT GPIO17 (active-high)</text>
+    <text x="66" y="295" class="nodesub">thức dậy khi ngón tay chạm</text>
+    <path d="M292 250 H352 Q364 250 364 264 V296 Q364 310 378 310 H392" class="wire flow" stroke="#45b8c0"/>
+    <path d="M292 266 H344 Q356 266 356 280 V322 Q356 336 370 336 H392" class="wire flow slow" stroke="#45b8c0"/>
+    <rect x="302" y="236" width="86" height="40" fill="#141414" stroke="#3a3d42"/>
+    <text x="345" y="252" text-anchor="middle" class="nodesub" fill="#45b8c0">UART1</text>
+    <text x="345" y="266" text-anchor="middle" class="nodesub" fill="#45b8c0">TX16↔RX15</text>
+
+    <!-- I2C pair -->
+    <rect x="52" y="386" width="240" height="92" class="nodechip"/><circle cx="286" cy="398" r="3" fill="#39b66a"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" begin=".2s" repeatCount="indefinite"/></circle>
+    <text x="66" y="412" class="nodelbl">MPR121 — BÀN PHÍM CẢM ỨNG 12 PHÍM</text>
+    <text x="66" y="430" class="nodesub">I²C addr 0x5A · điện dung</text>
+    <text x="66" y="445" class="nodesub">Nhập PIN *…# · PIN khách 1 lần</text>
+    <text x="66" y="462" class="nodesub">Fallback "virtual keypad" khi absent</text>
+    <rect x="52" y="494" width="240" height="92" class="nodechip"/><circle cx="286" cy="506" r="3" fill="#e6a23c"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" begin=".8s" repeatCount="indefinite"/></circle>
+    <text x="66" y="520" class="nodelbl">SSD1306 — OLED 0.96" 128×64</text>
+    <text x="66" y="538" class="nodesub">I²C addr 0x3C (fallback 0x3D)</text>
+    <text x="66" y="553" class="nodesub">QR pairing scale-2 · hướng dẫn ghi danh</text>
+    <text x="66" y="568" class="nodesub">trạng thái GRANTED/DENIED</text>
+    <!-- i2c shared wire -->
+    <path d="M392 418 H368 Q356 418 356 432 V430 Q356 444 344 444 H292" class="wire flow" stroke="#39b66a"/>
+    <path d="M392 440 H368 Q356 440 356 452 V520 Q356 534 344 534 H292" class="wire flow" stroke="#39b66a"/>
+    <rect x="330" y="400" width="56" height="76" fill="#141414" stroke="#3a3d42"/>
+    <text x="358" y="424" text-anchor="middle" class="nodesub" fill="#8fd6ab">I²C</text>
+    <text x="358" y="438" text-anchor="middle" class="nodesub" fill="#8fd6ab">SDA8</text>
+    <text x="358" y="452" text-anchor="middle" class="nodesub" fill="#8fd6ab">SCL9</text>
+    <text x="358" y="466" text-anchor="middle" class="nodesub" fill="#8fd6ab">25kHz</text>
+
+    <!-- RELAY -->
+    <rect x="736" y="88" width="238" height="140" class="nodechip acc"/>
+    <text x="750" y="114" class="nodelbl" fill="#f08c8c">RELAY KHÓA ĐIỆN (DOOR STRIKE)</text>
+    <text x="750" y="132" class="nodesub">Control GPIO4 · ACTIVE-HIGH (cfg)</text>
+    <text x="750" y="147" class="nodesub">Giữ ON trong lúc thẻ còn đặt trên máy</text>
+    <text x="750" y="162" class="nodesub">Sau khi thẻ rời → nhả sau 5000 ms</text>
+    <text x="750" y="177" class="nodesub">relay_force_off() cho LOCK/khẩn cấp</text>
+    <text x="750" y="204" class="nodesub">Cấp-điện vòng contactor khóa từ chốt điện.</text>
+    <path d="M608 320 H664 Q678 320 678 306 V168 Q678 154 692 154 H736" class="wire flow" stroke="#e62e2e" stroke-width="2"/>
+    <rect x="652" y="200" width="84" height="46" fill="#141414" stroke="#3a3d42"/>
+    <text x="694" y="218" text-anchor="middle" class="nodesub" fill="#f08c8c">GPIO4</text>
+    <text x="694" y="232" text-anchor="middle" class="nodesub" fill="#f08c8c">HIGH=ON</text>
+
+    <!-- BOOT button -->
+    <rect x="736" y="292" width="238" height="104" class="nodechip"/>
+    <text x="750" y="318" class="nodelbl">NÚT BOOT GPIO0 (pull-up)</text>
+    <text x="750" y="336" class="nodesub">Giữ ≥ 3 s → cửa sổ ghi danh thẻ 30 s</text>
+    <text x="750" y="351" class="nodesub">Giữ ≥ 5 s → mã QR ghép nối 120 s</text>
+    <text x="750" y="366" class="nodesub">pairing_fsm_start(PROV_NODE_TYPE)</text>
+    <path d="M608 380 H664 Q678 380 678 350 V350 Q678 348 692 348 H736" class="wire" stroke-dasharray="2 4"/>
+    <text x="700" y="284" text-anchor="end" class="nodesub">input</text>
+
+    <!-- LED feedback -->
+    <rect x="736" y="440" width="238" height="88" class="nodechip"/>
+    <text x="750" y="466" class="nodelbl">BÁO TRẠNG THÁI</text>
+    <text x="750" y="484" class="nodesub">Bíp/nháy theo UI state qua access_ui_task</text>
+    <text x="750" y="499" class="nodesub">ACCESS_STATUS 0x0B lên group 0xC001</text>
+    <text x="750" y="514" class="nodesub">LCD phòng ENV hiển thị realtime</text>
+
+    <!-- legend -->
+    <g font-family="JetBrains Mono" font-size="9.5">
+      <rect x="736" y="47" width="12" height="3" fill="#9d7bd8"/><text x="754" y="54" fill="#64676c">SPI 20 MHz max</text>
+      <rect x="736" y="61" width="12" height="3" fill="#45b8c0"/><text x="754" y="68" fill="#64676c">UART TTL 3V3</text>
+      <rect x="736" y="75" width="12" height="3" fill="#39b66a"/><text x="754" y="82" fill="#64676c">I²C open-drain pull-up</text>
+      <rect x="852" y="47" width="12" height="3" fill="#e62e2e"/><text x="870" y="54" fill="#64676c">GPIO logic 3.3 V</text>
+      <text x="852" y="68" fill="#64676c">Power: 5 V USB → 3V3 LDO;</text>
+      <text x="852" y="82" fill="#64676c">relay cần nguồn riêng 5 V/10 A</text>
+    </g>
+  </svg>
+  </div>
+</div>
+
+<div class="note danger rv"><span class="nb">PIN MAP</span><div>Nguồn chân duy nhất là <code class="k">include/board_pins.h</code> — mọi bảng pin khác được sinh từ đây. Thay đổi dây phải sửa file này trước; các assert tĩnh (<code class="k">_Static_assert</code>) sẽ chặn sai mapping lúc compile.</div></div>
+
+<!-- access pipeline -->
+<div class="grid2 rv" style="margin-top:20px">
+<div class="panel"><div class="panel-h"><span class="tick"></span>HỆ THỐNG BẢO MẬT TẠI NODE</div><div class="panel-b tbl-scroll">
+<table class="spec-table">
+<thead><tr><th>Lớp</th><th>Cơ chế</th><th>Tham số</th></tr></thead>
+<tbody>
+<tr><td>Thẻ RFID</td><td>HMAC-SHA256(UID) so khớp hash đã lưu trong credential_store (NVS)</td><td>không bao giờ lưu UID thô; danh sách allowlist có key riêng</td></tr>
+<tr><td>Vân tay</td><td>TZM1026 tự lưu template trong module, ESP chỉ điều phối + ánh xạ user_id</td><td>handshake 0xFE bắt buộc trước lệnh</td></tr>
+<tr><td>PIN</td><td>PBKDF2-HMAC-SHA256 — verifier từng slot, salt riêng</td><td><b>20.000 vòng</b>; master / door / visitor tách bạch</td></tr>
+<tr><td>Chống dò PIN</td><td>bộ đếm sai tăng dần theo slot</td><td>khóa lũy tiến <b>60 s → 900 s</b></td></tr>
+<tr><td>Khách</td><td>PIN visitor dùng đúng một lần rồi tự hủy</td><td>*006# cấp mới</td></tr>
+<tr><td>Face unlock</td><td>Node phát challenge nonce 16 B, xác minh chữ ký ECDSA P-256 của Gateway kèm hạn dùng</td><td>fail-closed: sai/chậm = DENIED</td></tr>
+<tr><td>Cấu hình Wi-Fi</td><td>prov_seal: HKDF-SHA256(OOB, UUID) → AES-256-GCM giải mã OP_SET_CONFIG</td><td>tag sai ⇒ bỏ tin, không lưu gì</td></tr>
+<tr><td>HTTP nội bộ</td><td>http_auth xác minh yêu cầu API từ Gateway LAN</td><td>từ chối client lạ</td></tr>
+</tbody></table></div></div>
+
+<div class="panel"><div class="panel-h"><span class="tick"></span>BẢNG LỆNH BÀN PHÍM ẢO (execute_virtual_command)</div><div class="panel-b tbl-scroll">
+<table class="spec-table">
+<thead><tr><th>Lệnh</th><th>Hành vi tại node</th></tr></thead>
+<tbody>
+<tr><td><code class="r">*000#</code></td><td>Ghi danh thẻ RFID — mở cửa sổ quét RC522 30 s</td></tr>
+<tr><td><code class="r">*001#</code></td><td>Ghi danh vân tay — quy trình 3 bước TZM1026</td></tr>
+<tr><td><code class="r">*002#</code></td><td>Cho phép ghi danh khuôn mặt (ủy quyền Face AI phía Gateway)</td></tr>
+<tr><td><code class="r">*003#</code></td><td>Đổi PIN cửa</td></tr>
+<tr><td><code class="r">*004#</code></td><td>Đổi PIN master</td></tr>
+<tr><td><code class="r">*005#</code></td><td>Xóa credential — cửa sổ 30 s quét thẻ/vân tay cần xóa</td></tr>
+<tr><td><code class="r">*006#</code></td><td>Đổi PIN khách (dùng một lần, tự hủy)</td></tr>
+<tr><td><code class="r">*007#</code></td><td>Bật/tắt yêu cầu PIN thứ hai sau thẻ/vân tay</td></tr>
+<tr><td><code class="r">*008#</code></td><td>Health check PIN subsystem</td></tr>
+<tr><td><code class="r">*009#</code></td><td>Khóa khẩn cấp — relay_force_off()</td></tr>
+<tr><td><code class="r">UNLOCK / 1</code></td><td>Mở khóa từ xa ngay</td></tr>
+<tr><td><code class="r">LOCK / 0</code></td><td>Khóa từ xa ngay</td></tr>
+</tbody></table>
+<p style="font-size:12px;color:var(--ink-faint);margin-top:10px;font-family:var(--mono)">Lệnh đến bằng cả 2 đường BLE Mesh 0x05 / HTTP :80/api/keypad — hàng đợi chống trùng chặn bản sao đến sau.</p>
+</div></div>
+</div>
+
+<!-- ---- TASK MAP ---- -->
+<div class="panel rv" style="margin-top:20px">
+  <div class="panel-h"><span class="tick"></span>HÌNH 3.2 — BẢN ĐỒ FreeRTOS TASK DUAL-CORE (main.c :: app_main)</div>
+  <div class="panel-b" style="overflow-x:auto">
+  <svg viewBox="0 0 1020 470" style="min-width:900px;width:100%;height:auto">
+    <defs><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64676c"/></marker></defs>
+    <!-- CORE 0 -->
+    <rect x="30" y="60" width="200" height="360" fill="#131313" stroke="#26282c"/>
+    <text x="130" y="86" text-anchor="middle" class="nodelbl" fill="#64676c">CORE 0 — RADIO</text>
+    <rect x="55" y="108" width="150" height="64" class="nodechip"/><text x="130" y="134" text-anchor="middle" class="nodesub">BT/BLE CONTROLLER</text><text x="130" y="150" text-anchor="middle" class="nodesub">+ WiFi stack (coex)</text>
+    <rect x="55" y="196" width="150" height="64" class="nodechip"/><text x="130" y="222" text-anchor="middle" class="nodesub">ble_mesh_handler</text><text x="130" y="238" text-anchor="middle" class="nodesub">vendor model TX/RX</text>
+    <rect x="55" y="284" width="150" height="64" class="nodechip"/><text x="130" y="310" text-anchor="middle" class="nodesub">wifi_manager + SNTP</text><text x="130" y="326" text-anchor="middle" class="nodesub">HTTP server :80</text>
+    <!-- CORE 1 -->
+    <rect x="290" y="60" width="430" height="360" fill="#131313" stroke="#26282c"/>
+    <text x="505" y="86" text-anchor="middle" class="nodelbl" fill="#64676c">CORE 1 — APPLICATION</text>
+    <g font-family="JetBrains Mono">
+    <rect x="315" y="108" width="180" height="58" fill="#181215" stroke="#7a2020"/><text x="325" y="128" font-size="11" fill="#f08c8c">access_ui · prio 6</text><text x="325" y="144" font-size="9" fill="#9b9ea3">SSD1306 render, state machine</text>
+    <rect x="315" y="182" width="180" height="58" fill="#12121a" stroke="#9d7bd8"/><text x="325" y="202" font-size="11" fill="#c5ade4">rfid · prio 5</text><text x="325" y="218" font-size="9" fill="#9b9ea3">RC522 poll → decision queue</text>
+    <rect x="315" y="256" width="180" height="58" fill="#111817" stroke="#45b8c0"/><text x="325" y="276" font-size="11" fill="#45b8c0">fingerprint · prio 5</text><text x="325" y="292" font-size="9" fill="#9b9ea3">TZM1026 UART session</text>
+    <rect x="515" y="108" width="180" height="58" fill="#161512" stroke="#e6a23c"/><text x="525" y="128" font-size="11" fill="#eec27f">keypad · prio 6</text><text x="525" y="144" font-size="9" fill="#9b9ea3">MPR121 → virtual cmd queue</text>
+    <rect x="515" y="182" width="180" height="58" fill="#171717" stroke="#3a3d42"/><text x="525" y="202" font-size="11" fill="#e8e8e6">gateway_upload · prio 3</text><text x="525" y="218" font-size="9" fill="#9b9ea3">HTTP/queue report lên GW</text>
+    <rect x="515" y="256" width="180" height="58" fill="#171717" stroke="#3a3d42"/><text x="525" y="276" font-size="11" fill="#e8e8e6">network_supervisor · prio 2</text><text x="525" y="292" font-size="9" fill="#9b9ea3">WiFi/SNTP/provisioning FSM</text>
+    <rect x="315" y="330" width="380" height="58" fill="#160d0d" stroke="#e62e2e"/><text x="325" y="350" font-size="11" fill="#f08c8c">RELAY DRIVER · prio 7 (cao nhất app)</text><text x="325" y="366" font-size="9" fill="#9b9ea3">force-off mặc định khi lỗi boot primitive</text>
+    </g>
+    <!-- QUEUES middle -->
+    <g font-family="JetBrains Mono" font-size="9.5" fill="#9b9ea3">
+      <rect x="760" y="100" width="228" height="56" class="nodechip"/><text x="772" y="122">credential_queue [8]</text><text x="772" y="138" class="nodesub">reader → access_ui quyết định</text>
+      <rect x="760" y="172" width="228" height="56" class="nodechip"/><text x="772" y="194">rfid_decision_queue [4]</text><text x="772" y="210" class="nodesub">RFID result → grant/deny pipeline</text>
+      <rect x="760" y="244" width="228" height="56" class="nodechip"/><text x="772" y="266">gateway_queue [4]</text><text x="772" y="282" class="nodesub">event → uploader báo GW</text>
+      <rect x="760" y="316" width="228" height="56" class="nodechip"/><text x="772" y="338">virtual_keypad_queue [32]</text><text x="772" y="354" class="nodesub">keystroke ký tự đơn</text>
+      <rect x="760" y="388" width="228" height="40" class="nodechip"/><text x="772" y="410">state_events (EventGroup) + credential_mutex</text>
+    </g>
+    <path d="M495 137 L515 137" class="wire flow" marker-end="url(#aa)"/>
+    <path d="M495 211 L515 211" class="wire flow" marker-end="url(#aa)"/>
+    <path d="M495 285 L515 285" class="wire flow" marker-end="url(#aa)"/>
+    <path d="M230 228 L290 228" class="wire flow slow" marker-end="url(#aa)"/>
+    <path d="M230 316 L290 316" class="wire flow slow" marker-end="url(#aa)"/>
+    <text x="238" y="220" class="nodesub">UART/I2C ISR-safe APIs</text>
+  </svg>
+  </div>
+</div>
+
+<!-- ============ 04 ENV NODE HARDWARE ============ -->
+<div class="sec-head" id="eng-env">
+  <div class="bread">ENGINEER GUIDE <i>//</i> PHẦN 04</div>
+  <div class="idx">HARDWARE · NODE ENVIRONMENT</div>
+  <h2>Node cảm biến môi trường — <code style="font-family:var(--mono);font-size:.6em;color:var(--green)">node_sensor_enviroment</code></h2>
+  <p class="lead">ESP32-S3-DevKitC-1, mesh unicast <code class="k">0x0003</code>. Một bus I²C cho BME680, hai kênh ADC1 cho MQ-7 và bụi GP2Y1014AU0F, màn ST7789 SPI. Thiết kế <b>local-first</b>: đo – hiển thị mỗi 1000 ms không bao giờ chờ mạng; sau đó mới ký HMAC và POST telemetry.</p>
+</div>
+
+<div class="panel rv" style="margin-top:26px">
+  <div class="panel-h"><span class="tick"></span>HÌNH 4.1 — SƠ ĐỒ ĐẤU NỐI PHẦN CỨNG NODE MÔI TRƯỜNG</div>
+  <div class="panel-b" style="overflow-x:auto">
+  <svg viewBox="0 0 1020 560" style="min-width:880px;width:100%;height:auto" aria-label="Env node wiring">
+    <!-- ESP32 chip -->
+    <rect x="392" y="150" width="216" height="260" fill="#15181d" stroke="#39b66a" stroke-width="2"/>
+    <text x="500" y="178" text-anchor="middle" class="nodelbl" fill="#8fd6ab">ESP32-S3 DEVKITC-1</text>
+    <text x="500" y="200" text-anchor="middle" class="nodesub">mesh addr 0x0003 · NODE-ENV-01</text>
+    <text x="500" y="226" text-anchor="middle" class="nodesub">ADC1: GPIO2=CH1 · GPIO5=CH4</text>
+    <text x="500" y="242" text-anchor="middle" class="nodesub">(GPIO1..10 mới là ADC1)</text>
+    <text x="500" y="272" text-anchor="middle" class="nodesub">app tasks pinned core 1</text>
+    <text x="500" y="288" text-anchor="middle" class="nodesub">BT/WiFi coex core 0</text>
+    <text x="500" y="320" text-anchor="middle" class="nodesub">Cycle 84 ms thực tế · heap ~188 KB</text>
+    <text x="500" y="344" text-anchor="middle" class="nodesub">Task WDT feed có điều kiện:</text>
+    <text x="500" y="360" text-anchor="middle" class="nodesub">chỉ khi ADC nhả khóa + LED tắt</text>
+    <text x="500" y="388" text-anchor="middle" class="nodesub">BOOT GPIO0 giữ 5 s = QR pairing</text>
+
+    <!-- BME680 -->
+    <rect x="52" y="60" width="250" height="120" class="nodechip"/><circle cx="296" cy="72" r="3" fill="#39b66a"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" repeatCount="indefinite"/></circle>
+    <text x="66" y="86" class="nodelbl">CJMCU-680 / BME680</text>
+    <text x="66" y="104" class="nodesub">I²C SDA8 SCL9 · probe 0x76 → 0x77</text>
+    <text x="66" y="119" class="nodesub">T °C · RH % · gas resistance (Ω)</text>
+    <text x="66" y="134" class="nodesub">chip_id 0x61 · áp suất bị gate nếu </text>
+    <text x="66" y="149" class="nodesub">ngoài 300–1100 hPa (module lệch chuẩn)</text>
+    <path d="M302 96 H352 Q366 96 366 110 V190 Q366 204 380 204 H392" class="wire flow" stroke="#39b66a"/>
+    <rect x="330" y="106" width="58" height="44" fill="#141414" stroke="#3a3d42"/>
+    <text x="359" y="124" text-anchor="middle" class="nodesub" fill="#8fd6ab">I²C</text>
+    <text x="359" y="138" text-anchor="middle" class="nodesub" fill="#8fd6ab">SDA8/SCL9</text>
+
+    <!-- MQ7 -->
+    <rect x="52" y="216" width="250" height="112" class="nodechip"/><circle cx="296" cy="228" r="3" fill="#e6a23c"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" begin=".4s" repeatCount="indefinite"/></circle>
+    <text x="66" y="242" class="nodelbl">MQ-7 — CARBON MONOXIDE</text>
+    <text x="66" y="260" class="nodesub">AO → GPIO2 / ADC1_CH1</text>
+    <text x="66" y="275" class="nodesub">Breakout chỉ có VCC/GND/AO — MCU không</text>
+    <text x="66" y="290" class="nodesub">điều khiển heater · log phase High/Low</text>
+    <text x="66" y="308" class="nodesub">CO=nan đến khi nạp calibration 600 s</text>
+    <path d="M302 252 H352 Q366 252 366 266 V290 Q366 304 380 304 H392" class="wire flow slow" stroke="#e6a23c"/>
+
+    <!-- GP2Y -->
+    <rect x="52" y="364" width="250" height="128" class="nodechip"/><circle cx="296" cy="376" r="3" fill="#45b8c0"><animate attributeName="opacity" values="1;.15;1" dur="1.6s" begin=".8s" repeatCount="indefinite"/></circle>
+    <text x="66" y="390" class="nodelbl">SHARP GP2Y1014AU0F — DUST PM2.5</text>
+    <text x="66" y="408" class="nodesub">LED drive GPIO4 ACTIVE-LOW (pulse 280 µs)</text>
+    <text x="66" y="423" class="nodesub">Vo → GPIO5 / ADC1_CH4 (đường phân áp)</text>
+    <text x="66" y="438" class="nodesub">Fail-closed: SAFETY_VERIFIED=0 giữ GPIO5</text>
+    <text x="66" y="453" class="nodesub">ngoài chế độ ADC tới khi chia áp 5 V được</text>
+    <text x="66" y="468" class="nodesub">kiểm chứng vật lý — cảnh ≤2200 mV, ngắt ≥2400 mV</text>
+    <path d="M302 392 H352 Q366 392 366 406 V370 Q366 356 380 356 H392" class="wire flow" stroke="#45b8c0"/>
+    <path d="M302 420 H344 Q358 420 358 394 V376 Q358 362 372 362 H392" class="wire flow slow" stroke="#45b8c0"/>
+
+    <!-- ST7789 -->
+    <rect x="720" y="80" width="252" height="180" class="nodechip"/>
+    <text x="734" y="106" class="nodelbl">ST7789V — IPS LCD 1.3" 240×240</text>
+    <text x="734" y="124" class="nodesub">SPI2 mode 3 · MOSI11 SCLK12 DC13</text>
+    <text x="734" y="139" class="nodesub">RES14 bắt buộc nối (không CS trên module)</text>
+    <text x="734" y="154" class="nodesub">BLK15 backlight</text>
+    <text x="734" y="176" class="nodesub">Render local sample mỗi chu kỳ + trạng thái</text>
+    <text x="734" y="191" class="nodesub">WiFi/Mesh + thẻ ACCESS_STATUS từ node cửa</text>
+    <text x="734" y="206" class="nodesub">(opcode 0x0B group 0xC001, RSSI hiển thị)</text>
+    <text x="734" y="228" class="nodesub">Theme sáng/tối · QR pairing scale-6 px/mod</text>
+    <path d="M720 150 H664 Q650 150 650 164 V240 Q650 254 636 254 H608" class="wire flow" stroke="#9d7bd8"/>
+
+    <!-- cloud path -->
+    <rect x="720" y="300" width="252" height="132" class="nodechip"/>
+    <text x="734" y="326" class="nodelbl">ĐƯỜNG TELEMETRY (KHI ONLINE)</text>
+    <text x="734" y="344" class="nodesub">env pipeline build JSON schema-v1</text>
+    <text x="734" y="359" class="nodesub">ingest_auth_sign HMAC-SHA256(auth_key)</text>
+    <text x="734" y="374" class="nodesub">seq bền vững qua reboot (NVS)</text>
+    <text x="734" y="389" class="nodesub">POST http://GW:8080/api/readings</text>
+    <text x="734" y="404" class="nodesub">timeout 2 s · sai 401 bỏ tin — chu kỳ sau gửi lại</text>
+    <text x="734" y="419" class="nodesub">offline ⇒ skip, mọi thứ vẫn chạy local</text>
+    <path d="M608 330 H664 Q678 330 678 344 V350 Q678 364 692 364 H720" class="wire flow slow" stroke="#e62e2e"/>
+
+    <!-- legend -->
+    <g font-family="JetBrains Mono" font-size="9.5">
+      <rect x="720" y="56" width="12" height="3" fill="#39b66a"/><text x="738" y="62" fill="#64676c">I²C open-drain</text>
+      <rect x="852" y="56" width="12" height="3" fill="#e6a23c"/><text x="870" y="62" fill="#64676c">ADC attn 12 dB (150–2450 mV)</text>
+      <text x="720" y="486" fill="#64676c">DHT22 ĐÃ LOẠI BỎ VĨNH VIỄN — JSON vẫn phát trường dht22 giá trị nan,</text>
+      <text x="720" y="501" fill="#64676c">fusionStatus "unsupported_dht22_removed" chỉ để giữ tương thích schema-v1.</text>
+    </g>
+  </svg>
+  </div>
+</div>
+
+<div class="note warn rv"><span class="nb">AN TOÀN ADC</span><div>GP2Y1014AU0F xuất tín hiệu dải 5 V trong khi ADC ESP32-S3 chấp nhận tối đa VDD_A. Firmware cố tình <b>fail-closed</b>: GPIO5 không bao giờ cấu hình thành ADC cho tới khi bộ chia áp được kiểm chứng bằng thiết bị đo (<code class="k">BOARD_GP2Y1010_ADC_SAFETY_VERIFIED</code>). Đây là hành vi chủ đích, không phải bug. Tương tự MQ-7 AO phát cảnh TODO_HW_CONFIRM về cần phân áp.</div></div>
+
+<!-- ENV tasks -->
+<div class="panel rv" style="margin-top:20px">
+  <div class="panel-h"><span class="tick"></span>HÌNH 4.2 — CHU TRÌNH 1000 ms CỦA NODE MÔI TRƯỜNG (vòng lặp đang chạy)</div>
+  <div class="panel-b">
+  <style>
+   .ecycle{display:flex;gap:12px;margin-bottom:10px;border:1px solid var(--line);padding:12px 14px;background:var(--bg-raised)}
+   .ecycle .no{font-family:var(--mono);font-size:11px;color:#000;padding:3px 8px;height:fit-content;background:var(--green);flex:none;font-weight:700}
+   @keyframes eglow{0%,100%{border-color:var(--line)}3%{border-color:var(--green);background:#12190f}}
+   .pipeline-live2 .ecycle{animation:eglow var(--etot,6s) linear infinite;animation-delay:calc(var(--i)*1s)}
+  </style>
+  <div class="pipeline-live2">
+    <div class="ecycle" style="--i:0"><span class="no">T+0</span><div><b style="font-family:var(--display)">Đo cảm biến</b><p style="font-size:12.5px;color:var(--ink-dim)">mq7_read() (ADC đa mẫu + curve) → gp2y1010au0f_get_reading() (task riêng, timing pulse chuẩn) → bme680_i2c_read() (force-mode I²C).</p></div></div>
+    <div class="ecycle" style="--i:1"><span class="no">T+1</span><div><b style="font-family:var(--display)">Trữ seq + đồng hồ</b><p style="font-size:12.5px;color:var(--ink-dim)">nvs_config_next_sequence() cấp số thứ tự sống sót qua reboot; SNTP xác nhận giờ hợp lệ trước khi đóng dấu thời gian epoch.</p></div></div>
+    <div class="ecycle" style="--i:2"><span class="no">T+2</span><div><b style="font-family:var(--display)">Render LCD NGAY — không chờ mạng</b><p style="font-size:12.5px;color:var(--ink-dim)">Sample copy qua critical section sang display_task; ST7789 vẽ số liệu + cờ WiFi/BLE + trạng thái cửa từ node ACCESS nếu còn tươi (&lt; 5 s).</p></div></div>
+    <div class="ecycle" style="--i:3"><span class="no">T+3</span><div><b style="font-family:var(--display)">Gửi telemetry nếu đủ điều kiện</b><p style="font-size:12.5px;color:var(--ink-dim)">provisioned ∧ WiFi assoc ∧ seq OK ⇒ build JSON → HMAC-SHA256 3 header X-Auth-* → POST :8080/api/readings (timeout 2 s). Sai điều kiện nào thì bỏ lượt, vòng đời local vẫn nguyên vẹn.</p></div></div>
+    <div class="ecycle" style="--i:4"><span class="no">T+4</span><div><b style="font-family:var(--display)">Feed watchdog có điều kiện</b><p style="font-size:12.5px;color:var(--ink-dim)">Chỉ feed TaskWDT khi mọi subsystem bounded đã trả, mutex ADC đã nhả và LED bụi đang ở trạng tháiinactive — treo giữa chừng sẽ không được "giấu" bằng feed mù quáng.</p></div></div>
+  </div>
+  <p style="font-family:var(--mono);font-size:11px;color:var(--ink-faint);margin-top:6px">display_task: event-driven (xTaskNotifyGive) — chỉ vẽ khi có sample mới hoặc tick 100 ms; pinning core 1, prio 5.</p>
+  </div>
+</div>
+
+<!-- ---- DATAFLOW ---- -->
+<div class="sec-head rv" id="eng-flow" style="padding-top:70px">
+  <div class="idx">DATAFLOW</div>
+  <h2>Sơ đồ luồng dữ liệu của toàn hệ thống</h2>
+  <p class="lead">Dữ liệu chảy theo 5 lớp: thu thập → xử lý/decide → chuẩn hóa model → hiển thị tức thời → đồng bộ đám mây bất đồng bộ. Không tầng nào được chặn bởi tầng bên dưới nó.</p>
+</div>
+<div class="panel rv">
+  <div class="panel-h"><span class="tick"></span>HÌNH 5.0 — DATAFLOW TOÀN HỆ THỐNG</div>
+  <div class="panel-b" style="overflow-x:auto">
+  <svg viewBox="0 0 1040 640" style="min-width:900px;width:100%;height:auto">
+    <defs>
+      <marker id="dw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9b9ea3"/></marker>
+    </defs>
+    <g font-family="JetBrains Mono" font-size="9.5">
+    <!-- LAYER LABELS -->
+    <text x="20" y="48" fill="#64676c" letter-spacing="2">L0 THU THẬP</text>
+    <text x="20" y="188" fill="#64676c" letter-spacing="2">L1 XỬ LÝ / DECIDE</text>
+    <text x="20" y="328" fill="#64676c" letter-spacing="2">L2 MODEL CHUẨN HÓA</text>
+    <text x="20" y="468" fill="#64676c" letter-spacing="2">L3 HIỂN THỊ &amp; HÀNH ĐỘNG</text>
+    <text x="20" y="592" fill="#64676c" letter-spacing="2">L4 ĐỒNG BỘ ĐÁM MÂY</text>
+
+    <!-- L0 boxes -->
+    <rect x="130" y="20" width="230" height="64" class="nodechip"/><text x="142" y="44" class="nodelbl">SENSORS (ENV node)</text><text x="142" y="60" class="nodesub">BME680 · MQ7 · GP2Y mỗi 1 s</text>
+    <rect x="400" y="20" width="230" height="64" class="nodechip"/><text x="412" y="44" class="nodelbl">READERS (ACCESS node)</text><text x="412" y="60" class="nodesub">RFID UID · fingerprint · keypad PIN</text>
+    <rect x="670" y="20" width="230" height="64" class="nodechip"/><text x="682" y="44" class="nodelbl">FRAMES (Gateway)</text><text x="682" y="60" class="nodesub">CSI YUV / RTSP H.264 · QR camera</text>
+
+    <!-- L1 -->
+    <rect x="130" y="160" width="230" height="64" class="nodechip"/><text x="142" y="184" class="nodelbl">PIPELINE ENV FIRMWARE</text><text x="142" y="200" class="nodesub">lọc · hiệu chỉnh · JSON schema-v1 · HMAC</text>
+    <rect x="400" y="160" width="230" height="64" class="nodechip"/><text x="412" y="184" class="nodelbl">ACCESS DECIDE (offline)</text><text x="412" y="200" class="nodesub">HMAC(UID) · PBKDF2 PIN · ECDSA verify</text>
+    <rect x="670" y="160" width="230" height="64" class="nodechip"/><text x="682" y="184" class="nodelbl">FACE AI PIPELINE</text><text x="682" y="200" class="nodesub">YuNet→PAD→512-D→consensus→ECDSA sign</text>
+
+    <!-- L2 gateway svc -->
+    <rect x="240" y="300" width="560" height="64" fill="#181115" stroke="#e62e2e" stroke-width="1.6"/>
+    <text x="520" y="324" text-anchor="middle" class="nodelbl" fill="#f08c8c">SmartHomeGatewayService — normalizer + state engine</text>
+    <text x="520" y="344" text-anchor="middle" class="nodesub">HomeModels.kt: node / room / reading / event / status — một schema cho UI, mesh, sync</text>
+
+    <!-- L3 -->
+    <rect x="130" y="440" width="230" height="70" class="nodechip"/><text x="142" y="464" class="nodelbl">LCD/OLED TẠI NODE</text><text x="142" y="480" class="nodesub">ST7789 preview tức thời</text><text x="142" y="495" class="nodesub">SSD1306 hướng dẫn &amp; kết quả</text>
+    <rect x="400" y="440" width="230" height="70" fill="#12151a" stroke="#4a9fd8"/><text x="412" y="464" class="nodelbl" fill="#9cc9e8">RELAY + TABLET UI</text><text x="412" y="480" class="nodesub">relay mở theo quyết định node</text><text x="412" y="495" class="nodesub">Compose dashboard/analytics realtime</text>
+    <rect x="670" y="440" width="230" height="70" class="nodechip"/><text x="682" y="464" class="nodelbl">MOBILE APP</text><text x="682" y="480" class="nodesub">Firestore listener → dashboard di động</text><text x="682" y="495" class="nodesub">gửi CommandRequest mở/khóa từ xa</text>
+
+    <!-- L4 -->
+    <ellipse cx="520" cy="586" rx="240" ry="40" class="nodechip"/>
+    <text x="520" y="582" text-anchor="middle" class="nodelbl">FIREBASE — homes/{homeId}/…</text>
+    <text x="520" y="600" text-anchor="middle" class="nodesub">readings · events · alerts (Cloud Fn) · snapshots (Storage) · devices</text>
+
+    <!-- arrows -->
+    <path d="M245 84 V160" class="wire flow" marker-end="url(#dw)"/>
+    <path d="M515 84 V160" class="wire flow" marker-end="url(#dw)"/>
+    <path d="M785 84 V160" class="wire flow" marker-end="url(#dw)"/>
+    <path d="M245 224 Q245 270 380 300" class="wire flow" marker-end="url(#dw)"/>
+    <text x="252" y="262" class="nodesub">HTTP + HMAC → receiver :8080</text>
+    <path d="M515 224 V300" class="wire flow" marker-end="url(#dw)"/>
+    <text x="521" y="262" class="nodesub">ACCESS_STATUS mesh 0x0B + HTTP API</text>
+    <path d="M785 224 Q785 270 655 300" class="wire flow" marker-end="url(#dw)"/>
+    <text x="700" y="256" class="nodesub">assertion + face event</text>
+    <path d="M300 364 Q250 400 260 440" class="wire flow" marker-end="url(#dw)"/>
+    <path d="M520 364 V440" class="wire flow" marker-end="url(#dw)"/>
+    <text x="526" y="404" class="nodesub">UI state + dispatch lệnh ngược lên L1</text>
+    <path d="M700 364 Q740 400 750 440" class="wire flow slow" marker-end="url(#dw)"/>
+    <text x="756" y="430" class="nodesub">sync queue</text>
+    <path d="M785 510 Q785 545 700 572" class="wire flow slow" marker-end="url(#dw)"/>
+    <path d="M520 546 Q520 546 520 540" class="wire" opacity="0"/>
+    <path d="M480 546 Q420 545 340 520" class="wire flow" marker-end="url(#dw)" opacity=".8"/>
+    <text x="300" y="540" class="nodesub">listener ngược xuống mobile</text>
+    </g>
+  </svg>
+  </div>
+</div>
+
+<!-- ============ 05 SEQUENCE DIAGRAMS ============ -->
+<div class="sec-head" id="eng-seq">
+  <div class="bread">ENGINEER GUIDE <i>//</i> PHẦN 05</div>
+  <div class="idx">SEQUENCE DIAGRAMS</div>
+  <h2>Đường đi thật của dữ liệu &amp; lệnh</h2>
+  <p class="lead">Sáu luồng chạy thật trong repo, vẽ lại từ mã nguồn: các mũi tên tự đi tuần theo vòng lặp. Số thứ tự khớp <code class="k">autonumber</code> trong tài liệu mermaid gốc.</p>
+</div>
+<style>
+/* sequence diagram engine */
+.seq{width:100%;height:auto;min-width:860px}
+.sq-life{stroke:#26282c;stroke-width:1.4}
+.sq-headrect{fill:#15181d;stroke:#3a3d42;stroke-width:1.2}
+.sq-hdr{font-family:'JetBrains Mono';font-size:11px;fill:#e8e8e6;font-weight:700}
+.sq-sub{font-family:'JetBrains Mono';font-size:8.5px;fill:#64676c}
+.sq-lbl{font-family:'JetBrains Mono';font-size:9.5px;fill:#9b9ea3}
+.sq-step{font-family:'JetBrains Mono';font-size:10px;fill:#e62e2e;font-weight:700}
+.sq-msg{fill:none;stroke-width:1.7}
+@keyframes seqRun{0%,4%{opacity:.12}10%,84%{opacity:1}94%,100%{opacity:.12}}
+.sg-run .seqi{animation:seqRun var(--sdur,11s) linear infinite;animation-delay:calc(var(--si)*var(--sstep))}
+.sg-run .seqbox{animation:seqBox var(--sdur,11s) linear infinite;animation-delay:calc(var(--si)*var(--sstep))}
+@keyframes seqBox{0%,100%{opacity:0}5%,86%{opacity:1}}
+.seqbtn{margin-top:8px}
+.seqbtn button{background:none;border:1px solid var(--line-strong);color:var(--ink-dim);font-family:var(--mono);font-size:10px;padding:6px 12px;letter-spacing:.08em;cursor:pointer;text-transform:uppercase}
+.seqbtn button.on{color:#fff;border-color:var(--red);background:rgba(230,46,46,.12)}
+</style>
+
+<!-- SEQ 1 -->
+<div class="panel rv">
+  <div class="panel-h"><span class="tick"></span>S1 — TELEMETRY MÔI TRƯỜNG: NODE 0x0003 → GATEWAY → UI/CLOUD (HMAC chặn bản tin giả)</div>
+  <div class="panel-b sg-run">
+  <svg class="seq" viewBox="0 0 1000 400" aria-label="Telemetry sequence">
+    <!-- lifelines -->
+    <g><rect x="20" y="10" width="150" height="34" class="sq-headrect"/><text x="95" y="26" text-anchor="middle" class="sq-hdr">ENV NODE</text><text x="95" y="38" text-anchor="middle" class="sq-sub">0x0003 main loop 1 Hz</text></g>
+    <g><rect x="210" y="10" width="140" height="34" class="sq-headrect"/><text x="280" y="26" text-anchor="middle" class="sq-hdr">INGEST AUTH</text><text x="280" y="38" text-anchor="middle" class="sq-sub">HMAC-SHA256 + nonce</text></g>
+    <g><rect x="390" y="10" width="160" height="34" class="sq-headrect"/><text x="470" y="26" text-anchor="middle" class="sq-hdr">RECEIVER :8080</text><text x="470" y="38" text-anchor="middle" class="sq-sub">WifiDataReceiver.kt</text></g>
+    <g><rect x="590" y="10" width="170" height="34" class="sq-headrect"/><text x="675" y="26" text-anchor="middle" class="sq-hdr">GW SVC → UI</text><text x="675" y="38" text-anchor="middle" class="sq-sub">state engine · Compose</text></g>
+    <g><rect x="800" y="10" width="170" height="34" class="sq-headrect"/><text x="885" y="26" text-anchor="middle" class="sq-hdr">FIREBASE</text><text x="885" y="38" text-anchor="middle" class="sq-sub">Firestore readings</text></g>
+    <line x1="95" y1="44" x2="95" y2="380" class="sq-life"/><line x1="280" y1="44" x2="280" y2="380" class="sq-life"/><line x1="470" y1="44" x2="470" y2="380" class="sq-life"/><line x1="675" y1="44" x2="675" y2="380" class="sq-life"/><line x1="885" y1="44" x2="885" y2="380" class="sq-life"/>
+
+    <g class="seqi" style="--si:0"><line x1="95" y1="80" x2="95" y2="112" stroke="#39b66a" stroke-width="1.4"/><circle cx="95" cy="76" r="4" fill="#39b66a"/><text x="105" y="98" class="sq-lbl">đo MQ-7/BME680/bụi · ST7789 render ngay</text></g>
+    <g class="seqi" style="--si:1"><circle cx="95" cy="130" r="4" fill="#e6a23c"/><text x="105" y="134" class="sq-lbl">nvs_config_next_sequence() — seq bền vững qua reboot</text><line x1="95" y1="140" x2="95" y2="168" stroke="#39b66a" stroke-width="1.4"/></g>
+    <g class="seqi" style="--si:2"><line x1="99" y1="185" x2="272" y2="185" class="sq-msg" stroke="#e6a23c" marker-end="url(#aR)"/><text x="120" y="178" class="sq-lbl">ingest_auth_sign(auth_key, json)</text><text x="120" y="199" class="sq-step">1</text></g>
+    <g class="seqi" style="--si:3"><line x1="284" y1="220" x2="462" y2="220" class="sq-msg" stroke="#e6a23c" marker-end="url(#aR)"/><text x="300" y="213" class="sq-lbl">POST /api/readings + X-Auth-Timestamp/Nonce/Signature</text><text x="300" y="234" class="sq-step">2</text></g>
+    <g class="seqi" style="--si:4"><line x1="474" y1="255" x2="288" y2="255" class="sq-msg" stroke="#45b8c0" marker-end="url(#aa)"/><text x="310" y="248" class="sq-lbl">verify: giờ ≤ ±300 s · nonce mới · HMAC khớp</text><text x="310" y="269" class="sq-step">3</text></g>
+    <!-- alt branch -->
+    <g class="seqi" style="--si:5">
+      <rect x="480" y="240" width="180" height="0" class="seqbox"/>
+      <text x="520" y="292" class="sq-lbl" fill="#8fd6ab">✓ hợp lệ ⇒ cache nonce (10k slot)</text>
+      <line x1="474" y1="308" x2="667" y2="308" class="sq-msg" stroke="#39b66a" marker-end="url(#aG)"/>
+      <text x="486" y="301" class="sq-lbl">onReadingAccepted(reading)</text><text x="486" y="322" class="sq-step">4</text>
+      <line x1="679" y1="338" x2="877" y2="338" class="sq-msg" stroke="#39b66a" marker-end="url(#aG)"/>
+      <text x="700" y="331" class="sq-lbl">enqueue homes/{id}/readings</text><text x="700" y="352" class="sq-step">5</text>
+      <text x="500" y="368" class="sq-lbl" fill="#f08c8c">✗ sai ⇒ HTTP 401 — bản tin bị bỏ, chu kỳ sau thử lại</text>
+    </g>
+  </svg>
+  <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink-faint)">Bước trọng yếu: màn hình node cập nhật ở bước trước khi ký gửi — mất Wi-Fi không làm đen bảng data tại chỗ.</div>
+  </div>
+</div>
+
+<!-- SEQ 2 -->
+<div class="panel rv" style="margin-top:16px">
+  <div class="panel-h"><span class="tick"></span>S2 — MỞ CỬA TẠI CHỖ (RFID / VÂN TAY / PIN): HOÀN TOÀN OFFLINE, TỰ QUYẾT</div>
+  <div class="panel-b sg-run">
+  <svg class="seq" viewBox="0 0 1000 430" aria-label="Local access sequence">
+    <g><rect x="30" y="10" width="130" height="34" class="sq-headrect"/><text x="95" y="26" text-anchor="middle" class="sq-hdr">NGƯỜI DÙNG</text><text x="95" y="38" text-anchor="middle" class="sq-sub">thẻ / ngón tay / PIN</text></g>
+    <g><rect x="230" y="10" width="160" height="34" class="sq-headrect"/><text x="310" y="26" text-anchor="middle" class="sq-hdr">ACCESS NODE</text><text x="310" y="38" text-anchor="middle" class="sq-sub">0x0002 access_ui FSM</text></g>
+    <g><rect x="450" y="10" width="170" height="34" class="sq-headrect"/><text x="535" y="26" text-anchor="middle" class="sq-hdr">NVS STORES</text><text x="535" y="38" text-anchor="middle" class="sq-sub">credential_store · pin_store</text></g>
+    <g><rect x="680" y="10" width="130" height="34" class="sq-headrect"/><text x="745" y="26" text-anchor="middle" class="sq-hdr">RELAY</text><text x="745" y="38" text-anchor="middle" class="sq-sub">khóa điện GPIO4</text></g>
+    <g><rect x="850" y="10" width="130" height="34" class="sq-headrect"/><text x="915" y="26" text-anchor="middle" class="sq-hdr">BLE MESH</text><text x="915" y="38" text-anchor="middle" class="sq-sub">0xC001 → GW/LCD</text></g>
+    <line x1="95" y1="44" x2="95" y2="410" class="sq-life"/><line x1="310" y1="44" x2="310" y2="410" class="sq-life"/><line x1="535" y1="44" x2="535" y2="410" class="sq-life"/><line x1="745" y1="44" x2="745" y2="410" class="sq-life"/><line x1="915" y1="44" x2="915" y2="410" class="sq-life"/>
+
+    <g class="seqi" style="--si:0"><line x1="99" y1="74" x2="306" y2="74" class="sq-msg" stroke="#e8e8e6" marker-end="url(#aa)"/><text x="115" y="67" class="sq-lbl">quẹt thẻ / đặt ngón tay / nhập PIN *…#</text><text x="115" y="88" class="sq-step">1</text></g>
+    <g class="seqi" style="--si:1"><line x1="314" y1="110" x2="531" y2="110" class="sq-msg" stroke="#e6a23c" marker-end="url(#aR)"/><text x="340" y="103" class="sq-lbl">so HMAC-SHA256(UID) / PBKDF2 verifier 20k vòng</text><text x="340" y="124" class="sq-step">2</text><line x1="539" y1="130" x2="318" y2="130" class="sq-msg" stroke="#45b8c0" marker-end="url(#aa)" opacity=".9"/></g>
+    <g class="seqi" style="--si:2">
+      <text x="330" y="156" class="sq-lbl" fill="#8fd6ab">khớp ⇒ kiểm tra PIN cửa có bắt buộc? (*007# toggle)</text>
+      <text x="330" y="172" class="sq-lbl" fill="#f08c8c">PIN sai ⇒ khóa lũy tiến 60 s→900 s · publish DENIED</text>
+    </g>
+    <g class="seqi" style="--si:3"><line x1="314" y1="200" x2="741" y2="200" class="sq-msg" stroke="#e62e2e" stroke-width="2.2" marker-end="url(#aR)"/><text x="380" y="193" class="sq-lbl" fill="#f08c8c">relay ON — giữ khi thẻ còn trên máy</text><text x="380" y="214" class="sq-step">3</text></g>
+    <g class="seqi" style="--si:4"><line x1="749" y1="238" x2="106" y2="238" class="sq-msg" stroke="#39b66a" stroke-width="2" marker-end="url(#aG)"/><text x="200" y="231" class="sq-lbl">CỬA MỞ — nhả sau 5000 ms kể từ khi thẻ rời</text><text x="200" y="252" class="sq-step">4</text></g>
+    <g class="seqi" style="--si:5"><line x1="314" y1="290" x2="911" y2="290" class="sq-msg" stroke="#9d7bd8" marker-end="url(#aP)"/><text x="420" y="283" class="sq-lbl">publish ACCESS_STATUS (GRANTED, seq++ có RPL)</text><text x="420" y="304" class="sq-step">5</text></g>
+    <g class="seqi" style="--si:6"><line x1="915" y1="320" x2="500" y2="320" stroke="#9d7bd8" stroke-width="1" stroke-dasharray="3 5" marker-end="url(#dw)"/><text x="600" y="313" class="sq-lbl">Gateway chỉ quan sát — lịch sử ra vào lên Firestore</text><text x="600" y="334" class="sq-step">6</text></g>
+    <g class="seqi" style="--si:7"><text x="120" y="372" class="sq-lbl" fill="#eec27f">Không khớp ⇒ SSD1306 báo DENIED + publish DENIED. Gateway offline? Không sao — quyết định sinh ra và chết tại node.</text></g>
+  </svg>
+  </div>
+</div>
+
+<!-- SEQ 3 -->
+<div class="panel rv">
+  <div class="panel-h"><span class="tick"></span>S3 — LỆNH TỪ DASHBOARD XUỐNG NODE CỬA: DUAL-PATH BLE MESH ∥ HTTP, CHỐNG TRÙNG</div>
+  <div class="panel-b sg-run">
+  <svg class="seq" viewBox="0 0 1000 400" aria-label="Dual path command sequence">
+    <g><rect x="30" y="10" width="150" height="34" class="sq-headrect"/><text x="105" y="26" text-anchor="middle" class="sq-hdr">DASHBOARD UI</text><text x="105" y="38" text-anchor="middle" class="sq-sub">Compose · main thread</text></g>
+    <g><rect x="240" y="10" width="160" height="34" class="sq-headrect"/><text x="320" y="26" text-anchor="middle" class="sq-hdr">GW CONTROLLER</text><text x="320" y="38" text-anchor="middle" class="sq-sub">SmartHomeController</text></g>
+    <g><rect x="460" y="10" width="130" height="34" class="sq-headrect"/><text x="525" y="26" text-anchor="middle" class="sq-hdr">MESH SVC</text><text x="525" y="38" text-anchor="middle" class="sq-sub">vendor 0x02E5</text></g>
+    <g><rect x="650" y="10" width="140" height="34" class="sq-headrect"/><text x="720" y="26" text-anchor="middle" class="sq-hdr">NODE :80 LAN</text><text x="720" y="38" text-anchor="middle" class="sq-sub">api_keypad_handler</text></g>
+    <g><rect x="850" y="10" width="130" height="34" class="sq-headrect"/><text x="915" y="26" text-anchor="middle" class="sq-hdr">ACCESS FSM</text><text x="915" y="38" text-anchor="middle" class="sq-sub">execute_virtual_cmd</text></g>
+    <line x1="105" y1="44" x2="105" y2="380" class="sq-life"/><line x1="320" y1="44" x2="320" y2="380" class="sq-life"/><line x1="525" y1="44" x2="525" y2="380" class="sq-life"/><line x1="720" y1="44" x2="720" y2="380" class="sq-life"/><line x1="915" y1="44" x2="915" y2="380" class="sq-life"/>
+
+    <g class="seqi" style="--si:0"><line x1="109" y1="76" x2="316" y2="76" class="sq-msg" stroke="#e8e8e6" marker-end="url(#aa)"/><text x="125" y="69" class="sq-lbl">submitKeypadCommand("*000#") · state = "Đang gửi…"</text><text x="125" y="90" class="sq-step">1</text></g>
+    <!-- par fork -->
+    <g class="seqi" style="--si:1"><line x1="324" y1="112" x2="238" y2="112" stroke="#26282c"/><path d="M330 118 V128 H521 V118" fill="none" stroke="#26282c"/><text x="350" y="122" class="sq-lbl" fill="#eec27f">par hai đường song song</text></g>
+    <g class="seqi" style="--si:2"><line x1="330" y1="148" x2="521" y2="148" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)"/><text x="352" y="141" class="sq-lbl" fill="#f08c8c">BLE MESH: OP_KEYPAD_CMD 0x05 → unicast 0x0002</text><text x="352" y="162" class="sq-step">2a</text></g>
+    <g class="seqi" style="--si:3"><line x1="334" y1="186" x2="716" y2="186" class="sq-msg" stroke="#4a9fd8" marker-end="url(#aB)"/><text x="420" y="179" class="sq-lbl" fill="#9cc9e8">HTTP LAN: POST node:80/api/keypad {"cmd":"*000#"}</text><text x="420" y="200" class="sq-step">2b</text></g>
+    <g class="seqi" style="--si:4"><line x1="724" y1="222" x2="911" y2="222" class="sq-msg" stroke="#e8e8e6" marker-end="url(#aa)"/><text x="700" y="215" class="sq-lbl">command_dedupe_accept("*000#") — bản sao đến sau bị chặn</text><text x="700" y="236" class="sq-step">3</text></g>
+    <g class="seqi" style="--si:5"><circle cx="915" cy="258" r="4.5" fill="#39b66a"><animate attributeName="r" values="3;6;3" dur="1.2s" repeatCount="indefinite"/></circle><text x="700" y="262" class="sq-lbl">thực thi: mở cửa sổ ghi danh RFID 30 s + OLED hướng dẫn</text><text x="700" y="278" class="sq-step">4</text></g>
+    <g class="seqi" style="--si:6"><line x1="911" y1="300" x2="529" y2="300" class="sq-msg" stroke="#9d7bd8" marker-end="url(#aP)"/><text x="600" y="293" class="sq-lbl">publish_keypad_result(GRANTED) → ACCESS_STATUS</text><text x="600" y="314" class="sq-step">5</text></g>
+    <g class="seqi" style="--si:7"><line x1="330" y1="304" x2="116" y2="304" class="sq-msg" stroke="#39b66a" marker-end="url(#aG)" opacity=".95"/><text x="150" y="297" class="sq-lbl">callback(success) qua mainHandler.post → Toast an toàn</text><text x="150" y="318" class="sq-step">6</text><text x="150" y="352" class="sq-lbl" fill="#8fd6ab">UI: "Đã mở chế độ ghi danh thẻ"</text></g>
+  </svg>
+  </div>
+</div>
+
+<!-- SEQ 5 FACE UNLOCK -->
+<div class="panel rv" style="margin-top:16px">
+  <div class="panel-h"><span class="tick"></span>S4 — MỞ KHÓA BẰNG KHUÔN MẶT: CHALLENGE–RESPONSE ECDSA P-256 (node không lưu embedding)</div>
+  <div class="panel-b sg-run">
+  <svg class="seq" viewBox="0 0 1000 430" aria-label="Face unlock sequence">
+    <g><rect x="30" y="10" width="140" height="34" class="sq-headrect"/><text x="100" y="26" text-anchor="middle" class="sq-hdr">CAMERA→PIPELINE</text><text x="100" y="38" text-anchor="middle" class="sq-sub">YuNet·PAD·512-D</text></g>
+    <g><rect x="230" y="10" width="150" height="34" class="sq-headrect"/><text x="305" y="26" text-anchor="middle" class="sq-hdr">GW ASSERTION</text><text x="305" y="38" text-anchor="middle" class="sq-sub">Coordinator+Signer</text></g>
+    <g><rect x="450" y="10" width="120" height="34" class="sq-headrect"/><text x="510" y="26" text-anchor="middle" class="sq-hdr">BLE MESH</text><text x="510" y="38" text-anchor="middle" class="sq-sub">op 0x06/0x07/0x08</text></g>
+    <g><rect x="640" y="10" width="150" height="34" class="sq-headrect"/><text x="715" y="26" text-anchor="middle" class="sq-hdr">ACCESS NODE</text><text x="715" y="38" text-anchor="middle" class="sq-sub">ECDSA verify</text></g>
+    <g><rect x="850" y="10" width="120" height="34" class="sq-headrect"/><text x="910" y="26" text-anchor="middle" class="sq-hdr">RELAY</text><text x="910" y="38" text-anchor="middle" class="sq-sub">door strike</text></g>
+    <line x1="100" y1="44" x2="100" y2="410" class="sq-life"/><line x1="305" y1="44" x2="305" y2="410" class="sq-life"/><line x1="510" y1="44" x2="510" y2="410" class="sq-life"/><line x1="715" y1="44" x2="715" y2="410" class="sq-life"/><line x1="910" y1="44" x2="910" y2="410" class="sq-life"/>
+
+    <g class="seqi" style="--si:0"><line x1="104" y1="80" x2="301" y2="80" class="sq-msg" stroke="#45b8c0" marker-end="url(#aa)"/><text x="120" y="73" class="sq-lbl">match ✓ consensus nhiều frame (PAD đã chặn ảnh giả)</text><text x="120" y="94" class="sq-step">1</text></g>
+    <g class="seqi" style="--si:1"><line x1="719" y1="60" x2="514" y2="60" opacity=".0"/>
+      <line x1="514" y1="112" x2="309" y2="112" class="sq-msg" stroke="#9d7bd8" marker-end="url(#aP)"/>
+      <text x="330" y="105" class="sq-lbl" fill="#c5ade4">FACE_CHALLENGE_REQUEST 0x0C → node sinh nonce 16 B, trả 0x06</text><text x="330" y="126" class="sq-step">2</text></g>
+    <g class="seqi" style="--si:2"><line x1="309" y1="150" x2="301" y2="150" stroke="none"/><circle cx="305" cy="150" r="4" fill="#e62e2e"/><text x="180" y="154" class="sq-lbl">ký nonce ECDSA P-256 (khóa Keystore phần cứng) + keyId</text><text x="180" y="170" class="sq-step">3</text></g>
+    <g class="seqi" style="--si:3"><line x1="309" y1="196" x2="506" y2="196" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)"/><text x="340" y="189" class="sq-lbl" fill="#f08c8c">FACE_ASSERTION 0x07: nonce + sig + keyId</text><text x="340" y="210" class="sq-step">4</text></g>
+    <g class="seqi" style="--si:4"><line x1="514" y1="232" x2="711" y2="232" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)" opacity=".85"/><text x="520" y="225" class="sq-lbl">chuyển tiếp tới node cửa</text><text x="520" y="246" class="sq-step">5</text></g>
+    <g class="seqi" style="--si:5"><circle cx="715" cy="264" r="4" fill="#e6a23c"/><text x="560" y="268" class="sq-lbl">verify chữ ký + nonce khớp + còn hạn ⇒ mở khóa</text><text x="560" y="284" class="sq-step">6</text></g>
+    <g class="seqi" style="--si:6"><line x1="719" y1="306" x2="906" y2="306" class="sq-msg" stroke="#e62e2e" stroke-width="2.2" marker-end="url(#aR)"/><text x="750" y="299" class="sq-lbl">RELAY ON (nhả sau 5 s)</text><text x="750" y="320" class="sq-step">7</text></g>
+    <g class="seqi" style="--si:7"><line x1="711" y1="344" x2="514" y2="344" class="sq-msg" stroke="#39b66a" marker-end="url(#aa)"/><text x="530" y="337" class="sq-lbl">FACE_ASSERTION_RESULT / ACCESS_STATUS GRANTED</text><text x="530" y="358" class="sq-step">8</text></g>
+    <g class="seqi" style="--si:8"><text x="115" y="396" class="sq-lbl" fill="#f08c8c">Sai chữ ký / nonce reuse / hết hạn ⇒ DENIED. Không match/PAD chặn ⇒ không bao giờ phát challenge.</text></g>
+  </svg>
+  </div>
+</div>
+
+<!-- SEQ 6 PROVISIONING -->
+<div class="panel rv" style="margin-top:16px">
+  <div class="panel-h"><span class="tick"></span>S5 — CẤP CẤU HÌNH WI-FI QUA QR + BLE MESH (SEALED v2 · ZERO-PLAINTEXT)</div>
+  <div class="panel-b sg-run">
+  <svg class="seq" viewBox="0 0 1000 470" aria-label="Provisioning sequence">
+    <g><rect x="20" y="10" width="140" height="34" class="sq-headrect"/><text x="90" y="26" text-anchor="middle" class="sq-hdr">NODE ESP32</text><text x="90" y="38" text-anchor="middle" class="sq-sub">SSD1306/ST7789 + QR</text></g>
+    <g><rect x="220" y="10" width="150" height="34" class="sq-headrect"/><text x="295" y="26" text-anchor="middle" class="sq-hdr">TABLET CAM+UI</text><text x="295" y="38" text-anchor="middle" class="sq-sub">ZXing · WifiDialog</text></g>
+    <g><rect x="430" y="10" width="170" height="34" class="sq-headrect"/><text x="515" y="26" text-anchor="middle" class="sq-hdr">MESH SEALER</text><text x="515" y="38" text-anchor="middle" class="sq-sub">MeshConfigSealer HKDF</text></g>
+    <g><rect x="660" y="10" width="150" height="34" class="sq-headrect"/><text x="735" y="26" text-anchor="middle" class="sq-hdr">PB-GATT PROV</text><text x="735" y="38" text-anchor="middle" class="sq-sub">Nordic SDK provisioning</text></g>
+    <g><rect x="856" y="10" width="124" height="34" class="sq-headrect"/><text x="918" y="26" text-anchor="middle" class="sq-hdr">NODE NVS</text><text x="918" y="38" text-anchor="middle" class="sq-sub">prov_seal open · save</text></g>
+    <line x1="90" y1="44" x2="90" y2="446" class="sq-life"/><line x1="295" y1="44" x2="295" y2="446" class="sq-life"/><line x1="515" y1="44" x2="515" y2="446" class="sq-life"/><line x1="735" y1="44" x2="735" y2="446" class="sq-life"/><line x1="918" y1="44" x2="918" y2="446" class="sq-life"/>
+
+    <g class="seqi" style="--si:0"><circle cx="90" cy="74" r="4" fill="#e6a23c"/><text x="105" y="78" class="sq-lbl">pairing_fsm_start(): OOB 16 B ngẫu nhiên (esp_fill_random)</text><text x="105" y="94" class="sq-step">1</text></g>
+    <g class="seqi" style="--si:1"><text x="105" y="118" class="sq-lbl">QR "SH1:&lt;TYPE&gt;:&lt;NODEID&gt;:&lt;BASE32_OOB&gt;" render trên màn hình + PB-GATT beacon 120 s</text><text x="105" y="134" class="sq-step">2</text></g>
+    <g class="seqi" style="--si:2"><line x1="94" y1="158" x2="291" y2="158" class="sq-msg" stroke="#45b8c0" marker-end="url(#aa)"/><text x="110" y="151" class="sq-lbl">quét camera ZXing Y-plane → decode chuỗi SH1…</text><text x="110" y="172" class="sq-step">3</text></g>
+    <g class="seqi" style="--si:3"><text x="110" y="196" class="sq-lbl">người dùng nhập SSID/pass (CharArray, FLAG_SECURE — không vào log)</text><text x="110" y="212" class="sq-step">4</text></g>
+    <g class="seqi" style="--si:4"><line x1="299" y1="234" x2="511" y2="234" class="sq-msg" stroke="#e6a23c" marker-end="url(#aR)"/><text x="316" y="227" class="sq-lbl">K_seal = HKDF-SHA256(OOB, UUID) → AES-256-GCM seal [02][n12][ct][tag]</text><text x="316" y="248" class="sq-step">5</text></g>
+    <g class="seqi" style="--si:5"><text x="316" y="270" class="sq-lbl" fill="#f08c8c">zeroize mảng mật khẩu ngay sau seal — RAM cũng sạch</text></g>
+    <g class="seqi" style="--si:6"><line x1="519" y1="292" x2="731" y2="292" class="sq-msg" stroke="#9d7bd8" marker-end="url(#aP)"/><text x="532" y="285" class="sq-lbl">provisioning PB-GATT với Static OOB auth → cấp addr 0x0002/0x0003</text><text x="532" y="306" class="sq-step">6</text></g>
+    <g class="seqi" style="--si:7"><line x1="739" y1="328" x2="914" y2="328" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)"/><text x="752" y="321" class="sq-lbl">OP_SET_CONFIG 0x01 sealed payload → prov_seal_open() AES-GCM</text><text x="752" y="342" class="sq-step">7</text></g>
+    <g class="seqi" style="--si:8"><line x1="918" y1="366" x2="741" y2="366" class="sq-msg" stroke="#39b66a" marker-end="url(#aa)"/><text x="752" y="359" class="sq-lbl">tag ✓ ⇒ nvs_config_save + xoá OOB khỏi RAM → STATUS=00</text><text x="752" y="380" class="sq-step">8</text></g>
+    <g class="seqi" style="--si:9"><line x1="741" y1="402" x2="305" y2="402" class="sq-msg" stroke="#39b66a" marker-end="url(#aa)"/><text x="360" y="395" class="sq-lbl">Gateway nhận OK → Toast "Ghép nối thành công"; node restart, join Wi-Fi, SNTP</text><text x="360" y="416" class="sq-step">9</text></g>
+    <g class="seqi" style="--si:10"><text x="100" y="444" class="sq-lbl" fill="#f08c8c">tag ✗ ⇒ bỏ tin fail-closed — không có gì được lưu. Bounds field validate trước khi mã hóa (SSID ≤32, pass 8–63…).</text></g>
+  </svg>
+  </div>
+</div>
+
+<!-- SEQ 4 CREDENTIALS -->
+<div class="panel rv">
+  <div class="panel-h"><span class="tick"></span>S6 — QUẢN LÝ DANH SÁCH CREDENTIAL (luồng "Làm mới / Xóa" — thread-boundary mainHandler.post)</div>
+  <div class="panel-b sg-run" style="--sdur:10s;--sstep:1s">
+  <svg class="seq" viewBox="0 0 1000 380" aria-label="Credential management sequence">
+    <g><rect x="30" y="10" width="150" height="34" class="sq-headrect"/><text x="105" y="26" text-anchor="middle" class="sq-hdr">ACCOUNT UI</text><text x="105" y="38" text-anchor="middle" class="sq-sub">Compose screen</text></g>
+    <g><rect x="250" y="10" width="170" height="34" class="sq-headrect"/><text x="335" y="26" text-anchor="middle" class="sq-hdr">CONTROLLER</text><text x="335" y="38" text-anchor="middle" class="sq-sub">mainHandler.post wrapper</text></g>
+    <g><rect x="490" y="10" width="160" height="34" class="sq-headrect"/><text x="570" y="26" text-anchor="middle" class="sq-hdr">HTTP POOL</text><text x="570" y="38" text-anchor="middle" class="sq-sub">background executor</text></g>
+    <g><rect x="720" y="10" width="130" height="34" class="sq-headrect"/><text x="785" y="26" text-anchor="middle" class="sq-hdr">NODE :80</text><text x="785" y="38" text-anchor="middle" class="sq-sub">credentials handlers</text></g>
+    <g><rect x="880" y="10" width="100" height="34" class="sq-headrect"/><text x="930" y="26" text-anchor="middle" class="sq-hdr">MAIN LOOPER</text><text x="930" y="38" text-anchor="middle" class="sq-sub">UI-only thread</text></g>
+    <line x1="105" y1="44" x2="105" y2="360" class="sq-life"/><line x1="335" y1="44" x2="335" y2="360" class="sq-life"/><line x1="570" y1="44" x2="570" y2="360" class="sq-life"/><line x1="785" y1="44" x2="785" y2="360" class="sq-life"/><line x1="930" y1="44" x2="930" y2="360" class="sq-life"/>
+
+    <g class="seqi" style="--si:0"><line x1="109" y1="74" x2="331" y2="74" class="sq-msg" stroke="#e8e8e6" marker-end="url(#aa)"/><text x="130" y="67" class="sq-lbl">A · fetchNodeCredentials{rfids,fps,err→…}</text></g>
+    <g class="seqi" style="--si:1"><line x1="339" y1="100" x2="566" y2="100" class="sq-msg" stroke="#4a9fd8" marker-end="url(#aB)"/><text x="370" y="93" class="sq-lbl">onFetchCredentials → httpExecutor.execute{}</text></g>
+    <g class="seqi" style="--si:2"><line x1="574" y1="126" x2="781" y2="126" class="sq-msg" stroke="#4a9fd8" marker-end="url(#aB)"/><text x="600" y="119" class="sq-lbl">GET /api/credentials (timeout 1200 ms)</text></g>
+    <g class="seqi" style="--si:3"><line x1="785" y1="152" x2="574" y2="152" class="sq-msg" stroke="#39b66a" stroke-dasharray="5 4" marker-end="url(#aa)"/><text x="590" y="145" class="sq-lbl">200 {"rfid_credentials":[…],"fingerprint_credentials":[…]}</text></g>
+    <g class="seqi" style="--si:4"><line x1="574" y1="178" x2="926" y2="178" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)"/><text x="590" y="171" class="sq-lbl" fill="#f08c8c">post {} về MAIN LOOPER — Toast/state an toàn (fix crash cũ)</text></g>
+    <g class="seqi" style="--si:5"><line x1="109" y1="212" x2="331" y2="212" class="sq-msg" stroke="#e8e8e6" marker-end="url(#aa)"/><text x="120" y="205" class="sq-lbl">B · deleteNodeCredential(type,index,id,PIN)</text></g>
+    <g class="seqi" style="--si:6"><line x1="574" y1="238" x2="781" y2="238" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)"/><text x="586" y="231" class="sq-lbl">POST /api/credentials/delete {type,index,id,pin}</text></g>
+    <g class="seqi" style="--si:7"><line x1="785" y1="264" x2="574" y2="264" class="sq-msg" stroke="#39b66a" stroke-dasharray="5 4" marker-end="url(#aa)"/><text x="592" y="257" class="sq-lbl">PIN đúng ⇒ 200 xoá NVS · sai ⇒ 4xx "Sai mã PIN bảo mật"</text></g>
+    <g class="seqi" style="--si:8"><line x1="574" y1="292" x2="926" y2="292" class="sq-msg" stroke="#e62e2e" marker-end="url(#aR)"/><text x="640" y="285" class="sq-lbl">post {} — cập nhật danh sách/hiện lỗi trên đúng thread UI</text></g>
+    <text x="115" y="340" class="sq-lbl" fill="#eec27f">Node offline ⇒ callback([], [], "Node offline hoặc chưa kết nối Wi-Fi") — hộp thoại giữ nguyên trạng thái.</text>
+  </svg>
+  </div>
+</div>
+
+<!-- ---- SECURITY SUMMARY ---- -->
+<div class="sec-head rv" id="eng-sec" style="padding-top:70px">
+  <div class="idx">SECURITY MODEL</div>
+  <h2>Nguyên tắc bảo mật xuyên suốt</h2>
+</div>
+<div class="grid3 rv" style="margin-bottom:30px">
+  <div class="comp-card" style="--cc:var(--red)"><h4>Zero Biometrics in Cloud</h4><p>Mẫu vân tay và embedding khuôn mặt không bao giờ rời thiết bị. Gateway lưu vector đặc trưng mã hóa AES-GCM trong SQLite bọc Android Keystore. Cloud chỉ thấy sự kiện granted/denied.</p></div>
+  <div class="comp-card" style="--cc:var(--amber)"><h4>Signed Assertions</h4><p>Mở cửa bằng khuôn mặt luôn qua challenge–response: node ra nonce, gateway ký ECDSA P-256 khóa nằm trong phần cứng Keystore, node tự xác minh trước khi cấp điện relay.</p></div>
+  <div class="comp-card" style="--cc:var(--green)"><h4>Zero-Plaintext Provisioning</h4><p>SSID/mật khẩu Wi-Fi được mã hóa AES-256-GCM, khóa HKDF từ Static OOB chỉ hiển thị qua mã QR trên màn hình node — không bao giờ xuất hiện trên sóng BLE hoặc log hệ thống.</p></div>
+  <div class="comp-card" style="--cc:var(--blue)"><h4>HMAC Ingest + Replay Defense</h4><p>Telemetry ký HMAC-SHA256 với timestamp ±300 s và nonce cache 10.000 slot. Gateway sạp nguyên tắc này = chấp nhận dữ liệu giả ⇒ thiết kế fail-closed, 401 im lặng.</p></div>
+  <div class="comp-card" style="--cc:#d86e6e"><h4>PIN chống dò</h4><p>PBKDF2-HMAC-SHA256 20.000 vòng salt riêng từng slot; sai tăng dần khóa lũy tiến 60 s → 900 s; PIN khách dùng một lần tự hủy; UID thẻ luôn băm HMAC trước khi so khớp.</p></div>
+  <div class="comp-card" style="--cc:var(--purple)"><h4>Cấp quyền tối thiểu</h4><p>Manifest bỏ hẳn ACCESS_FINE_LOCATION, BLUETOOTH_SCAN mang <code class="k">neverForLocation</code>. Node chạy fail-closed an toàn điện tử: GPIO bụi chỉ bật ADC khi divider được kiểm chứng vật lý.</p></div>
+</div>
+
+<!-- @@ENG_APPENDED_BELOW@@ -->
+
+</div><!-- /wrap eng -->
+</div><!-- /sec-eng -->
+
+<!-- ==================================================================
+     SECTION 2 : USER MANUAL (filled by build script)
+=================================================================== -->
+<div class="section" id="sec-man">
+<div class="wrap">
+<!-- ================= USER MANUAL HERO ================= -->
+<div class="hero" style="grid-template-columns:minmax(0,1fr);min-height:auto;padding-bottom:20px">
+  <div>
+    <div class="hero-kicker" style="color:var(--green)">USER MANUAL / PHIÊN BẢN 2026-08</div>
+    <h1>Hướng dẫn<br>sử dụng<em> / cho cả gia đình</em><br><span style="color:var(--green)">không cần biết lập trình</span></h1>
+    <p class="hero-sub">Tài liệu này dành cho người dùng cuối của hệ thống Smart Home: cách mở cửa bằng thẻ, vân tay, PIN và khuôn mặt; đọc số liệu trong nhà; điều khiển từ điện thoại; và tự xử lý các sự cố thường gặp. Nếu bạn là kỹ sư, hãy chuyển về tab <b>Engineer Guide</b>.</p>
+    <div class="hero-cta">
+      <button class="btn primary" data-goto="man" id="cta-man-start" style="background:var(--green);border-color:var(--green)">Bắt đầu từ chương 1</button>
+    </div>
+    <div class="manual-chapters rv in" style="margin-top:44px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px">
+      <button class="chapcard" data-goto-anchor="man-1"><b>CHƯƠNG 1</b>Sử dụng mỗi ngày</button>
+      <button class="chapcard" data-goto-anchor="man-2"><b>CHƯƠNG 2</b>Lắp đặt lần đầu</button>
+      <button class="chapcard" data-goto-anchor="man-3"><b>CHƯƠNG 3</b>Thẻ · vân tay · PIN · khuôn mặt</button>
+      <button class="chapcard" data-goto-anchor="man-4"><b>CHƯƠNG 4</b>Xử lý sự cố &amp; câu hỏi</button>
+    </div>
+  </div>
+</div>
+<style>
+.chapcard{appearance:none;text-align:left;background:var(--bg-raised);border:1px solid var(--line);color:var(--ink-dim);padding:16px;font-family:var(--sans);font-size:13.5px;cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:.18s}
+.chapcard b{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--green)}
+.chapcard:hover{border-color:rgba(57,182,106,.5);transform:translateY(-2px);color:var(--ink)}
+.msec{display:none}
+.msec.on{display:block}
+.man-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px;border-bottom:1px solid var(--line)}
+.mantab{appearance:none;background:none;border:none;color:var(--ink-faint);font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:12px 16px;cursor:pointer;box-shadow:inset 0 -2px 0 transparent}
+.mantab.on{color:#fff;box-shadow:inset 0 -2px 0 var(--green)}
+/* steps */
+.stepline{position:relative;padding-left:56px;margin-bottom:22px}
+.stepline::before{content:"";position:absolute;left:19px;top:8px;bottom:-22px;width:2px;background:var(--line)}
+.stepline:last-child::before{bottom:8px}
+.stepno{position:absolute;left:0;top:0;width:40px;height:40px;border:1.5px solid var(--green);color:var(--green);font-family:var(--mono);font-weight:700;display:flex;align-items:center;justify-content:center;background:var(--bg-panel)}
+@keyframes stepPop{from{opacity:0;transform:translateY(10px) scale(.94)}to{opacity:1;transform:none}}
+.stepline.rv.in .stepno{animation:stepPop .45s cubic-bezier(.34,1.4,.4,1) backwards;animation-delay:.05s}
+.stepline h4{font-family:var(--display);font-size:16px;padding-top:9px}
+.stepline p{font-size:13.5px;color:var(--ink-dim);margin-top:4px}
+/* method cards (open door) */
+.method{border:1px solid var(--line);background:var(--bg-raised);padding:18px;position:relative;overflow:hidden}
+.method:hover{border-color:rgba(57,182,106,.45)}
+.method .micon{width:44px;height:44px;border:1.5px solid var(--green);display:flex;align-items:center;justify-content:center;margin-bottom:12px}
+.method .micon svg{width:24px;height:24px;stroke:var(--green);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.method h4{font-family:var(--display);font-size:15px}
+.method p{font-size:13px;color:var(--ink-dim);margin-top:6px}
+.method .mlat{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);letter-spacing:.1em;margin-top:10px;text-transform:uppercase}
+/* accordion */
+.acc-item{border-bottom:1px solid var(--line)}
+.acc-q{width:100%;appearance:none;background:none;border:none;color:var(--ink);text-align:left;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 4px;font-family:var(--sans);font-size:15px;cursor:pointer}
+.acc-q .sign{font-family:var(--mono);color:var(--green);flex:none;transition:transform .25s}
+.acc-item.open .sign{transform:rotate(45deg)}
+.acc-a{max-height:0;overflow:hidden;transition:max-height .35s cubic-bezier(.16,1,.3,1)}
+.acc-a p{padding:0 4px 18px;color:var(--ink-dim);font-size:14px;max-width:75ch}
+/* indicator lamp rows */
+.lamprow{display:flex;align-items:flex-start;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.lamp{width:14px;height:14px;border-radius:50%;flex:none;margin-top:3px;position:relative}
+.lamp.g{background:var(--green)} .lamp.a{background:var(--amber)} .lamp.r{background:var(--red)} .lamp.o{background:transparent;border:2px dashed var(--ink-faint)}
+.lamp.g::after,.lamp.a::after,.lamp.r::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid currentColor;opacity:.35;animation:haloPulse 2s infinite}
+.lamp.g::after{color:var(--green)}.lamp.a::after{color:var(--amber)}.lamp.r::after{color:var(--red)}
+@keyframes haloPulse{0%{transform:scale(.6);opacity:.5}100%{transform:scale(1.5);opacity:0}}
+</style>
+
+<!-- ==== MANUAL CHAPTER NAV ==== -->
+<div class="sec-head" style="padding-top:56px">
+  <div class="bread">USER MANUAL <i>//</i> NỘI DUNG</div>
+</div>
+<div class="man-tabs">
+  <button class="mantab on" data-msec="man-1">01 · Sử dụng mỗi ngày</button>
+  <button class="mantab" data-msec="man-2">02 · Lắp đặt lần đầu</button>
+  <button class="mantab" data-msec="man-3">03 · Thẻ · Vân tay · PIN · Khuôn mặt</button>
+  <button class="mantab" data-msec="man-4">04 · Sự cố &amp; hỏi đáp</button>
+</div>
+
+<!-- ========== CH 1 DAILY ========== -->
+<div class="msec on" id="man-1">
+
+<div class="panel rv" style="margin-top:26px">
+  <div class="panel-h"><span class="tick" style="background:var(--green)"></span>MỞ CỬA — 4 CÁCH, ĐỀU HOẠT ĐỘNG KHI MẤT INTERNET</div>
+  <div class="panel-b">
+    <div class="grid2">
+      <div class="method">
+        <div class="micon"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M7 6V4a2 2 0 012-2h6a2 2 0 012 2v2"/><circle cx="12" cy="12.5" r="2.6"/><path d="M12 15v2"/></svg></div>
+        <h4>Quẹt thẻ từ</h4>
+        <p>Áp thẻ vào mặt máy đọc của khóa cửa trong khoảng nửa giây. Nghe/tìn hiệu báo xanh là cửa đã mở. Rút thẻ ra sau khoảng 5 giây cửa sẽ tự khóa.</p>
+        <div class="mlat">≈ 0,5 giây · hoạt động offline</div>
+      </div>
+      <div class="method">
+        <div class="micon"><svg viewBox="0 0 24 24"><path d="M12 11c0-3 1.8-4.5 4-4.5S20 8 20 10.5c0 1.8-1 3-2.5 3.6"/><path d="M9 18c-3.6 0-5.5-2.2-5.5-5C3.5 10 5.5 8 8 8c1.2 0 2.3.5 3 1.3"/><path d="M14.2 16.5c-.6 1-1.7 1.5-2.2 1.5"/><circle cx="6.5" cy="6.5" r="1.6"/></svg></div>
+        <h4>Đặt ngón tay</h4>
+        <p>Chạm nhẹ ngón tay đã đăng ký lên ô cảm ứng vân tay phía dưới máy đọc thẻ. Máy sẽ thức dậy ngay khi cảm nhận được hơi ấm/lực chạm.</p>
+        <div class="mlat">≈ 1 giây · hoạt động offline</div>
+      </div>
+      <div class="method">
+        <div class="micon"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M9 19h6"/></svg></div>
+        <h4>Nhập mã PIN trên bàn phím cảm ứng</h4>
+        <p>Chạm dãy số PIN theo đúng thứ tự rồi kết thúc bằng phím #. Nếu chủ nhà bật chế độ "yêu cầu PIN thêm", hãy quẹt thẻ/đặt vân tay <b>rồi</b> nhập PIN mới được mở.</p>
+        <div class="mlat">PIN khách dùng 1 lần rồi tự hủy</div>
+      </div>
+      <div class="method">
+        <div class="micon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 20c1.4-3.6 4.1-5.4 7.5-5.4s6.1 1.8 7.5 5.4"/></svg></div>
+        <h4>Đứng trước camera khuôn mặt</h4>
+        <p>Khi có người đến, camera tại cửa nhận diện khuôn mặt đã đăng ký. Hệ thống kiểm tra đó là người thật chứ không phải ảnh hay video, rồi tự động mở cửa. Nếu yêu cầu, hãy xoay đầu sang trái/phải như màn hình hướng dẫn.</p>
+        <div class="mlat">tự động · chống ảnh giả/màn hình</div>
+      </div>
+    </div>
+    <div class="note ok"><span class="nb">NHỚ</span><div>Cả 4 cách đều do chính ổ khóa quyết định, không cần mạng nhà hoạt động. Internet chỉ dùng để thông báo sự kiện về điện thoại của bạn.</div></div>
+  </div>
+</div>
+
+<!-- daily panel readings -->
+<div class="grid2 rv" style="margin-top:16px">
+  <div class="panel"><div class="panel-h"><span class="tick" style="background:var(--green)"></span>BẢNG ĐIỀU KHIỂN TẠI NHÀ (màn hình lớn)</div><div class="panel-b">
+    <p style="font-size:14px;color:var(--ink-dim)">Màn hình tablet gắn tường luôn hiển thị theo thời gian thực:</p>
+    <table class="spec-table" style="margin-top:8px">
+      <tr><td style="white-space:nowrap"><b>Nhiệt độ · Độ ẩm</b></td><td>cập nhật mỗi giây từ thiết bị đo trong phòng</td></tr>
+      <tr><td><b>Chất lượng không khí</b></td><td>khí ga, bụi mịn, khí CO — biểu đồ biến thiên 24 giờ ở mục Analytics</td></tr>
+      <tr><td><b>Lịch sử ra vào</b></td><td>ai đã mở cửa, lúc nào, bằng phương pháp nào; mở từ chối cũng được ghi lại</td></tr>
+      <tr><td><b>Tình trạng cửa</b></td><td>đang mở / đã khóa, hiển thị tức thì cả khi bảng này vừa khởi động lại</td></tr>
+    </table>
+    <p style="font-size:13px;color:var(--ink-faint);margin-top:10px">Không thể nhìn màn hình? Mỗi phòng có một màn hình nhỏ tại chỗ (LCD/OLED) vẫn hiển thị số liệu và trạng thái cửa kể cả khi mất mạng.</p>
+  </div></div>
+
+  <div class="panel"><div class="panel-h"><span class="tick" style="background:var(--green)"></span>THEO DÕI &amp; ĐIỀU KHIỂN TỪ ĐIỆN THOẠI</div><div class="panel-b">
+    <div class="stepline rv in" style="padding-left:52px"><span class="stepno">1</span><h4>Đăng nhập ứng dụng</h4><p>Mở app Smart Home và đăng nhập bằng tài khoản Google đã cấp cho gia đình bạn.</p></div>
+    <div class="stepline rv in" style="padding-left:52px;margin-bottom:16px"><span class="stepno">2</span><h4>Xem nhanh từng phòng</h4><p>Số liệu cảm biến, lịch sử mở cửa và cảnh báo hiển thị giống bảng điều khiển tại nhà.</p></div>
+    <div class="stepline rv in" style="padding-left:52px;margin-bottom:16px"><span class="stepno">3</span><h4>Mở/khóa cửa từ xa</h4><p>Nhấn nút mở cửa nếu cần cho khách/dịch vụ vào khi bạn vắng nhà. Mọi lệnh đều được ghi vào lịch sử.</p></div>
+    <div class="stepline rv in" style="padding-left:52px"><span class="stepno">4</span><h4>Nhận cảnh bảo mật</h4><p>Khi có lần quẹt thẻ/vân tay <b>bị từ chối</b>, hệ thống tự tạo cảnh báo mức cao trong mục Alerts của ứng dụng.</p></div>
+  </div></div>
+</div>
+
+<div class="note warn rv"><span class="nb">KHẨN CẤP</span><div>Cần khóa cứng toàn bộ? Chủ nhà dùng lệnh khóa khẩn cấp (<code>*009#</code>) trên giao diện quản trị — relay điện bị ngắt ngay lập tức bất chấp mọi trạng thái.</div></div>
+</div><!-- /ch1 -->
+
+<!-- ========== CH 2 SETUP ========== -->
+<div class="msec" id="man-2">
+<div class="panel rv" style="margin-top:26px">
+  <div class="panel-h"><span class="tick" style="background:var(--green)"></span>CHUẨN BỊ TRƯỚC KHI LẮP</div>
+  <div class="panel-b grid2">
+    <div><h4 style="font-family:var(--display);font-size:15px">Thiết bị trong bộ kit</h4>
+      <ul style="margin:10px 0 0 18px;color:var(--ink-dim);font-size:14px;line-height:1.9">
+        <li>1 màn hình điều khiển lớn (Gateway) kèm nguồn</li>
+        <li>1 khóa cửa đa năng: đọc thẻ + vân tay + bàn phím số + màn nhỏ</li>
+        <li>1 trạm đo môi trường: nhiệt độ, độ ẩm, chất lượng không khí</li>
+        <li>Camera quan sát khuôn mặt tại cửa (tùy chọn)</li>
+      </ul></div>
+    <div><h4 style="font-family:var(--display);font-size:15px">Yêu cầu mạng &amp; vị trí</h4>
+      <ul style="margin:10px 0 0 18px;color:var(--ink-dim);font-size:14px;line-height:1.9">
+        <li>Wi-Fi nhà đạt chuẩn thường (băng tần 2,4 GHz tốt nhất)</li>
+        <li>Bộ điều khiển nối cùng mạng với các thiết bị — tốt nhất là dây mạng đến router</li>
+        <li>Khóa cửa cấp nguồn 5 V riêng (adapter ≥ 2 A); gateway đặt gần tâm nhà để sóng Bluetooth đủ mạnh</li>
+      </ul></div>
+  </div>
+</div>
+
+<div class="panel rv" style="margin-top:16px">
+  <div class="panel-h"><span class="tick" style="background:var(--green)"></span>6 BƯỚC GHÉP NỐI THIẾT BỊ VỚI NHÀ BẠN (~3 phút/thiết bị)</div>
+  <div class="panel-b">
+    <div class="stepline rv"><span class="stepno">1</span><h4>Cấp nguồn thiết bị mới</h4><p>Cắm nguồn khóa cửa / trạm đo môi trường. Đợi 30–60 giây: màn hình nhỏ trên thiết bị sáng lên và hiện một <b>mã QR</b> cùng đồng hồ đếm ngược 120 giây. Đây là "giấy thông hành" tạm thời của thiết bị.</p></div>
+    <div class="stepline rv"><span class="stepno">2</span><h4>Mở máy quét trên màn hình lớn</h4><p>Trên màn hình điều khiển lớn, vào <b>Cài đặt (Settings) → Quét thiết bị Mesh</b>. Camera của màn hình được kích hoạt.</p></div>
+    <div class="stepline rv"><span class="stepno">3</span><h4>Quét mã QR trên thiết bị</h4><p>Hướng camera vào màn hình nhỏ của thiết bị trong tầm 10–20 cm. Ứng dụng tự nhận mã và bước tiếp.</p></div>
+    <div class="stepline rv"><span class="stepno">4</span><h4>Chọn Wi-Fi nhà và nhập mật khẩu</h4><p>Hộp thoại yêu cầu tên mạng Wi-Fi và mật khẩu. Mật khẩu được mã hóa an toàn trước khi gửi đi — nó không bao giờ xuất hiện dưới dạng rõ ràng trên sóng vô tuyến hoặc trong log hệ thống.</p></div>
+    <div class="stepline rv"><span class="stepno">5</span><h4>Chờ thông báo thành công</h4><p>Khoảng 15–40 giây sau, màn hình lớn báo <b>"Ghép nối thành công"</b>. Thiết bị tự khởi động lại, tự tham gia Wi-Fi nhà, gán tên phòng và bắt đầu gửi dữ liệu.</p></div>
+    <div class="stepline rv"><span class="stepno">6</span><h4>Kiểm tra lần cuối</h4><p>Trạm môi trường: màn hình lớn hiển thị nhiệt độ/độ ẩm cập nhật. Khóa cửa: quẹt thử thẻ admin — sự kiện "GRANTED" hiện trong lịch sử ra vào.</p></div>
+    <div class="note info"><span class="nb">TIP</span><div>Đổi Wi-Fi nhà / đưa thiết bị về mạng khác? Giữ nút BOOT trên thiết bị 5 giây để mở lại cửa sổ ghép nối 120 giây, rồi lặp lại bước 2–5.</div></div>
+    <div class="note danger"><span class="nb">LƯU Ý</span><div>Vùng ghép nối chỉ mở trong 120 giây. Hết giờ thì màn hình QR biến mất — giữ lại nút BOOT 5 giây để tạo mã mới. Quét QR là cách <b>duy nhất</b> hợp lệ để bổ sung thiết bị; không thể "hack" qua sóng vì dữ liệu Wi-Fi được niêm phong bằng chìa chỉ nằm trên màn hình QR.</div></div>
+  </div>
+</div>
+</div><!-- /ch2 -->
+
+<!-- ========== CH 3 CREDENTIALS ========== -->
+<div class="msec" id="man-3">
+
+<div class="panel rv" style="margin-top:26px">
+  <div class="panel-h"><span class="tick" style="background:var(--green)"></span>CÁC THAO TÁC QUẢN LÝ NGƯỜI DÙNG</div>
+  <div class="panel-b">
+    <p style="font-size:14px;color:var(--ink-dim)">Thao tác có thể làm từ <b>màn hình lớn</b> (đặt tên thân thiện hơn) hoặc trực tiếp bằng các lệnh ngắn dưới đây. Cửa sổ ghi danh luôn kéo dài <b>30 giây</b> — kịp thao tác ngay tại ổ khóa.</p>
+    <div class="tbl-scroll" style="margin-top:8px">
+    <table class="spec-table">
+      <thead><tr><th>Tôi muốn…</th><th>Từ màn hình lớn</th><th>Lệnh nhanh</th><th>Điều gì xảy ra</th></tr></thead>
+      <tbody>
+        <tr><td><b>Thêm thẻ mới</b></td><td>Mục Tài khoản → "Ghi danh thẻ"</td><td><code class="r">*000#</code> hoặc giữ nút BOOT 3 giây</td><td>Ổ khóa mở phiên 30 s: quẹt thẻ lần đầu là hoàn tất, màn nhỏ báo thành công</td></tr>
+        <tr><td><b>Thêm vân tay</b></td><td>Tài khoản → "Ghi danh vân tay"</td><td><code class="r">*001#</code></td><td>Đặt ngón tay lên cảm biến theo nhắc của màn hình, nâng xuống <b>3 lần</b> cho tới khi báo OK</td></tr>
+        <tr><td><b>Bật mở cửa bằng khuôn mặt</b></td><td>Tài khoản → "Ghi danh khuôn mặt"</td><td><code class="r">*002#</code></td><td>Đứng nhìn camera trước cửa vài giây; hệ thống ghi nhiều góc mặt ở nơi đủ sáng</td></tr>
+        <tr><td><b>Xóa một thẻ/ngón tay</b></td><td>Tài khoản → chọn mục → Xóa (nhập PIN)</td><td><code class="r">*005#</code></td><td>Mở phiên 30 s: quẹt <b>chính chiếc thẻ cần hủy</b> / đặt <b>đúng ngón tay cần xóa</b></td></tr>
+        <tr><td><b>Đổi PIN cửa thường</b></td><td>—</td><td><code class="r">*003#</code></td><td>Nhập mã cũ một lần rồi nhập mã mới hai lần theo hướng dẫn màn hình</td></tr>
+        <tr><td><b>Đổi PIN quản trị</b></td><td>Tài khoản → Đổi mật khẩu</td><td><code class="r">*004#</code></td><td>PIN quản trị dùng cho các thao tác nhạy cảm như xóa người dùng</td></tr>
+        <tr><td><b>Cấp PIN khách</b></td><td>Tài khoản → PIN khách</td><td><code class="r">*006#</code></td><td>PIN khách chỉ mở cửa <b>đúng một lần</b> rồi tự vô hiệu — dành cho thợ sửa, khách vắng</td></tr>
+        <tr><td><b>Bật/tắt bắt buộc PIN thứ hai</b></td><td>—</td><td><code class="r">*007#</code></td><td>Khi bật: quẹt thẻ xong phải nhập PIN nữa mới mở. Khuyến nghị bật ban đêm.</td></tr>
+        <tr><td><b>Kiểm tra tình trạng ổ khóa</b></td><td>—</td><td><code class="r">*008#</code></td><td>Chạy tự kiểm và báo kết quả lên màn hình</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="note warn" style="margin-bottom:0"><span class="nb">QUAN TRỌNG</span><div>Nhập sai PIN quá nhiều lần sẽ khiến bàn phím <b>tự khóa tăng dần</b>: khoảng 1 phút cho lần đầu, lâu dần lên tối đa 15 phút. Đây là tính năng chống dò mã — hãy chờ và thử lại, không tháo nguồn.</div></div>
+  </div>
+</div>
+
+<div class="grid2 rv" style="margin-top:16px">
+  <div class="note ok" style="margin-top:0"><span class="nb">AN TOÀN</span><div>Vân tay và khuôn mặt của bạn <b>chỉ nằm trong thiết bị tại nhà</b>, mã hóa bằng khóa phần cứng. Nhà sản xuất hay bất kỳ ai khác — kể cả khi mất Internet — đều không đọc được.</div></div>
+  <div class="note info" style="margin-top:0"><span class="nb">GỢI Ý BẢO MẬT</span><div>Nên đặt chế độ "yêu cầu PIN thứ hai" (<code>*007#</code>) vào giờ đêm. Thẻ mất vẫn chưa đủ để vào nhà nếu chủ nhà đã bật lớp PIN bổ sung.</div></div>
+</div>
+</div><!-- /ch3 -->
+
+<!-- ========== CH 4 TROUBLESHOOT ========== -->
+<div class="msec" id="man-4">
+<div class="grid2 rv" style="margin-top:26px">
+  <div class="panel"><div class="panel-h"><span class="tick" style="background:var(--green)"></span>ĐÈN &amp; MÀN HÌNH TRÊN THIẾT BỊ NÓI GÌ?</div><div class="panel-b">
+    <div class="lamprow"><span class="lamp g"></span><div><b>Màn hình hiển thị QR</b><p style="font-size:12.5px;color:var(--ink-dim)">Thiết bị đang chờ ghép nối — quét bằng màn hình lớn trong vòng 120 giây.</p></div></div>
+    <div class="lamprow"><span class="lamp g"></span><div><b>Đèn/màn xanh — "GRANTED"</b><p style="font-size:12.5px;color:var(--ink-dim)">Xác thực thành công, cửa đã mở. Giữ thẻ trên máy nếu muốn cửa mở lâu hơn.</p></div></div>
+    <div class="lamprow"><span class="lamp a"></span><div><b>Màn hình nhắc nhập PIN</b><p style="font-size:12.5px;color:var(--ink-dim)">Nhà bạn đang bật lớp bảo mật thứ hai — nhập PIN sau khi quẹt thẻ/đặt vân tay.</p></div></div>
+    <div class="lamprow"><span class="lamp r"></span><div><b>"DENIED" hoặc phát tiếng báo lỗi</b><p style="font-size:12.5px;color:var(--ink-dim)">Thẻ/ngón tay/PIN không hợp lệ, hoặc thiết bị đang trong thời gian khóa do nhập sai nhiều lần.</p></div></div>
+    <div class="lamprow"><span class="lamp o"></span><div><b>Biểu tượng mạng bị gạch (LCD phòng)</b><p style="font-size:12.5px;color:var(--ink-dim)">Mất kết nối Wi-Fi tại chỗ — thiết bị đo vẫn chạy, chỉ là chưa gửi số liệu đi.</p></div></div>
+    <div class="lamprow" style="border:none"><span class="lamp a"></span><div><b>Giá trị cảm biến hiện "—"/nan</b><p style="font-size:12.5px;color:var(--ink-dim)">Kênh đó đang trong giai đoạn hiệu chuẩn hoặc bị tạm vô hiệu vì lý do an toàn điện tử (ví dụ bus bụi mịn yêu cầu bộ chia áp kiểm chứng). Không phải lỗi thiết bị của bạn.</p></div></div>
+  </div></div>
+
+  <div class="panel"><div class="panel-h"><span class="tick" style="background:var(--green)"></span>SỰ CỐ THƯỜNG GẶP — CHẨN ĐOÁN NHANH</div><div class="panel-b" style="padding-top:8px">
+    <div class="acc-item"><button class="acc-q">Khóa cửa KHÔNG hiện mã QR lúc cấp nguồn<span class="sign">+</span></button>
+      <div class="acc-a"><p>Ngắt nguồn chờ 10 giây rồi cắm lại; đợi 60 giây đầy khởi động. Vẫn không có: kiểm tra adapter 5 V ≥ 2 A và giắc nối relay. Nếu thiết bị đã từng ghép nối, giữ nút BOOT 5 giây để chủ động mở phiên QR.</p></div></div>
+    <div class="acc-item"><button class="acc-q">Màn hình lớn quét mã nhưng không thấy thiết bị<span class="sign">+</span></button>
+      <div class="acc-a"><p>Ba nguyên nhân chính: (1) hết cửa sổ 120 giây — tạo QR mới; (2) thiết bị quá xa bộ điều khiển — mang lại gần trong tầm 2–3 mét khi ghép nối; (3) mật khẩu Wi-Fi nhập dài hơn giới hạn chuẩn (tối đa 32 ký tự tên mạng, 63 ký tự mật khẩu). Lần quét đầu tiên có thể chậm vài chục giây do sóng chia sẻ giữa Bluetooth và Wi-Fi.</p></div></div>
+    <div class="acc-item"><button class="acc-q">Quẹt thẻ không mở cửa<span class="sign">+</span></button>
+      <div class="acc-a"><p>Kiểm tra tuần tự: đèn/màn có phản hồi gì không? Nếu hiện DENIED: thẻ chưa đăng ký hoặc đã bị xóa — ghi danh lại bằng <code>*000#</code>. Nếu có yêu cầu nhập PIN: nhập PIN sau khi quẹt. Nếu bàn phím báo đếm ngược khóa: đã nhập sai quá nhiều lần, chờ hết thời gian. Không phản hồi gì: kiểm tra nguồn ổ khóa.</p></div></div>
+    <div class="acc-item"><button class="acc-q">Nghe "tách" rồi cửa tự đóng sau ~5 giây — có lỗi không?<span class="sign">+</span></button>
+      <div class="acc-a"><p>Không. Hành vi chuẩn: cửa nhả khóa 5 giây <b>kể từ khi bạn rút thẻ ra</b>. Muốn giữ cửa lâu hơn, cứ để thẻ áp trên máy đọc; lấy thẻ ra là đếm ngược 5 giây bắt đầu.</p></div></div>
+    <div class="acc-item"><button class="acc-q">Mất Internet cả khu vực — hệ thống còn dùng được?<span class="sign">+</span></button>
+      <div class="acc-a"><p>Còn. Mở cửa bằng thẻ/vân tay/PIN/khuôn mặt và bảng điều khiển trong nhà đều chạy bình thường vì mọi quyết định nằm tại chỗ. Chỉ chức năng xem-từ-điện-thoại và cảnh báo đẩy tạm ngưng; dữ liệu được đồng bộ bù khi mạng quay lại.</p></div></div>
+    <div class="acc-item"><button class="acc-q">Tôi mất thẻ — cần làm gì ngay?<span class="sign">+</span></button>
+      <div class="acc-a"><p>1) Xóa thẻ mất qua ứng dụng: Tài khoản → danh sách thẻ → chọn thẻ cần hủy → xác nhận bằng PIN quản trị. Hoặc dùng <code>*005#</code> nếu vẫn còn thẻ khác để thao tác tại ổ khóa. 2) Đổi PIN quản trị <code>*004#</code>. 3) Bật PIN thứ hai <code>*007#</code>. 4) Xem lịch sử "từ chối" trong mục cảnh báo để chắc chắn chưa có lần truy cập lạ nào thành công.</p></div></div>
+    <div class="acc-item"><button class="acc-q">Không nhận được cảnh báo trên điện thoại<span class="sign">+</span></button>
+      <div class="acc-a"><p>Đảm bảo đã đăng nhập đúng tài khoản Google của hộ gia đình (một tài khoản có thể nhiều thành viên cùng xem). Cảnh báo được tạo tự động khi có sự kiện truy cập bị từ chối. Kiểm tra va chặn thông báo của hệ điều hành — iOS cần cho phép thông báo cho app.</p></div></div>
+    <div class="acc-item" style="border:none"><button class="acc-q">Nhà đổi router / đổi mật khẩu Wi-Fi<span class="sign">+</span></button>
+      <div class="acc-a"><p>Giữ nút BOOT trên từng thiết bị 5 giây để mở phiên QR mới, sau đó ghép nối lại với mạng mới như Chương 2. Dữ liệu và đăng ký người dùng trên thiết bị được giữ nguyên.</p></div></div>
+  </div></div>
+</div>
+</div><!-- /ch4 -->
+
+<script>
+/* ---- manual chapter tabs ---- */
+document.querySelectorAll('.mantab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.mantab').forEach(x=>x.classList.remove('on'));
+  t.classList.add('on');
+  document.querySelectorAll('.msec').forEach(s=>s.classList.remove('on'));
+  const sec=document.getElementById(t.dataset.msec);
+  if(sec){sec.classList.add('on');requestAnimationFrame(revealScan)}
+}));
+/* ---- chapter cards jump ---- */
+document.querySelectorAll('[data-goto-anchor]').forEach(b=>b.addEventListener('click',()=>{
+  showTab('man');
+  requestAnimationFrame(revealScan);
+  setTimeout(()=>{
+    const first=b.dataset.gotoAnchor==='man-1'?document.querySelector('.mantab[data-msec="man-1"]'):null;
+    if(first) first.click();
+    const el=document.getElementById(b.dataset.gotoAnchor);
+    if(el) el.scrollIntoView({behavior:'smooth'});
+  },80);
+}));
+const ms=document.getElementById('cta-man-start');
+if(ms) ms.addEventListener('click',()=>{document.getElementById('cta-man-start');});
+</script>
+
+<!-- @@MAN_APPENDED_BELOW@@ -->
+</div>
+</div>
+
+</main>
+
+<footer style="border-top:1px solid var(--line);margin-top:90px">
+  <div class="wrap" style="display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between;padding:26px 0 40px">
+    <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);letter-spacing:.08em">
+      SMART HOME SYSTEM — TECHNICAL DOCS // GENERATED FROM SOURCE CODE // REV 2026-08
+    </div>
+    <div style="font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);letter-spacing:.08em">
+      NGUYEN HUY @nguyenhuy0426 · APACHE-2.0
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ---- tab switching ---- */
+const tabs=document.querySelectorAll('.tabbtn');
+function showTab(name){
+  document.querySelectorAll('.section').forEach(s=>s.classList.remove('on'));
+  document.getElementById('sec-'+name).classList.add('on');
+  tabs.forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
+  window.scrollTo({top:0});
+  requestAnimationFrame(revealScan);
+}
+tabs.forEach(t=>t.addEventListener('click',()=>showTab(t.dataset.tab)));
+document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.goto)));
+document.getElementById('cta-tour').addEventListener('click',()=>{
+  const el=document.getElementById('eng-arch');
+  if(el) el.scrollIntoView({behavior:'smooth'});
+});
+
+/* ---- scroll progress ---- */
+const prog=document.getElementById('prog');
+addEventListener('scroll',()=>{
+  const h=document.documentElement;
+  const p=h.scrollTop/(h.scrollHeight-h.clientHeight||1);
+  prog.style.transform=`scaleX(${p})`;
+},{passive:true});
+
+/* ---- reveal on scroll ---- */
+const io=new IntersectionObserver(es=>{
+  es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}});
+},{threshold:.12});
+function revealScan(){document.querySelectorAll('.rv:not(.in)').forEach(el=>io.observe(el))}
+revealScan();
+
+/* ---- accordion (user manual FAQ / troubleshooting) ---- */
+document.addEventListener('click',e=>{
+  const q=e.target.closest('.acc-q');
+  if(q){
+    const item=q.parentElement;
+    const body=item.querySelector('.acc-a');
+    const open=item.classList.toggle('open');
+    if(open){body.style.maxHeight=body.scrollHeight+'px'}
+    else{body.style.maxHeight='0px'}
+  }
+});
+</script>
+</body>
+</html>

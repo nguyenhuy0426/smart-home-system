@@ -26,8 +26,8 @@ bool mq7_init(adc_manager_t *adc_manager,
     }
     s_cycle_started_us = esp_timer_get_time();
     s_initialized = true;
-    ESP_LOGI(TAG, "initialized on ADC1_CH%d; raw AO acquisition enabled on "
-            "every diagnostic cycle", channel);
+    ESP_LOGI(TAG, "initialized on ADC%d_CH%d; raw AO acquisition enabled on "
+            "every diagnostic cycle", (int)adc_manager->unit_id + 1, channel);
     if (!s_calibration.valid) {
         ESP_LOGW(TAG, "MQ7 calibration is missing; CO values will not be published");
     }
@@ -73,9 +73,10 @@ sensor_status_t mq7_read(mq7_reading_t *reading)
             reading->adc_millivolts,
             &s_calibration,
             reading);
-    ESP_LOGI(TAG, "ADC1_CH%d samples=%u raw_first=%d raw_min=%d raw_max=%d "
+    ESP_LOGI(TAG, "ADC%d_CH%d samples=%u raw_first=%d raw_min=%d raw_max=%d "
             "raw_avg=%d calibrated=%d mV phase=%s calibration=%s conversion=%s",
-            s_adc_reader.channel, (unsigned)reading->adc_sample_count,
+            (int)s_adc_reader.manager->unit_id + 1, s_adc_reader.channel,
+            (unsigned)reading->adc_sample_count,
             reading->adc_raw_first, reading->adc_raw_min,
             reading->adc_raw_max, reading->adc_raw_average,
             reading->adc_millivolts, mq7_heater_phase_name(reading->phase),

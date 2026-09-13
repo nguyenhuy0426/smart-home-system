@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.example.smart_home_mobile_app.data.HomeUiState;
 import com.example.smart_home_mobile_app.data.LoadStatus;
@@ -74,6 +75,33 @@ public class RepositoryTest {
         assertEquals("Living room", gateway.writtenRawValue);
     }
 
+    @Test
+    public void cameraSaveUsesRoomPathAndServerTimestampWithoutLeakingUrlInCallback() {
+        FakeGateway gateway = new FakeGateway(null, null);
+        RoomCameraRepository repository = new RoomCameraRepository(gateway);
+        RealtimeError[] result = new RealtimeError[1];
+        repository.save("home_1", "living", "admin_1",
+                "rtsp://user:secret@cam.example/live", error -> result[0] = error);
+
+        assertNull(result[0]);
+        assertEquals("homes/home_1/roomCameras/living", gateway.writtenPath);
+        assertEquals("admin_1", gateway.writtenValue.get("updatedBy"));
+        assertEquals("rtsp://user:secret@cam.example/live",
+                gateway.writtenValue.get("rtspUrl"));
+        assertNotNull(gateway.writtenValue.get("updatedAtEpochMs"));
+    }
+
+    @Test
+    public void deletingRoomAtomicallyDeletesItsCamera() {
+        FakeGateway gateway = new FakeGateway(null, null);
+        new RoomRepository(gateway, () -> "unused")
+                .delete("home_1", "living", (id, error) -> assertNull(error));
+        assertTrue(gateway.updatedValues.containsKey("homes/home_1/rooms/living"));
+        assertTrue(gateway.updatedValues.containsKey("homes/home_1/roomCameras/living"));
+        assertNull(gateway.updatedValues.get("homes/home_1/rooms/living"));
+        assertNull(gateway.updatedValues.get("homes/home_1/roomCameras/living"));
+    }
+
     private static Map<String, Object> map(Object... keyValues) {
         LinkedHashMap<String, Object> result = new LinkedHashMap<>();
         for (int i = 0; i < keyValues.length; i += 2) {
@@ -88,6 +116,7 @@ public class RepositoryTest {
         String writtenPath;
         Map<String, Object> writtenValue;
         Object writtenRawValue;
+        Map<String, Object> updatedValues;
 
         FakeGateway(Object value, RealtimeError error) {
             this.value = value;
@@ -119,6 +148,12 @@ public class RepositoryTest {
         public void writeValue(String path, Object value, WriteCallback callback) {
             writtenPath = path;
             writtenRawValue = value;
+            callback.onComplete(error);
+        }
+
+        @Override
+        public void update(Map<String, Object> pathValues, WriteCallback callback) {
+            updatedValues = pathValues;
             callback.onComplete(error);
         }
     }

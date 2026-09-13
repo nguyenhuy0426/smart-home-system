@@ -81,6 +81,7 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
     private var localCameraStatusState by mutableStateOf("Camera off")
     private var detectedFaceState by mutableStateOf<FaceObservation?>(null)
     private var faceLabelState by mutableStateOf<String?>(null)
+    private var lastProcessedAccessEventId: String? = null
 
     private fun handleEnrollFace() {
         gatewayService?.startFaceEnrollment(1L)
@@ -108,27 +109,25 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
         }
     }
 
+    /**
+     * A node discovered by the BLE scanner cannot be provisioned from this screen.
+     *
+     * Credentials are only ever delivered through the QR flow in Rooms & Zones: the QR
+     * carries the node's Static OOB secret, which is what binds the pairing session and
+     * the sealed Wi-Fi payload to that one physical node. Provisioning by MAC address
+     * alone would mean shipping the Wi-Fi password to whatever device answered the scan.
+     */
     private fun handleProvisionBleNode(address: String) {
-        Log.i(TAG, "BLE Provision requested for address: $address")
-        val authKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        val success = gatewayService?.provisionBleNode(
-            destination = 0x0003,
-            ssid = "SmartHome_WiFi",
-            pass = "12345678",
-            gatewayIp = "192.168.16.122",
-            nodeId = "node_sensor_01",
-            roomId = "living_room",
-            authKey = authKey
-        ) ?: false
+        Log.i(TAG, "Provisioning requested from scan list; redirecting to QR flow")
         Toast.makeText(
             this,
-            if (success) "Đã gửi cấu hình Wi-Fi & Gateway tới node $address!"
-            else "Gửi gói BLE provisioning thất bại",
-            Toast.LENGTH_SHORT
+            "Hãy vào Rooms & Zones và quét mã QR trên node để ghép nối an toàn",
+            Toast.LENGTH_LONG
         ).show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         LanguageManager.init(this)
@@ -154,6 +153,15 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
         smartHomeController.onFaceEnrollRequested = {
             gatewayService?.startFaceEnrollment(1L)
         }
+        smartHomeController.onProvisionDevice = { payload, ssidChars, passChars, roomId, callback ->
+            val gwService = gatewayService
+            if (gwService == null) {
+                callback(false, "Gateway Service chưa sẵn sàng")
+            } else {
+                gwService.provisionBleNodeWithQr(payload, ssidChars, passChars, roomId, callback)
+            }
+        }
+
         localCameraController = CameraAccessController(
             this,
             frameListener = { frame -> facePipelineController?.onFrame(frame) },
@@ -253,10 +261,27 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
                 }
                 facePipelineController = controller
             }
+            smartHomeController.onCommandDispatch = { nodeId, cmd, isAction, callback ->
+                if (isAction) {
+                    val isUnlock = (cmd == com.android.smarthome.data.DeviceActions.UNLOCK || cmd == com.android.smarthome.data.DeviceActions.OPEN_DOOR || cmd.equals("UNLOCK", ignoreCase = true))
+                    bound.sendRelayControl(0x0002, isUnlock, callback)
+                } else {
+                    bound.sendKeypadCommand(0x0002, cmd, callback)
+                }
+            }
+            smartHomeController.onFetchCredentials = { callback ->
+                bound.fetchNodeCredentials("node_access_01", callback)
+            }
+            smartHomeController.onDeleteCredential = { type, index, id, pin, callback ->
+                bound.deleteNodeCredential("node_access_01", type, index, id, pin, callback)
+            }
             refreshLocalData()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            smartHomeController.onCommandDispatch = null
+            smartHomeController.onFetchCredentials = null
+            smartHomeController.onDeleteCredential = null
             gatewayService = null
             isBound = false
             gatewayStatusState = "Offline"
@@ -276,10 +301,18 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
         synchronized(service.latestAccessEvents) {
             accessEventsState.clear()
             accessEventsState.addAll(service.latestAccessEvents)
-            for (json in service.latestAccessEvents) {
-                val nodeId = json.optString("nodeId", "node_access_01")
-                val roomId = json.optString("roomId", "entrance")
-                smartHomeController.updateLocalAccessEvent(nodeId, roomId, json)
+            val newestEvent = service.latestAccessEvents.firstOrNull()
+            if (newestEvent != null) {
+                val eventId = newestEvent.optString("eventId", "")
+                if (eventId.isNotEmpty() && eventId != lastProcessedAccessEventId) {
+                    val isFirstInit = (lastProcessedAccessEventId == null)
+                    lastProcessedAccessEventId = eventId
+                    if (!isFirstInit) {
+                        val nodeId = newestEvent.optString("nodeId", "node_access_01")
+                        val roomId = newestEvent.optString("roomId", "entrance")
+                        smartHomeController.updateLocalAccessEvent(nodeId, roomId, newestEvent)
+                    }
+                }
             }
         }
         synchronized(service.latestDetections) {

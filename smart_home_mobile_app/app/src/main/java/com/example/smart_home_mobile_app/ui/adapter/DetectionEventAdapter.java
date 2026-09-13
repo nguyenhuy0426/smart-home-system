@@ -86,9 +86,9 @@ public class DetectionEventAdapter extends RecyclerView.Adapter<DetectionEventAd
 
             String typeLabel;
             if (CLASS_FALL.equals(item.className)) {
-                typeLabel = "Phát hiện té ngã";
+                typeLabel = context.getString(R.string.detection_fall);
             } else if (CLASS_HUMAN.equals(item.className)) {
-                typeLabel = "Phát hiện có người";
+                typeLabel = context.getString(R.string.detection_human);
             } else {
                 typeLabel = item.className; // className lạ: hiển thị nguyên bản
             }
@@ -98,13 +98,13 @@ public class DetectionEventAdapter extends RecyclerView.Adapter<DetectionEventAd
             String label;
             int colorRes;
             if (item.confidence >= HIGH_CONFIDENCE_THRESHOLD) {
-                label = "Khẩn cấp";
+                label = context.getString(R.string.detection_urgent);
                 colorRes = R.color.sh_danger;
             } else if (item.confidence >= MEDIUM_CONFIDENCE_THRESHOLD) {
-                label = "Cảnh báo";
+                label = context.getString(R.string.detection_warning);
                 colorRes = R.color.sh_warning;
             } else {
-                label = "Thông tin";
+                label = context.getString(R.string.detection_info);
                 colorRes = R.color.sh_info;
             }
             tvSeverity.setText(label);

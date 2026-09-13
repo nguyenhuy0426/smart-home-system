@@ -1,0 +1,13 @@
+{
+  "name": "smart-home-firebase-rules-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Realtime Database security-rules regression tests for database.rules.json",
+  "scripts": {
+    "test": "firebase emulators:exec --only database --project demo-smarthome --config ../../firebase.json \"node rules.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.0.0"
+  }
+}

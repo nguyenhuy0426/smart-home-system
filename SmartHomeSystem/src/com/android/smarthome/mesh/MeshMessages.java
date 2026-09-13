@@ -112,6 +112,30 @@ public final class MeshMessages {
         }
     }
 
+    /**
+     * The one-octet result the node returns after an OP_SET_CONFIG. The codes mirror
+     * MESH_VND_CFG_STATUS_* in the firmware's mesh_vendor_opcodes.h; keep them in sync.
+     */
+    public static final class SetConfigStatus {
+        public final int code;
+
+        public SetConfigStatus(int code) {
+            if (code < 0 || code > 0xff) throw new IllegalArgumentException("code");
+            this.code = code;
+        }
+
+        public boolean isOk() { return code == MeshVendorCodec.SET_CONFIG_STATUS_OK; }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof SetConfigStatus)) return false;
+            return code == ((SetConfigStatus) other).code;
+        }
+        @Override public int hashCode() { return Objects.hash(code); }
+        @Override public String toString() {
+            return "SetConfigStatus{0x" + Integer.toHexString(code) + "}";
+        }
+    }
+
     static void requireU32(long value, String name) {
         if (value <= 0 || value > 0xffffffffL) throw new IllegalArgumentException(name);
     }

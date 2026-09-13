@@ -1,18 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Nền -->
-    <color name="sh_bg">#1B1917</color>
-    <color name="sh_bg_soft">#25221F</color>
+    <!-- Nền: obsidian ấm, tối hơn để card nổi lên như mặt phẳng được chiếu sáng -->
+    <color name="sh_bg">#131110</color>
+    <color name="sh_bg_soft">#1C1917</color>
 
     <!-- Card -->
     <color name="sh_card">#2B2825</color>
     <color name="sh_card_alt">#332F2B</color>
     <color name="sh_card_stroke">#3A3632</color>
 
+    <!-- Mặt phẳng "được chiếu sáng": gradient đỉnh sáng -> chân tối -->
+    <color name="sh_surface_lit_top">#2F2B26</color>
+    <color name="sh_surface_lit_bottom">#1E1B19</color>
+    <color name="sh_surface_edge_light">#46403780</color>
+    <color name="sh_surface_edge_dark">#0D0B0A</color>
+    <color name="sh_hairline">#302B26</color>
+
     <!-- Accent cam đồng (giống slider / nút bật trong ảnh) -->
     <color name="sh_accent">#E3A857</color>
     <color name="sh_accent_dark">#B97F32</color>
     <color name="sh_accent_soft">#4A3B26</color>
+    <color name="sh_accent_bright">#F0C075</color>
+    <color name="sh_accent_wash">#1FE3A857</color>
 
     <!-- Trạng thái -->
     <color name="sh_success">#7CC77A</color>
@@ -24,7 +33,18 @@
     <color name="sh_text_primary">#F5F1EC</color>
     <color name="sh_text_secondary">#B9B2A9</color>
     <color name="sh_text_disabled">#726C64</color>
+    <color name="sh_text_eyebrow">#8C8378</color>
 
     <!-- Track / switch nền tắt -->
     <color name="sh_track_off">#45403A</color>
+
+    <!-- Xem trước theme (đồng bộ với AppThemeMode bên AOSP) -->
+    <color name="sh_theme_gold_a">#F59E0B</color>
+    <color name="sh_theme_gold_b">#000000</color>
+    <color name="sh_theme_obsidian_a">#6E6E73</color>
+    <color name="sh_theme_obsidian_b">#0A0A0A</color>
+    <color name="sh_theme_neon_a">#00E5FF</color>
+    <color name="sh_theme_neon_b">#12002E</color>
+    <color name="sh_theme_apple_a">#0A84FF</color>
+    <color name="sh_theme_apple_b">#F2F2F7</color>
 </resources>

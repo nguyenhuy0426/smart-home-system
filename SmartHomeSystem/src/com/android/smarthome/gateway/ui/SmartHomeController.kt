@@ -3,6 +3,7 @@ package com.android.smarthome.gateway.ui
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.android.smarthome.camera.ParsedQrPayload
 import com.android.smarthome.data.*
 import com.android.smarthome.firebase.RealtimeSubscription
 import com.android.smarthome.repository.*
@@ -36,6 +37,18 @@ class SmartHomeController(
     )
 
     var onFaceEnrollRequested: (() -> Unit)? = null
+    var onCommandDispatch: ((nodeId: String, cmd: String, isAction: Boolean,
+        callback: (Boolean, String) -> Unit) -> Unit)? = null
+    var onFetchCredentials: ((callback: (List<AccessCredentialItem>, List<AccessCredentialItem>, String?) -> Unit) -> Unit)? = null
+    var onDeleteCredential: ((type: String, index: Int, id: Int, pin: String, callback: (Boolean, String?) -> Unit) -> Unit)? = null
+    var onProvisionDevice: ((
+        payload: ParsedQrPayload,
+        ssid: CharArray,
+        password: CharArray,
+        roomId: String,
+        callback: (Boolean, String) -> Unit
+    ) -> Unit)? = null
+
 
     private val homeIdStore = HomeIdStore(context)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -131,35 +144,6 @@ class SmartHomeController(
         }
     }
 
-    private fun sendLocalNodeHttp(path: String, jsonBody: String) {
-        Thread {
-            try {
-                val urls = listOf(
-                    "http://192.168.16.120:80$path",
-                    "http://192.168.16.122:80$path",
-                    "http://127.0.0.1:8080$path"
-                )
-                for (urlStr in urls) {
-                    try {
-                        val url = java.net.URL(urlStr)
-                        val conn = url.openConnection() as java.net.HttpURLConnection
-                        conn.requestMethod = "POST"
-                        conn.connectTimeout = 1000
-                        conn.readTimeout = 1000
-                        conn.doOutput = true
-                        conn.setRequestProperty("Content-Type", "application/json")
-                        conn.outputStream.use { os ->
-                            os.write(jsonBody.toByteArray(Charsets.UTF_8))
-                        }
-                        val code = conn.responseCode
-                        conn.disconnect()
-                        if (code in 200..299) break
-                    } catch (_: Exception) {}
-                }
-            } catch (_: Exception) {}
-        }.start()
-    }
-
     fun sendCommand(nodeId: String, action: String) {
         val user = state.authUser
         val isMasterAdmin = user?.uid == "huytest_master_admin" || user?.email == "huytest@gmail.com"
@@ -179,22 +163,21 @@ class SmartHomeController(
             }
         }
 
-        if (state.previewMode && !isMasterAdmin) return message("Commands are disabled in debug UI preview")
         val homeId = state.selectedHomeId ?: "home_local"
         val role = state.homeState.snapshot?.home?.role.orEmpty()
-        if (action in ACCESS_COMMANDS && role != "access_admin" && role != "owner" && !isMasterAdmin) {
-            return message("Access commands require the access_admin role")
-        }
 
         val actionDesc = if (isUnlock) "MỞ KHÓA" else "KHÓA CHỐT"
-        message("Đã gửi lệnh $actionDesc tới $nodeId thành công!")
-
-        // Local gateway command dispatch
-        val jsonPayload = org.json.JSONObject().apply {
-            put("action", if (isUnlock) "UNLOCK" else "LOCK")
-            put("nodeId", nodeId)
-        }.toString()
-        sendLocalNodeHttp("/api/control", jsonPayload)
+        message("Đang gửi lệnh $actionDesc tới $nodeId…")
+        val dispatch = onCommandDispatch
+        if (dispatch == null) {
+            message("Gateway chưa kết nối; lệnh $actionDesc không được xác nhận")
+            return
+        }
+        dispatch(nodeId, if (isUnlock) "UNLOCK" else "LOCK", true) { success, detail ->
+            mainHandler.post {
+                message(if (success) "Node đã xác nhận $actionDesc" else "Không xác nhận $actionDesc: $detail")
+            }
+        }
 
         try {
             if (user != null && homeId != "home_local") {
@@ -202,6 +185,22 @@ class SmartHomeController(
             }
         } catch (_: Exception) {}
     }
+
+    fun provisionDevice(
+        payload: ParsedQrPayload,
+        ssid: CharArray,
+        password: CharArray,
+        roomId: String,
+        callback: (Boolean, String) -> Unit
+    ) {
+        val hook = onProvisionDevice
+        if (hook != null) {
+            hook(payload, ssid, password, roomId, callback)
+        } else {
+            callback(false, "Bộ điều khiển Mesh Provisioning chưa sẵn sàng")
+        }
+    }
+
 
     fun onKeypadKeyPress(char: Char) {
         if (state.keypadInput.length >= 24) return
@@ -261,24 +260,65 @@ class SmartHomeController(
 
         val deadline = if (enrollDuration > 0L) System.currentTimeMillis() + enrollDuration else 0L
 
-        state = state.copy(
-            keypadInput = "",
-            keypadStatus = statusDesc,
-            activeEnrollMode = enrollType,
-            enrollPrompt = if (enrollType != "NONE") statusDesc else "",
-            enrollDeadlineEpochMs = deadline
-        )
-        message(statusDesc)
+        state = state.copy(keypadInput = "", keypadStatus = "Đang gửi lệnh tới node…",
+            activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
+        message("Đang gửi lệnh '$code' tới node…")
         publish()
 
-        if (code == "*002#") {
-            onFaceEnrollRequested?.invoke()
+        val dispatch = onCommandDispatch
+        if (dispatch == null) {
+            state = state.copy(keypadStatus = "Gateway chưa kết nối; node chưa xác nhận lệnh",
+                activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
+            message(state.keypadStatus)
+            publish()
+            return
         }
+        dispatch("node_access_01", code, false) { success, detail ->
+            mainHandler.post {
+                if (success) {
+                    state = state.copy(keypadStatus = statusDesc, activeEnrollMode = enrollType,
+                        enrollPrompt = if (enrollType != "NONE") statusDesc else "",
+                        enrollDeadlineEpochMs = deadline)
+                    if (code == "*002#") onFaceEnrollRequested?.invoke()
+                    message("$statusDesc ($detail)")
+                } else {
+                    state = state.copy(keypadStatus = "Node chưa xác nhận '$code': $detail",
+                        activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
+                    message(state.keypadStatus)
+                }
+                publish()
+            }
+        }
+    }
 
-        val jsonPayload = org.json.JSONObject().apply {
-            put("cmd", code)
-        }.toString()
-        sendLocalNodeHttp("/api/keypad", jsonPayload)
+    /**
+     * The gateway service answers these two requests from its HTTP thread pool, so the
+     * result reaches us off the main thread. Compose state writes and the Toast the UI
+     * raises in the callback both require the main looper — calling them on a pool thread
+     * throws "Can't toast on a thread that has not called Looper.prepare()". Hop to the
+     * main thread here, once, exactly as the keypad dispatch above does, so every caller
+     * of these two entry points is safe.
+     */
+    fun fetchNodeCredentials(callback: (List<AccessCredentialItem>, List<AccessCredentialItem>, String?) -> Unit) {
+        val onMain: (List<AccessCredentialItem>, List<AccessCredentialItem>, String?) -> Unit =
+            { rfids, fingerprints, error -> mainHandler.post { callback(rfids, fingerprints, error) } }
+        val dispatch = onFetchCredentials
+        if (dispatch == null) {
+            onMain(emptyList(), emptyList(), "Gateway service unattached")
+            return
+        }
+        dispatch(onMain)
+    }
+
+    fun deleteNodeCredential(type: String, index: Int, id: Int, pin: String, callback: (Boolean, String?) -> Unit) {
+        val onMain: (Boolean, String?) -> Unit =
+            { success, detail -> mainHandler.post { callback(success, detail) } }
+        val dispatch = onDeleteCredential
+        if (dispatch == null) {
+            onMain(false, "Gateway service unattached")
+            return
+        }
+        dispatch(type, index, id, pin, onMain)
     }
 
     fun cancelEnrollment() {
@@ -712,8 +752,9 @@ class SmartHomeController(
         }
 
         val isEnrollResult = result == "enrolled" || result == "already_enrolled"
+        val isEnrollActive = state.activeEnrollMode != "NONE" && System.currentTimeMillis() < state.enrollDeadlineEpochMs
         state = state.copy(
-            keypadStatus = feedbackMsg ?: state.keypadStatus,
+            keypadStatus = if (isEnrollActive && !isEnrollResult) state.keypadStatus else (feedbackMsg ?: state.keypadStatus),
             commandMessage = feedbackMsg ?: state.commandMessage,
             activeEnrollMode = if (isEnrollResult) "NONE" else state.activeEnrollMode,
             enrollPrompt = if (isEnrollResult) "" else state.enrollPrompt,

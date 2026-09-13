@@ -38,7 +38,11 @@ import androidx.compose.ui.unit.sp
 import com.android.smarthome.data.*
 import com.android.smarthome.R
 import com.android.smarthome.camera.CameraAccessController
+import com.android.smarthome.camera.ParsedQrPayload
+import com.android.smarthome.camera.QrPairingCodec
+
 import com.android.smarthome.face.FaceObservation
+
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,8 +97,12 @@ fun SmartHomeApp(
     }
     BackHandler(backStack.size > 1) { backStack.removeAt(backStack.lastIndex) }
     fun open(value: Route) { backStack += value }
+    // The QR scanner needs the same camera the face pipeline uses, so it counts as a
+    // reason to keep it open even though the home screen is not on top.
+    var qrScannerOpen by remember { mutableStateOf(false) }
     val homeVisible = (route == Route.Root && tab == TopTab.HOME) || route == Route.Camera
-    LaunchedEffect(homeVisible) { localCameraController.setHomeVisible(homeVisible) }
+    val cameraNeeded = homeVisible || qrScannerOpen
+    LaunchedEffect(cameraNeeded) { localCameraController.setHomeVisible(cameraNeeded) }
 
     val snapshot = state.homeState.snapshot
     var addRoom by remember { mutableStateOf(false) }
@@ -183,7 +191,13 @@ fun SmartHomeApp(
                             )
                             Route.CreateHome -> CreateHomeScreen(controller) { backStack.removeAt(backStack.lastIndex) }
                             Route.JoinHome -> JoinHomeScreen(controller) { backStack.removeAt(backStack.lastIndex) }
-                            is Route.RoomDetail -> RoomDetailScreen(currentRoute.id, state, controller) { backStack.removeAt(backStack.lastIndex) }
+                            is Route.RoomDetail -> RoomDetailScreen(
+                                id = currentRoute.id,
+                                state = state,
+                                controller = controller,
+                                localCameraController = localCameraController,
+                                onScannerVisibleChange = { qrScannerOpen = it },
+                            ) { backStack.removeAt(backStack.lastIndex) }
                             is Route.NodeDetail -> NodeDetailsScreen(currentRoute.id, state, controller) { backStack.removeAt(backStack.lastIndex) }
                             Route.Camera -> CameraScreen(state, controller, cameraBitmap, detections, gatewayStatus, firebaseStatus) {
                                 backStack.removeAt(backStack.lastIndex)
@@ -1036,6 +1050,24 @@ private fun AccountScreen(
     var isUpdatingPhone by remember { mutableStateOf(false) }
     var phoneSuccess by remember { mutableStateOf<String?>(null) }
 
+    // Saved Access Credentials State (Fetched live from Node ESP32 NVS)
+    var rfidCredentials by remember { mutableStateOf(emptyList<AccessCredentialItem>()) }
+    var fpCredentials by remember { mutableStateOf(emptyList<AccessCredentialItem>()) }
+    var isLoadingCredentials by remember { mutableStateOf(false) }
+    var isDeletingCredential by remember { mutableStateOf(false) }
+    var credToDelete by remember { mutableStateOf<AccessCredentialItem?>(null) }
+    var pinForDelete by remember { mutableStateOf("") }
+    var pinDeleteError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        isLoadingCredentials = true
+        controller.fetchNodeCredentials { rfids, fps, _ ->
+            isLoadingCredentials = false
+            rfidCredentials = rfids
+            fpCredentials = fps
+        }
+    }
+
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -1369,6 +1401,302 @@ private fun AccountScreen(
                 }
             }
         }
+
+        // Card 3: Saved Access Credentials (NVS) - RFID & Fingerprint Management
+        item {
+            SmartCard(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(SmartHomeColors.Warning)
+                            )
+                            Column {
+                                Text(
+                                    tr("ĐỊNH DANH TRUY CẬP ĐÃ LƯU (NVS)", "SAVED ACCESS CREDENTIALS (NVS)"),
+                                    color = SmartHomeColors.Warning,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.6.sp
+                                )
+                                Text(
+                                    tr("Quản lý danh sách Thẻ RFID & Mẫu Vân Tay trên Node ESP32", "Manage RFID Cards & Fingerprints stored on ESP32 Node"),
+                                    color = SmartHomeColors.TextSecondary,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                isLoadingCredentials = true
+                                controller.fetchNodeCredentials { rfids, fps, err ->
+                                    isLoadingCredentials = false
+                                    rfidCredentials = rfids
+                                    fpCredentials = fps
+                                    if (err == null) {
+                                        Toast.makeText(context, tr("Đã đồng bộ ${rfids.size} thẻ RFID & ${fps.size} vân tay từ Node!", "Synced ${rfids.size} RFID & ${fps.size} FP from Node!"), Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, tr("Node: $err", "Node: $err"), Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            border = BorderStroke(1.dp, SmartHomeColors.Stroke)
+                        ) {
+                            if (isLoadingCredentials) {
+                                CircularProgressIndicator(Modifier.size(14.dp), color = SmartHomeColors.Accent)
+                            } else {
+                                Text("🔄 " + tr("Làm mới", "Refresh List"), fontSize = 11.sp, color = SmartHomeColors.TextPrimary)
+                            }
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // RFID Section
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SmartHomeColors.CardAlt)
+                                .border(1.dp, SmartHomeColors.Stroke, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "🏷️ " + tr("Thẻ RFID (${rfidCredentials.size})", "RFID Cards (${rfidCredentials.size})"),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = SmartHomeColors.TextPrimary
+                                )
+                                Button(
+                                    onClick = {
+                                        controller.submitKeypadCommand("*000#")
+                                        Toast.makeText(context, tr("Đã kích hoạt chế độ Đăng ký Thẻ RFID (*000#)!", "RFID enroll mode activated (*000#)!"), Toast.LENGTH_SHORT).show()
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SmartHomeColors.Accent)
+                                ) {
+                                    Text("+ " + tr("Thêm Thẻ (*000#)", "Add Card"), fontSize = 10.sp, color = SmartHomeColors.Background, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (rfidCredentials.isEmpty()) {
+                                Text(tr("Chưa có thẻ nào được lưu", "No RFID cards saved"), fontSize = 11.sp, color = SmartHomeColors.TextSecondary)
+                            } else {
+                                rfidCredentials.forEach { item ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(SmartHomeColors.Card)
+                                            .border(0.5.dp, SmartHomeColors.Stroke, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.label, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = SmartHomeColors.TextPrimary)
+                                            Text(item.detail, fontSize = 9.sp, color = SmartHomeColors.TextSecondary, fontFamily = FontFamily.Monospace)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                credToDelete = item
+                                                pinForDelete = ""
+                                                pinDeleteError = null
+                                            },
+                                            shape = RoundedCornerShape(6.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SmartHomeColors.Danger),
+                                            border = BorderStroke(1.dp, SmartHomeColors.Danger.copy(alpha = 0.5f))
+                                        ) {
+                                            Text("🗑️ " + tr("Xóa", "Delete"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Fingerprint Section
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SmartHomeColors.CardAlt)
+                                .border(1.dp, SmartHomeColors.Stroke, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "👆 " + tr("Vân Tay TZM1026 (${fpCredentials.size})", "Fingerprints (${fpCredentials.size})"),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = SmartHomeColors.TextPrimary
+                                )
+                                Button(
+                                    onClick = {
+                                        controller.submitKeypadCommand("*001#")
+                                        Toast.makeText(context, tr("Đã kích hoạt chế độ Đăng ký Vân Tay (*001#)!", "Fingerprint enroll activated (*001#)!"), Toast.LENGTH_SHORT).show()
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SmartHomeColors.Accent)
+                                ) {
+                                    Text("+ " + tr("Thêm Vân Tay (*001#)", "Add Fingerprint"), fontSize = 10.sp, color = SmartHomeColors.Background, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (fpCredentials.isEmpty()) {
+                                Text(tr("Chưa có vân tay nào được lưu", "No fingerprints saved"), fontSize = 11.sp, color = SmartHomeColors.TextSecondary)
+                            } else {
+                                fpCredentials.forEach { item ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(SmartHomeColors.Card)
+                                            .border(0.5.dp, SmartHomeColors.Stroke, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.label, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = SmartHomeColors.TextPrimary)
+                                            Text(item.detail, fontSize = 9.sp, color = SmartHomeColors.TextSecondary, fontFamily = FontFamily.Monospace)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                credToDelete = item
+                                                pinForDelete = ""
+                                                pinDeleteError = null
+                                            },
+                                            shape = RoundedCornerShape(6.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SmartHomeColors.Danger),
+                                            border = BorderStroke(1.dp, SmartHomeColors.Danger.copy(alpha = 0.5f))
+                                        ) {
+                                            Text("🗑️ " + tr("Xóa", "Delete"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    credToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { credToDelete = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("🔒", fontSize = 18.sp)
+                    Text(
+                        tr("Xác Thực Mã PIN Khóa Cửa Để Xóa", "Confirm Door PIN to Delete"),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        tr(
+                            "Bạn đang yêu cầu xóa: ${target.label}. Bắt buộc nhập đúng mã PIN bảo mật của Node để xác nhận xóa vĩnh viễn:",
+                            "You are requesting to delete: ${target.label}. Node security PIN is required to confirm deletion:"
+                        ),
+                        fontSize = 12.sp,
+                        color = SmartHomeColors.TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = pinForDelete,
+                        onValueChange = { pinForDelete = it; pinDeleteError = null },
+                        label = { Text(tr("Mã PIN Khóa Cửa (Door PIN)", "Door PIN"), fontSize = 11.sp) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    pinDeleteError?.let { err ->
+                        Text(err, color = SmartHomeColors.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (pinForDelete.isEmpty()) {
+                            pinDeleteError = tr("Vui lòng nhập mã PIN bảo mật!", "Please enter security PIN!")
+                            return@Button
+                        }
+                        isDeletingCredential = true
+                        controller.deleteNodeCredential(
+                            type = target.type,
+                            index = target.index,
+                            id = target.hardwareId,
+                            pin = pinForDelete
+                        ) { success, errorMsg ->
+                            isDeletingCredential = false
+                            if (success) {
+                                if (target.type == "RFID") {
+                                    rfidCredentials = rfidCredentials.filter { it.id != target.id }
+                                } else {
+                                    fpCredentials = fpCredentials.filter { it.id != target.id }
+                                }
+                                Toast.makeText(context, tr("Đã xóa ${target.label} thành công!", "Deleted ${target.label} successfully!"), Toast.LENGTH_LONG).show()
+                                credToDelete = null
+                            } else {
+                                pinDeleteError = errorMsg ?: tr("❌ Sai mã PIN bảo mật! Node từ chối xóa định danh.", "❌ Incorrect PIN! Node refused deletion.")
+                            }
+                        }
+                    },
+                    enabled = !isDeletingCredential,
+                    colors = ButtonDefaults.buttonColors(containerColor = SmartHomeColors.Danger),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (isDeletingCredential) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = Color.White)
+                    } else {
+                        Text(tr("Xác Nhận Xóa", "Confirm Delete"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { credToDelete = null },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(tr("Hủy bỏ", "Cancel"), fontSize = 12.sp)
+                }
+            }
+        )
     }
 }
 
@@ -1491,15 +1819,80 @@ private fun CameraScreen(
 }
 
 @Composable
-private fun RoomDetailScreen(id: String, state: SmartHomeController.State, controller: SmartHomeController, back: () -> Unit) {
+private fun RoomDetailScreen(
+    id: String,
+    state: SmartHomeController.State,
+    controller: SmartHomeController,
+    localCameraController: CameraAccessController,
+    onScannerVisibleChange: (Boolean) -> Unit,
+    back: () -> Unit
+) {
+    val context = LocalContext.current
     val snapshot = state.homeState.snapshot
     val room = snapshot?.rooms?.firstOrNull { it.roomId == id }
     val nodes = snapshot?.nodes.orEmpty().filter { it.roomId == id }
+
+    var showScannerDialog by remember { mutableStateOf(false) }
+    var scannedPayload by remember { mutableStateOf<ParsedQrPayload?>(null) }
+    var showWifiDialog by remember { mutableStateOf(false) }
+    var manualQrInput by remember { mutableStateOf("") }
+    var ssidInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var isProvisioning by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf("") }
+
+    // The camera only runs while the scanner dialog is up, so leaving the dialog also
+    // releases it back to the face-unlock pipeline.
+    DisposableEffect(showScannerDialog) {
+        onScannerVisibleChange(showScannerDialog)
+        onDispose { onScannerVisibleChange(false) }
+    }
+
+    // Wi-Fi credentials are on screen while this panel is open: block screenshots and
+    // screen recording for as long as it is, then restore the window's normal state.
+    val credentialsVisible = showWifiDialog && scannedPayload != null
+    DisposableEffect(credentialsVisible) {
+        val window = (context as? android.app.Activity)?.window
+        if (credentialsVisible) {
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    // Never let a typed password outlive the panel that collected it.
+    DisposableEffect(Unit) {
+        onDispose {
+            passwordInput = ""
+            scannedPayload?.oobSecret?.fill(0)
+        }
+    }
+
     ScreenColumn {
         BackHeader(room?.label ?: "Chi tiết phòng", back)
-        SectionTitle("Thiết bị trong phòng (${nodes.size})")
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionTitle("Thiết bị trong phòng (${nodes.size})")
+            Button(
+                onClick = {
+                    statusText = ""
+                    manualQrInput = ""
+                    showScannerDialog = true
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = SmartHomeColors.Accent),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("+ Quét QR thêm thiết bị", color = SmartHomeColors.Background, fontWeight = FontWeight.Bold)
+            }
+        }
+
         if (nodes.isEmpty()) {
-            EmptyState("Không có thiết bị nào trong phòng này")
+            EmptyState("Không có thiết bị nào trong phòng này. Nhấn '+ Quét QR thêm thiết bị' để ghép nối qua BLE Mesh.")
         } else {
             nodes.forEach { node ->
                 DeviceCard(
@@ -1511,7 +1904,167 @@ private fun RoomDetailScreen(id: String, state: SmartHomeController.State, contr
             }
         }
     }
+
+    if (showScannerDialog) {
+        AlertDialog(
+            onDismissRequest = { showScannerDialog = false },
+            title = { Text("Quét mã QR trên màn hình Node", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .size(220.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black)
+                            .border(2.dp, SmartHomeColors.Accent, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        QrCameraPreview(
+                            controller = localCameraController,
+                            onDecoded = { parsed ->
+                                scannedPayload = parsed
+                                showScannerDialog = false
+                                showWifiDialog = true
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Hướng màn hình node có mã QR vào camera của máy tính bảng",
+                        fontSize = 11.sp,
+                        color = SmartHomeColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = manualQrInput,
+                        onValueChange = { input ->
+                            manualQrInput = input
+                            val parsed = QrPairingCodec.parseQrData(input)
+                            if (parsed != null) {
+                                scannedPayload = parsed
+                                showScannerDialog = false
+                                showWifiDialog = true
+                            }
+                        },
+                        label = { Text("Hoặc dán chuỗi QR (SH1:TYPE:ID:OOB)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showScannerDialog = false }) {
+                    Text("Đóng")
+                }
+            }
+        )
+    }
+
+    if (showWifiDialog && scannedPayload != null) {
+        val payload = scannedPayload!!
+        AlertDialog(
+            onDismissRequest = { if (!isProvisioning) showWifiDialog = false },
+            title = {
+                Text(
+                    "Cấu hình Wi-Fi cho Node: ${payload.nodeId}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Loại thiết bị: " + if (payload.nodeType == "ACC") "Khóa cửa & Kiểm soát truy cập" else "Cảm biến môi trường",
+                        fontSize = 13.sp,
+                        color = SmartHomeColors.Accent,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Phòng gán: ${room?.label ?: id}",
+                        fontSize = 12.sp,
+                        color = SmartHomeColors.TextSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = ssidInput,
+                        onValueChange = { ssidInput = it },
+                        label = { Text("Tên mạng Wi-Fi (SSID)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isProvisioning,
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        label = { Text("Mật khẩu Wi-Fi") },
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        enabled = !isProvisioning,
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Bảo mật: Mật khẩu được mã hóa AES-256-GCM với khóa OOB từ mã QR. Không bao giờ gửi bản rõ.",
+                        fontSize = 11.sp,
+                        color = SmartHomeColors.TextSecondary
+                    )
+
+                    if (statusText.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            statusText,
+                            fontSize = 12.sp,
+                            color = if (statusText.contains("thành công", true)) SmartHomeColors.Accent else Color.Red,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        isProvisioning = true
+                        statusText = "Đang mã hóa cấu hình và gửi tới node qua BLE Mesh…"
+                        val ssidChars = ssidInput.toCharArray()
+                        val passChars = passwordInput.toCharArray()
+                        // The controller takes ownership of both arrays and wipes them.
+                        passwordInput = ""
+                        controller.provisionDevice(payload, ssidChars, passChars, id) { success, detail ->
+                            isProvisioning = false
+                            statusText = detail
+                            if (success) {
+                                Toast.makeText(context, "Ghép nối thành công thiết bị ${payload.nodeId}!", Toast.LENGTH_LONG).show()
+                                payload.oobSecret.fill(0)
+                                scannedPayload = null
+                                showWifiDialog = false
+                            }
+                        }
+                    },
+                    enabled = !isProvisioning && ssidInput.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SmartHomeColors.Accent)
+                ) {
+                    if (isProvisioning) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = SmartHomeColors.Background)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Cài đặt thiết bị", color = SmartHomeColors.Background, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                if (!isProvisioning) {
+                    TextButton(onClick = { showWifiDialog = false }) {
+                        Text("Hủy")
+                    }
+                }
+            }
+        )
+    }
 }
+
 
 @Composable
 private fun NodeDetailsScreen(id: String, state: SmartHomeController.State, controller: SmartHomeController, back: () -> Unit) {

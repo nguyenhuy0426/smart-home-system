@@ -1,0 +1,449 @@
+<resources>
+    <!-- English translations. Default (Vietnamese) catalog: values/strings.xml. -->
+
+    <!-- App / bottom navigation -->
+    <string name="app_name">Vibon</string>
+    <string name="tab_overview">Home</string>
+    <string name="tab_rooms">Rooms</string>
+    <string name="tab_notifications">Notifications</string>
+    <string name="tab_account">Me</string>
+
+    <!-- Facebook SDK (fixed IDs, never translate) -->
+    <string name="facebook_app_id" translatable="false">1036678002577346</string>
+    <string name="fb_login_protocol_scheme" translatable="false">fb1036678002577346</string>
+    <string name="facebook_client_token" translatable="false">718f3266aa432a581393168405ce281e</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_headline">Your Smart Home\nComfort Starts Here</string>
+    <string name="onboarding_slide_hint">Slide to unlock</string>
+    <string name="get_started_accessibility">Get started and continue to sign in</string>
+
+    <!-- Login -->
+    <string name="login_brand">Smart Home</string>
+    <string name="login_subtitle_signin">Sign in to keep managing your home</string>
+    <string name="login_subtitle_create_hint">Create a new account to get started</string>
+    <string name="login_email_hint">Email</string>
+    <string name="login_password_hint">Password</string>
+    <string name="login_action_signin">Sign in</string>
+    <string name="login_action_create">Create account</string>
+    <string name="login_action_signin_back">Back to sign in</string>
+    <string name="login_or_continue">Or continue with</string>
+    <string name="login_continue_google">Continue with Google</string>
+    <string name="login_continue_facebook">Continue with Facebook</string>
+    <string name="login_continue_github">Continue with GitHub</string>
+    <string name="login_fb_cancelled">Facebook sign-in did not complete. If you did not dismiss it yourself, this Facebook app is not open to your account yet: it must be switched to Live, or your account added as a tester.</string>
+    <string name="login_fb_failed">Facebook sign-in failed.</string>
+    <string name="login_fb_failed_reason">Facebook sign-in failed: %1$s</string>
+    <string name="login_google_unregistered">Google sign-in did not complete. If you did not dismiss the dialog yourself, this app is not registered for Google sign-in: add an Android OAuth client for this package and signing certificate SHA-1 in the Google Cloud project that owns the web client ID.</string>
+    <string name="login_google_no_account">No Google account is available on this device. Add one in Android Settings, then retry.</string>
+    <string name="login_google_failed">Google sign-in failed.</string>
+    <string name="login_google_unsupported">Google returned an unsupported credential type.</string>
+    <string name="login_google_bad_token">Received an invalid Google ID token response.</string>
+
+    <!-- Auth errors -->
+    <string name="auth_error_no_user">Firebase returned no authenticated user</string>
+    <string name="auth_error_no_registered_user">Firebase returned no registered user</string>
+    <string name="auth_error_operation_not_allowed">This sign-in method is not enabled in Firebase Authentication.</string>
+    <string name="auth_error_email_already_in_use">This email already has an account. Go back and sign in.</string>
+    <string name="auth_error_weak_password">The password does not meet Firebase security policy.</string>
+    <string name="auth_error_invalid_email">The email address is not valid.</string>
+    <string name="auth_error_account_exists_with_other_credential">This email already signs in with a different method. Sign in the original way first, then link this provider.</string>
+    <string name="auth_error_network">Could not reach Firebase. Check your network and try again.</string>
+    <string name="auth_error_generic">Firebase authentication failed</string>
+    <string name="auth_invalid_email">Enter a valid email address</string>
+    <string name="auth_password_too_short">Password must contain at least 6 characters</string>
+    <string name="google_cancelled">Google sign-in was cancelled</string>
+    <string name="google_no_account">No Google account is available on this device. Add one in Android Settings, then retry.</string>
+    <string name="google_failed">Google sign-in failed</string>
+    <string name="google_unsupported_credential">Google returned an unsupported credential type</string>
+    <string name="google_invalid_id_token">Received an invalid Google ID token response</string>
+
+    <!-- QR provisioning -->
+    <string name="qr_title">Pair a device</string>
+    <string name="qr_subtitle">Scan the node QR code to send a Wi-Fi provisioning request to the gateway.</string>
+    <string name="qr_scan_button">Scan QR code</string>
+    <string name="qr_scan_prompt">Point the camera at the node QR code</string>
+    <string name="qr_node_info_format">%1$s · %2$s</string>
+    <string name="qr_type_acc">Access control node</string>
+    <string name="qr_type_env">Environment sensor node</string>
+    <string name="qr_ssid_hint">Wi-Fi name (SSID)</string>
+    <string name="qr_password_hint">Wi-Fi password</string>
+    <string name="qr_room_hint">Room assigned to the node</string>
+    <string name="qr_submit">Send Wi-Fi request</string>
+    <string name="qr_status_waiting">Waiting for the gateway to claim the request…</string>
+    <string name="qr_status_processing">Gateway is pairing the node…</string>
+    <string name="qr_status_success">Paired successfully. The node will reboot and join Wi-Fi.</string>
+    <string name="qr_status_failed">Pairing failed: %1$s</string>
+    <string name="qr_status_timeout">Timed out waiting for the gateway.</string>
+    <string name="qr_error_invalid_qr">The QR code is not a valid node payload</string>
+    <string name="qr_error_need_scan">Scan the node QR code first</string>
+    <string name="qr_error_ssid">The Wi-Fi name must be 1-32 characters</string>
+    <string name="qr_error_password">The Wi-Fi password must be 8-63 characters</string>
+    <string name="qr_error_room">The selected room is not valid</string>
+    <string name="qr_error_no_rooms">No rooms yet. Create a room first.</string>
+    <string name="qr_error_no_home">No home is selected</string>
+    <string name="qr_error_not_signed_in">Sign in before pairing a device</string>
+
+    <!-- Account / language -->
+    <string name="account_title">Account</string>
+    <string name="account_not_signed_in">Not signed in</string>
+    <string name="account_firebase_user">Firebase user</string>
+    <string name="account_manage_homes_row_title">Manage homes</string>
+    <string name="account_manage_homes_row_subtitle">Create, join, or remove homes</string>
+    <string name="account_qr_row_title">Pair device via QR</string>
+    <string name="account_qr_row_subtitle">Scan the node QR code to provision Wi-Fi</string>
+    <string name="account_language_row_title">Language</string>
+    <string name="account_language_row_subtitle">Tiếng Việt or English</string>
+    <string name="language_picker_title">Choose language</string>
+    <string name="language_vietnamese">Tiếng Việt</string>
+    <string name="language_english">English</string>
+    <string name="account_logout">Sign out</string>
+    <string name="account_link_github">Link GitHub</string>
+    <string name="account_github_linked">GitHub is linked to this account</string>
+    <string name="account_github_link_failed">GitHub could not be linked. Your current account is still signed in.</string>
+
+    <!-- Main dashboard -->
+    <string name="main_section_rooms">Your rooms</string>
+    <string name="main_delete_room">Delete selected room</string>
+    <string name="main_empty_home_message">No homes yet. Tap the avatar to create or join one.</string>
+    <string name="main_section_sensors">Environment sensors</string>
+    <string name="main_section_doors">Door status</string>
+    <string name="main_section_devices">Devices</string>
+    <string name="main_device_count_default">0 devices</string>
+    <string name="main_device_count">%1$d devices</string>
+    <string name="main_add_device">Add device</string>
+    <string name="main_empty_room_devices">This room has no devices yet</string>
+    <string name="sensor_temperature">Temperature</string>
+    <string name="sensor_humidity">Humidity</string>
+    <string name="sensor_smoke">Smoke</string>
+    <string name="sensor_pm25">PM2.5 dust</string>
+    <string name="toast_select_room_first">Select a room first</string>
+    <string name="dialog_delete_room_title">Delete room</string>
+    <string name="dialog_delete_room_message">Delete room %1$s? This cannot be undone.</string>
+    <string name="dialog_delete_device_title">Delete device</string>
+    <string name="dialog_delete_device_message">Delete device %1$s? This cannot be undone.</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Rooms / room detail -->
+    <string name="rooms_no_home_selected">No home selected</string>
+    <string name="rooms_empty">No rooms in this home yet</string>
+    <string name="room_device_count">%1$d devices</string>
+    <string name="room_no_data">No room data</string>
+    <string name="room_watching">Watching camera</string>
+    <string name="room_no_camera">No camera in this room yet</string>
+    <string name="room_camera_tracking">Camera tracking: %1$s</string>
+    <string name="room_monitoring_badge">Monitoring</string>
+    <string name="room_section_control">Control</string>
+    <string name="room_empty_devices">No devices</string>
+    <string name="camera_name">Room camera</string>
+
+    <!-- Notifications -->
+    <string name="notifications_no_data">No notification data</string>
+    <string name="notifications_header_format">%1$s · %2$d notifications</string>
+    <string name="notifications_empty">No notifications yet</string>
+    <string name="notifications_threshold_note">Sensor alerts use the app default thresholds.</string>
+    <string name="notification_type_desc">Notification type icon</string>
+    <string name="time_unknown">Unknown time</string>
+    <string name="detection_fall">Fall detected</string>
+    <string name="detection_human">Human detected</string>
+    <string name="detection_urgent">Urgent</string>
+    <string name="detection_warning">Warning</string>
+    <string name="detection_info">Info</string>
+
+    <!-- Notifications engine (NotificationCenter.Labels) -->
+    <string name="notif_actor_unknown">Unknown operator</string>
+    <string name="notif_actor_you">You</string>
+    <string name="notif_actor_member">Member %1$s</string>
+    <string name="notif_device_fallback">device</string>
+    <string name="notif_command_title">Control %1$s</string>
+    <string name="notif_command_description">%1$s sent command %2$s • %3$s</string>
+    <string name="notif_alert_title">%1$s alert</string>
+    <string name="notif_alert_description">%1$s recorded %2$s %3$s, %4$s</string>
+    <string name="notif_threshold_low">below the %1$s %2$s threshold</string>
+    <string name="notif_threshold_high">above the %1$s %2$s threshold</string>
+    <string name="notif_action_unknown">unknown</string>
+    <string name="notif_action_toggle">on/off</string>
+    <string name="notif_action_set_mode">change mode</string>
+    <string name="notif_action_set_intensity">adjust level</string>
+    <string name="notif_action_unlock">unlock</string>
+    <string name="notif_action_open_door">open the door</string>
+    <string name="notif_action_lock">lock the door</string>
+    <string name="notif_status_unknown">Unknown status</string>
+    <string name="notif_status_pending">Pending</string>
+    <string name="notif_status_accepted">Accepted</string>
+    <string name="notif_status_completed">Completed</string>
+    <string name="notif_status_rejected">Rejected</string>
+    <string name="notif_status_failed">Failed</string>
+    <string name="notif_metric_temperature">temperature</string>
+    <string name="notif_metric_humidity">humidity</string>
+    <string name="notif_metric_smoke">smoke</string>
+    <string name="notif_metric_pm25">PM2.5 dust</string>
+
+    <!-- Camera -->
+    <string name="cam_title">Camera</string>
+    <string name="cam_live_badge">LIVE</string>
+    <string name="cam_preview_name">Living room camera</string>
+    <string name="cam_section_ai">AI detection</string>
+    <string name="cam_fall_on">Fall detection: ON</string>
+    <string name="cam_fall_off">Fall detection: OFF</string>
+    <string name="cam_human_toggle">Detect people in frame</string>
+    <string name="cam_human_on">Human detection: ON</string>
+    <string name="cam_human_off">Human detection: OFF</string>
+    <string name="cam_section_history">Detection history</string>
+    <string name="cam_clear_history">Clear history</string>
+    <string name="cam_error_offline">No network connection</string>
+    <string name="cam_error_connection">Could not connect to the camera</string>
+    <string name="cam_error_no_video">The camera returned no video</string>
+    <string name="cam_error_unsupported">This camera format is not supported yet</string>
+    <string name="cam_error_generic">Could not play the camera</string>
+
+    <!-- Manage homes -->
+    <string name="manage_homes_title">Manage homes</string>
+    <string name="manage_create_home_button">Create home</string>
+    <string name="manage_join_home_button">Join home</string>
+    <string name="manage_create_invite_button">Create invite for selected home</string>
+    <string name="manage_delete_home_button">Delete selected home</string>
+    <string name="manage_homes_empty">No homes yet. Use an invite from an admin to join.</string>
+    <string name="manage_opening_home">Opening home %1$s…</string>
+    <string name="manage_select_home_invite">Select a home before creating an invite</string>
+    <string name="manage_invite_missing">No invite code to show</string>
+    <string name="manage_invite_clip_label">Home invite code</string>
+    <string name="manage_invite_title">Invite created</string>
+    <string name="manage_invite_message">Invite code: %1$s (valid for 7 days)</string>
+    <string name="manage_invite_ok">Got it</string>
+    <string name="manage_select_home_delete">Select a home before deleting</string>
+    <string name="manage_delete_home_title">Delete home</string>
+    <string name="manage_delete_home_message">Delete home %1$s? Only the owner can delete a home.</string>
+    <string name="manage_home_deleted">Home deleted</string>
+
+    <!-- Create home -->
+    <string name="create_home_title">Create a new home</string>
+    <string name="create_home_name_hint">Home name</string>
+    <string name="create_home_type_hint">Home type</string>
+    <string name="create_home_address_hint">Address (optional)</string>
+    <string name="create_need_name">Enter a home name</string>
+    <string name="create_default_type">Private house</string>
+    <string name="create_home_done">Home created</string>
+    <string name="create_busy">Working…</string>
+    <string name="create_submit">Create home</string>
+
+    <!-- Join home -->
+    <string name="join_home_title">Join a home</string>
+    <string name="join_home_description">Ask the home owner for an invite code. Your account must be added to the home members before any data shows up.</string>
+    <string name="join_home_code_hint">Invite code or Home ID</string>
+    <string name="join_home_error_enter_code">Enter an invite code or Home ID first</string>
+    <string name="join_home_error_invalid_code">The code may only use letters, digits, hyphens, or underscores</string>
+    <string name="join_home_checking">Checking invite code…</string>
+    <string name="join_home_joined">Joined the home</string>
+    <string name="join_home_submit">Join</string>
+
+    <!-- Node details -->
+    <string name="node_details_default_title">Node</string>
+    <string name="node_details_not_found">Node not found</string>
+    <string name="node_details_section_telemetry">Latest telemetry</string>
+    <string name="node_details_no_telemetry">No telemetry has been received</string>
+    <string name="node_details_invalid_value">Invalid value</string>
+    <string name="node_details_section_actions">Device actions</string>
+    <string name="node_details_no_actions">No actions are declared by this node descriptor</string>
+    <string name="node_details_request_action">Request %1$s</string>
+    <string name="node_details_rtdb_note">This only creates a command request on the Realtime Database; it never unlocks a door directly. The gateway must authorize it.</string>
+    <string name="node_details_type_format">Type: %1$s</string>
+    <string name="node_details_room_format">Room: %1$s</string>
+    <string name="node_details_schema_format">Schema: %1$s</string>
+    <string name="node_details_status_format">Status: %1$s</string>
+    <string name="node_details_readings_format">Readings: %1$d</string>
+    <string name="node_details_metric_format">%1$s · %2$s | Value: %3$s</string>
+
+    <!-- Adapters: sensor / device / door / home list -->
+    <string name="sensor_no_data">No data</string>
+    <string name="sensor_error">Sensor error</string>
+    <string name="sensor_normal">Normal</string>
+    <string name="device_on">On</string>
+    <string name="device_off">Off</string>
+    <string name="device_delete_accessibility">Delete device</string>
+    <string name="door_locked">Locked</string>
+    <string name="door_unlocked">Unlocked</string>
+    <string name="door_offline_suffix"> • Offline</string>
+    <string name="door_connecting">Connecting</string>
+    <string name="door_offline">Offline</string>
+    <string name="door_fingerprint_unknown">Fingerprint: —</string>
+    <string name="door_fingerprint_ok">Fingerprint: OK</string>
+    <string name="door_fingerprint_error">Fingerprint: Error</string>
+    <string name="door_card_unknown">Card: —</string>
+    <string name="door_card_ok">Card: OK</string>
+    <string name="door_card_error">Card: Error</string>
+    <string name="home_current_hint">Current home</string>
+    <string name="home_open_hint">Tap to open this home</string>
+    <string name="home_status_selected">Selected</string>
+    <string name="home_status_open">Open</string>
+    <string name="room_photo_content_desc">Room photo</string>
+
+    <!-- Add device / add room dialogs -->
+    <string name="dialog_add_device_title">Add device</string>
+    <string name="dialog_add_device_room">Room</string>
+    <string name="dialog_add_device_type">Device type</string>
+    <string name="dialog_add_device_name_hint">Device name</string>
+    <string name="dialog_add_device_save">Save device</string>
+    <string name="dialog_add_device_error_need_room">Create a room before adding a device</string>
+    <string name="dialog_add_device_error_need_name">Enter a device name</string>
+    <string name="device_type_light">Light</string>
+    <string name="device_type_fan">Fan</string>
+    <string name="device_type_air_conditioner">Air conditioner</string>
+    <string name="device_type_door_lock">Door lock (fingerprint/card)</string>
+    <string name="device_type_sensor_temperature">Temperature sensor</string>
+    <string name="device_type_sensor_humidity">Humidity sensor</string>
+    <string name="device_type_sensor_smoke">Smoke sensor</string>
+    <string name="device_type_sensor_pm25">PM2.5 dust sensor</string>
+    <string name="device_type_camera">Camera</string>
+    <string name="dialog_add_room_title">Add a new room</string>
+    <string name="dialog_add_room_name_hint">Room name (e.g. Bedroom)</string>
+    <string name="dialog_add_room_error_empty">Room name cannot be empty</string>
+    <string name="dialog_add_room_submit">Add room</string>
+
+    <!-- Repositories -->
+    <string name="repo_need_signin_create_home">Sign in before creating a home</string>
+    <string name="repo_home_name_required">The home name cannot be empty</string>
+    <string name="repo_need_signin_create_invite">Sign in before creating an invite</string>
+    <string name="repo_no_home_selected_invite">Select a home to create an invite</string>
+    <string name="repo_home_unreadable">The home does not exist or the account cannot read it</string>
+    <string name="repo_need_signin_join">Sign in before joining a home</string>
+    <string name="repo_invite_required">The invite code cannot be empty</string>
+    <string name="repo_invite_not_found">Invite code not found</string>
+    <string name="repo_invite_expired">The invite code has expired</string>
+    <string name="repo_need_signin_delete">Sign in before deleting a home</string>
+    <string name="repo_no_home_selected_delete">Select a home to delete</string>
+    <string name="repo_not_home_owner">Only the home owner can delete this home</string>
+    <string name="repo_db_write_failed">Could not write to the Realtime Database</string>
+    <string name="repo_rtdb_not_ready">Realtime Database is not ready</string>
+    <string name="repo_offline_message">Offline; showing the last Firebase snapshot when available</string>
+    <string name="repo_not_member_format">This account is not a member of home %1$s</string>
+    <string name="repo_home_empty">This home has no node data yet</string>
+
+    <!-- SmartHomeAppController: command and status messages -->
+    <string name="ctrl_firebase_not_ready">Firebase is not ready. Check the project/API key configuration.</string>
+    <string name="ctrl_google_not_configured">Google sign-in is not configured. Set GOOGLE_WEB_CLIENT_ID in gradle.properties (see CONFIG_REQUIRED.md).</string>
+    <string name="ctrl_fb_no_token">Facebook did not return a valid access token.</string>
+    <string name="ctrl_press_avatar">Tap the avatar to create or join a home</string>
+    <string name="ctrl_access_requires_admin">Access commands require the access_admin role</string>
+    <string name="ctrl_submitting">Submitting request…</string>
+    <string name="ctrl_command_submitted_format">Command request %1$s submitted for gateway authorization</string>
+    <string name="ctrl_need_signin_create_room">Sign in before creating a room</string>
+    <string name="ctrl_no_home_create_room">Select a Home ID before creating a room</string>
+    <string name="ctrl_no_read_permission_create_room">Cannot create a room because this account cannot read home %1$s</string>
+    <string name="ctrl_need_admin_create_room">This account needs the device_admin role to create a room</string>
+    <string name="ctrl_firebase_not_ready_create_room">Firebase is not ready, so rooms cannot be created yet</string>
+    <string name="ctrl_creating_room">Creating room…</string>
+    <string name="ctrl_room_created_format">Room %1$s created</string>
+    <string name="ctrl_room_create_failed_format">Could not create the room: %1$s</string>
+    <string name="ctrl_no_room_selected">No room selected to delete</string>
+    <string name="ctrl_room_not_loaded">The room does not exist or has not loaded yet</string>
+    <string name="ctrl_delete_devices_first">Delete the devices in the room before deleting the room</string>
+    <string name="ctrl_firebase_not_ready_delete_room">Firebase is not ready, so rooms cannot be deleted yet</string>
+    <string name="ctrl_deleting_room">Deleting room…</string>
+    <string name="ctrl_room_deleted_format">Room %1$s deleted</string>
+    <string name="ctrl_room_delete_failed_format">Could not delete the room: %1$s</string>
+    <string name="ctrl_firebase_not_ready_add_device">Firebase is not ready, so devices cannot be added yet</string>
+    <string name="ctrl_adding_device">Adding device…</string>
+    <string name="ctrl_device_added_format">Device %1$s added</string>
+    <string name="ctrl_device_add_failed_format">Could not add the device: %1$s</string>
+    <string name="ctrl_firebase_not_ready_delete_device">Firebase is not ready, so devices cannot be deleted yet</string>
+    <string name="ctrl_deleting_device">Deleting device…</string>
+    <string name="ctrl_device_deleted_format">Device %1$s deleted</string>
+    <string name="ctrl_device_delete_failed_format">Could not delete the device: %1$s</string>
+    <string name="ctrl_saving_camera">Saving camera configuration…</string>
+    <string name="ctrl_camera_saved">Camera configuration saved</string>
+    <string name="ctrl_camera_save_failed">Could not save the camera configuration</string>
+    <string name="ctrl_removing_camera">Removing camera configuration…</string>
+    <string name="ctrl_camera_removed">Camera configuration removed</string>
+    <string name="ctrl_camera_remove_failed">Could not remove the camera configuration</string>
+    <string name="ctrl_camera_not_configured">No camera is configured for this room</string>
+    <string name="ctrl_need_signin_camera">Sign in before configuring the camera</string>
+    <string name="ctrl_no_home_camera">Select a Home ID before configuring the camera</string>
+    <string name="ctrl_home_not_loaded_camera">Cannot configure the camera because the home has not loaded yet</string>
+    <string name="ctrl_need_admin_camera">This account needs the device_admin role to configure the camera</string>
+    <string name="ctrl_firebase_not_ready_camera">Firebase is not ready, so the camera cannot be configured yet</string>
+    <string name="ctrl_need_signin_action_format">Sign in before you can %1$s</string>
+    <string name="ctrl_no_home_action_format">Select a home before you can %1$s</string>
+    <string name="ctrl_no_read_permission_action_format">Cannot %1$s because this account cannot read home %2$s</string>
+    <string name="ctrl_need_admin_action_format">This account needs the device_admin role to %1$s</string>
+    <string name="action_verb_delete_room">delete a room</string>
+    <string name="action_verb_add_device">add a device</string>
+    <string name="action_verb_delete_device">delete a device</string>
+    <string name="ctrl_backend_not_ready">The home management backend is not ready</string>
+    <string name="ctrl_creating_home">Creating home…</string>
+    <string name="ctrl_home_create_failed_format">Could not create the home: %1$s</string>
+    <string name="ctrl_backend_no_home_id">The backend did not return a Home ID</string>
+    <string name="ctrl_home_created_format">Home %1$s created</string>
+    <string name="ctrl_creating_invite">Creating invite…</string>
+    <string name="ctrl_invite_create_failed_format">Could not create the invite: %1$s</string>
+    <string name="ctrl_invite_created">Invite created</string>
+    <string name="ctrl_invite_code_format">Invite code: %1$s</string>
+    <string name="ctrl_joining_home">Joining home…</string>
+    <string name="ctrl_join_home_failed_format">Could not join the home: %1$s</string>
+    <string name="ctrl_home_joined_format">Joined home %1$s</string>
+    <string name="ctrl_deleting_home">Deleting home…</string>
+    <string name="ctrl_home_delete_failed_format">Could not delete the home: %1$s</string>
+    <string name="ctrl_home_deleted_format">Home %1$s deleted</string>
+
+    <!-- ================= Settings ================= -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Adjust appearance, cameras, nodes, and language.</string>
+    <string name="settings_tab">Settings</string>
+
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_camera">Cameras</string>
+    <string name="settings_section_nodes">Nodes and pairing</string>
+    <string name="settings_section_language">Language</string>
+
+    <string name="settings_theme_label">Color scheme</string>
+    <string name="settings_theme_hint">Pick the color scheme used across the app.</string>
+    <string name="theme_gold_darken_liquid">Gold Darken Liquid (Luxury Gold)</string>
+    <string name="theme_obsidian_dark">Obsidian Monochrome (#0A0A0A)</string>
+    <string name="theme_neon_cyberpunk">Neon Cyberpunk (Hong Kong Night)</string>
+    <string name="theme_apple_light">Liquid Light (Apple)</string>
+
+    <string name="settings_glass_label">Glass opacity</string>
+    <string name="settings_glass_hint">Drag to set how solid the frosted cards appear.</string>
+    <string name="settings_glass_value">%1$d%%</string>
+
+    <string name="settings_rtsp_url_label">RTSP address</string>
+    <string name="settings_rtsp_port_label">Port</string>
+    <string name="settings_rtsp_auth_label">Auth key (64 hex characters, leave empty if unused)</string>
+    <string name="settings_rtsp_hint">Used by cameras in your home that stream over RTSP.</string>
+    <string name="settings_rtsp_test">Test stream</string>
+    <string name="settings_rtsp_save">Save configuration</string>
+    <string name="settings_rtsp_saved">Camera configuration saved</string>
+    <string name="settings_rtsp_invalid_url">That RTSP address is not valid. It must start with rtsp://</string>
+    <string name="settings_rtsp_invalid_port">Port must be between 1 and 65535</string>
+    <string name="settings_rtsp_invalid_auth">Auth key must be exactly 64 hex characters</string>
+    <string name="settings_rtsp_test_ok">Address is valid: %1$s port %2$d</string>
+
+    <string name="settings_nodes_count">%1$d nodes in this home</string>
+    <string name="settings_nodes_empty">No nodes yet. Scan the QR code on a device to add your first one.</string>
+    <string name="settings_nodes_no_home">Select or create a home before adding nodes.</string>
+    <string name="settings_nodes_online">Online</string>
+    <string name="settings_nodes_offline">Offline</string>
+    <string name="settings_nodes_refresh">Refresh</string>
+    <string name="settings_pair_node">Pair a node with QR</string>
+    <string name="settings_pair_node_desc">Scan the QR code printed on the device to send it Wi-Fi.</string>
+
+    <string name="settings_language_hint">Choose the language the app displays.</string>
+    <string name="language_auto">Automatic (follow system)</string>
+    <string name="settings_language_current">Currently using: %1$s</string>
+
+    <!-- ================= Camera permission ================= -->
+    <string name="camera_permission_title">Camera access needed</string>
+    <string name="camera_permission_rationale">The app uses the camera to read the QR code on a node. Nothing is saved or sent.</string>
+    <string name="camera_permission_denied">Cannot scan without camera access.</string>
+    <string name="camera_permission_blocked">Camera access is blocked. Open Settings to turn it back on.</string>
+    <string name="camera_permission_open_settings">Open settings</string>
+    <string name="camera_permission_allow">Allow</string>
+    <string name="camera_unavailable">This device has no camera, so QR codes cannot be scanned.</string>
+
+    <string name="account_settings_row">Settings</string>
+    <string name="account_settings_desc">Appearance, cameras, nodes, and language</string>
+    <string name="qr_room_help">Pick the room where the node is installed. The gateway uses it to file the node under the right room once Wi-Fi is up.</string>
+    <string name="qr_no_rooms_body">This home has no rooms yet, so the Wi-Fi request cannot be sent. Create a room first.</string>
+    <string name="qr_create_room">Create a room</string>
+</resources>

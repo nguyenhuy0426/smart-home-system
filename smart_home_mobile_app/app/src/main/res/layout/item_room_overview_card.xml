@@ -20,7 +20,7 @@
             android:id="@+id/img_room_card_photo"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Ảnh phòng"
+            android:contentDescription="@string/room_photo_content_desc"
             android:scaleType="centerCrop"
             android:src="@drawable/img_room_living" />
 

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Evaluation notes (VIỆC 5.4):
+
+    1. <certificates src="user"/> was removed. The app is a priv-app on a
+       dedicated gateway tablet, but it does make HTTPS calls (Firebase cloud
+       sync). Trusting user-installed CAs there means any CA an attacker can
+       get installed on the device (or a user installs unknowingly) can
+       impersonate the cloud backend. System CAs alone are sufficient; the
+       app never needs a user-installed CA.
+
+    2. base-config cleartextTrafficPermitted="true" is kept deliberately:
+       node addresses are DHCP-assigned at provisioning time and are learned
+       at runtime (nodeIpMap in SmartHomeGatewayService), so they cannot be
+       enumerated in a domain-config. HTTP to the nodes is unavoidable on a
+       LAN appliance; the transport-level integrity of those calls comes
+       from the HMAC-SHA256 + timestamp + nonce authentication on every
+       /api/* endpoint, not from TLS.
+
+    3. The domain-config entries below document the fixed gateway IPs and
+       remain in place so the cleartext carve-out survives if the base
+       policy is ever tightened.
+
+    4. Android.bp declares resource_dirs: ["res_smarthome"], so THIS file is
+       the one that ships. res/xml/network_security_config.xml is the
+       Gradle-only mirror; keep the two identical.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">192.168.16.120</domain>
+        <domain includeSubdomains="true">192.168.16.122</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+</network-security-config>

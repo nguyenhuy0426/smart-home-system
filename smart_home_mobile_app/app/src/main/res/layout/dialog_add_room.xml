@@ -22,7 +22,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Thêm phòng mới"
+        android:text="@string/dialog_add_room_title"
         android:textColor="@color/sh_text_primary"
         android:textSize="18sp"
         android:textStyle="bold" />
@@ -33,7 +33,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:hint="Tên phòng (ví dụ: Phòng ngủ)"
+        android:hint="@string/dialog_add_room_name_hint"
         app:boxStrokeColor="@color/sh_accent"
         app:hintTextColor="@color/sh_text_secondary">
 
@@ -51,7 +51,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Tên phòng không được để trống"
+        android:text="@string/dialog_add_room_error_empty"
         android:textColor="@color/sh_danger"
         android:textSize="13sp"
         android:visibility="gone" />
@@ -64,7 +64,7 @@
         android:backgroundTint="@color/sh_accent"
         android:paddingTop="12dp"
         android:paddingBottom="12dp"
-        android:text="Thêm phòng"
+        android:text="@string/dialog_add_room_submit"
         android:textColor="@color/sh_bg"
         android:textStyle="bold"
         app:cornerRadius="14dp" />

@@ -38,7 +38,7 @@
                 android:layout_marginStart="14dp"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
-                android:text="Tham gia nhà"
+                android:text="@string/join_home_title"
                 android:textColor="@color/sh_text_primary"
                 android:textSize="24sp" />
         </LinearLayout>
@@ -59,7 +59,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
             android:gravity="center"
-            android:text="Liên hệ chủ nhà để lấy mã mời. Tài khoản của bạn cần được thêm vào thành viên của nhà trước khi dữ liệu hiển thị."
+            android:text="@string/join_home_description"
             android:textColor="@color/sh_text_secondary"
             android:textSize="17sp" />
 
@@ -68,7 +68,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="34dp"
-            android:hint="Mã mời hoặc Home ID"
+            android:hint="@string/join_home_code_hint"
             app:boxStrokeColor="@color/sh_accent"
             app:hintTextColor="@color/sh_text_secondary">
 
@@ -96,7 +96,7 @@
             android:layout_height="54dp"
             android:layout_marginTop="24dp"
             android:backgroundTint="@color/sh_accent"
-            android:text="Tham gia"
+            android:text="@string/join_home_submit"
             android:textColor="@color/sh_bg"
             android:textStyle="bold"
             app:cornerRadius="24dp" />

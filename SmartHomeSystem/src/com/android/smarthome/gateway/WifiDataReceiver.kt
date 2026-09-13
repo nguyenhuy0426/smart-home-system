@@ -1,7 +1,6 @@
 package com.android.smarthome.gateway
 
 import android.util.Log
-import com.android.smarthome.security.OAuthBackendHandler
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -26,8 +25,8 @@ class WifiDataReceiver(
     private var running = false
 
     interface TelemetryListener {
-        fun onTelemetryReceived(nodeId: String, roomId: String, payload: String)
-        fun onAccessEventReceived(nodeId: String, roomId: String, payload: String)
+        fun onTelemetryReceived(nodeId: String, roomId: String, payload: String, nodeIp: String = "")
+        fun onAccessEventReceived(nodeId: String, roomId: String, payload: String, nodeIp: String = "")
     }
 
     companion object {
@@ -40,11 +39,7 @@ class WifiDataReceiver(
         private const val MAX_BODY_BYTES = 64 * 1024
         private val IDENTIFIER_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
-        private fun defaultIngestSecret(): String? =
-            OAuthBackendHandler.loadSecrets()
-                ?.optString("ingest_hmac_secret")
-                ?.takeIf { it.isNotBlank() }
-                ?: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        private fun defaultIngestSecret(): String? = GatewayIngestSecret.load()
     }
 
     fun start() {
@@ -157,7 +152,8 @@ class WifiDataReceiver(
                     ) 503 else 401
                     throw HttpRequestException(status, authResult.message)
                 }
-                dispatchPayload(String(bodyBytes, StandardCharsets.UTF_8))
+                val clientIp = client.inetAddress?.hostAddress.orEmpty()
+                dispatchPayload(String(bodyBytes, StandardCharsets.UTF_8), clientIp)
                 sendResponse(client, 200, "OK")
             } catch (e: HttpRequestException) {
                 sendResponse(client, e.status, e.message ?: "Bad Request")
@@ -168,7 +164,7 @@ class WifiDataReceiver(
         }
     }
 
-    private fun dispatchPayload(body: String) {
+    private fun dispatchPayload(body: String, nodeIp: String) {
         val json = JSONObject(body)
         val nodeId = json.optString("nodeId")
         val roomId = json.optString("roomId")
@@ -177,9 +173,9 @@ class WifiDataReceiver(
         }
 
         when {
-            json.has("metrics") -> listener.onTelemetryReceived(nodeId, roomId, body)
+            json.has("metrics") -> listener.onTelemetryReceived(nodeId, roomId, body, nodeIp)
             json.optString("eventType") == "access.attempt" ->
-                listener.onAccessEventReceived(nodeId, roomId, body)
+                listener.onAccessEventReceived(nodeId, roomId, body, nodeIp)
             else -> throw HttpRequestException(422, "Unsupported payload type")
         }
     }

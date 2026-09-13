@@ -1,7 +1,10 @@
 #include "display_st7789.h"
+#include "qrcodegen.h"
+#include "prov_seal.h"
 
 #include "board_pins.h"
 #include "sensor_status.h"
+
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -790,3 +793,77 @@ void display_st7789_render_sample(
     display_st7789_render_sample_with_access(sample, wifi_connected,
             provisioned, ble_mesh_ready, NULL, true, 0, 0);
 }
+
+bool display_st7789_show_qr_modules(const uint8_t *qrcode)
+{
+    if (!s_ready || qrcode == NULL) return false;
+
+    int size = qrcodegen_getSize(qrcode);
+    if (size > 33) return false;
+
+    int scale = 6;
+    int qr_px = size * scale;
+    int x0 = (DISPLAY_WIDTH_PX - qr_px) / 2;
+    int y0 = (DISPLAY_HEIGHT_PX - qr_px) / 2;
+
+    for (int band_y = 0; band_y < DISPLAY_HEIGHT_PX; band_y += DISPLAY_BAND_HEIGHT_PX) {
+        if (xSemaphoreTake(s_stripe_free, DISPLAY_DMA_WAIT_TICKS) != pdTRUE) {
+            log_draw_failure_throttled("band wait", ESP_ERR_TIMEOUT);
+            return false;
+        }
+        s_band_y = band_y;
+        s_band_height = DISPLAY_BAND_HEIGHT_PX;
+        stripe_fill(COLOR_WHITE);
+
+        /* Top header text */
+        draw_text_centered(0, DISPLAY_WIDTH_PX, 12, "SCAN QR TO PAIR", 1, COLOR_BLACK);
+
+        /* Render QR dark modules */
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
+                if (qrcodegen_getModule(qrcode, x, y)) {
+                    fill_rect(x0 + x * scale, y0 + y * scale, scale, scale, COLOR_BLACK);
+                }
+            }
+        }
+
+        /* Bottom subtext */
+        draw_text_centered(0, DISPLAY_WIDTH_PX, 218, "SMART HOME PAIRING", 1, COLOR_LIGHT_MUTED);
+
+        if (!stripe_present()) return false;
+    }
+    return true;
+}
+
+bool display_st7789_show_qr(const char *qr_text)
+{
+    if (!s_ready || qr_text == NULL) return false;
+
+    /*
+     * qr_text is the Base32 Static OOB. qrcodegen copies it into tempBuffer as
+     * raw segment data and then into qrcode as the module matrix, so after this
+     * call the task stack holds two more recoverable copies of the secret long
+     * after pairing_fsm has zeroized its own. Wipe both on every exit path, the
+     * successful one included -- the panel already has the pixels it needs.
+     */
+    uint8_t qrcode[qrcodegen_BUFFER_LEN_FOR_VERSION(3)];
+    uint8_t tempBuffer[qrcodegen_BUFFER_LEN_FOR_VERSION(3)];
+
+    bool ok = qrcodegen_encodeText(qr_text, tempBuffer, qrcode,
+                                   qrcodegen_Ecc_MEDIUM,
+                                   qrcodegen_VERSION_MIN, 3,
+                                   qrcodegen_Mask_AUTO, true);
+    if (!ok) {
+        prov_seal_zeroize(tempBuffer, sizeof(tempBuffer));
+        prov_seal_zeroize(qrcode, sizeof(qrcode));
+        ESP_LOGE(TAG, "Failed to encode QR text for ST7789");
+        return false;
+    }
+
+    bool shown = display_st7789_show_qr_modules(qrcode);
+    prov_seal_zeroize(tempBuffer, sizeof(tempBuffer));
+    prov_seal_zeroize(qrcode, sizeof(qrcode));
+    return shown;
+}
+
+

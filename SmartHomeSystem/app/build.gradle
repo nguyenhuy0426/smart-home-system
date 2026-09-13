@@ -106,7 +106,9 @@ dependencies {
     implementation files('../libs/mesh/gson-2.11.0.jar')
     implementation files('../libs/mesh/core-1.58.0.0.jar')
     implementation files('../libs/mesh/prov-1.58.0.0.jar')
+    implementation files('../libs/mesh/core-3.5.3.jar')
     implementation 'androidx.room:room-runtime:2.5.1'
+
 
     testImplementation 'junit:junit:4.13.2'
     // Local JVM tests must use a real JSONObject implementation; android.jar's

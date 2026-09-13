@@ -1,4 +1,7 @@
 {
+  "database": {
+    "rules": "database.rules.json"
+  },
   "firestore": {
     "rules": "firestore.rules"
   },
@@ -16,6 +19,9 @@
     "ui": {
       "enabled": true,
       "port": 4000
+    },
+    "database": {
+      "port": 9000
     }
   }
 }

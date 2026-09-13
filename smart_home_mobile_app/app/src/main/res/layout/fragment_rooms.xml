@@ -20,7 +20,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:text="Phòng"
+            android:text="@string/tab_rooms"
             android:textColor="@color/sh_text_primary"
             android:textSize="26sp" />
 
@@ -50,7 +50,7 @@
             android:background="@drawable/bg_card_rounded"
             android:gravity="center"
             android:padding="22dp"
-            android:text="Chưa có phòng nào trong nhà đang chọn"
+            android:text="@string/rooms_empty"
             android:textColor="@color/sh_text_secondary"
             android:textSize="13sp"
             android:visibility="gone"

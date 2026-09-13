@@ -12,6 +12,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException;
 import androidx.credentials.exceptions.GetCredentialException;
 import androidx.credentials.exceptions.NoCredentialException;
 
+import com.example.smart_home_mobile_app.R;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException;
@@ -45,35 +46,41 @@ public class GoogleCredentialSignIn {
                 new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
                     @Override
                     public void onResult(GetCredentialResponse result) {
-                        handleResponse(result, onToken, onError);
+                        handleResponse(activity, result, onToken, onError);
                     }
 
                     @Override
                     public void onError(GetCredentialException e) {
                         if (e instanceof GetCredentialCancellationException) {
-                            onError.accept("Google sign-in was cancelled");
+                            // Play Services also reports a server-side rejection of the caller
+                            // (UNREGISTERED_ON_API_CONSOLE, surfaced by GMS as "Account reauth
+                            // failed": the package name + signing SHA-1 has no matching Android
+                            // OAuth client) as a plain cancellation, so a bare "cancelled" message
+                            // hides a configuration fault the user cannot guess.
+                            onError.accept(activity.getString(R.string.login_google_unregistered));
                         } else if (e instanceof NoCredentialException) {
-                            onError.accept("No Google account is available on this device. Add one in "
-                                    + "Android Settings, then retry.");
+                            onError.accept(activity.getString(R.string.login_google_no_account));
                         } else {
-                            onError.accept(e.getMessage() != null ? e.getMessage() : "Google sign-in failed");
+                            onError.accept(e.getMessage() != null
+                                    ? e.getMessage()
+                                    : activity.getString(R.string.login_google_failed));
                         }
                     }
                 });
     }
 
-    private void handleResponse(GetCredentialResponse response,
+    private void handleResponse(Activity activity, GetCredentialResponse response,
                                 Consumer<String> onToken, Consumer<String> onError) {
         Credential credential = response.getCredential();
         if (!(credential instanceof CustomCredential)
                 || !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(credential.getType())) {
-            onError.accept("Google returned an unsupported credential type");
+            onError.accept(activity.getString(R.string.login_google_unsupported));
             return;
         }
         try {
             onToken.accept(GoogleIdTokenCredential.createFrom(((CustomCredential) credential).getData()).getIdToken());
         } catch (RuntimeException e) {
-            onError.accept("Received an invalid Google ID token response");
+            onError.accept(activity.getString(R.string.login_google_bad_token));
         }
     }
 }

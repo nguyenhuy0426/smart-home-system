@@ -38,7 +38,7 @@
                 android:layout_marginStart="14dp"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
-                android:text="Quản lý nhà"
+                android:text="@string/manage_homes_title"
                 android:textColor="@color/sh_text_primary"
                 android:textSize="24sp" />
         </LinearLayout>
@@ -55,7 +55,7 @@
                 android:layout_height="52dp"
                 android:layout_weight="1"
                 android:backgroundTint="@color/sh_card_alt"
-                android:text="Tạo nhà"
+                android:text="@string/manage_create_home_button"
                 android:textColor="@color/sh_text_primary"
                 app:cornerRadius="24dp" />
 
@@ -66,7 +66,7 @@
                 android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:backgroundTint="@color/sh_accent"
-                android:text="Tham gia nhà"
+                android:text="@string/manage_join_home_button"
                 android:textColor="@color/sh_bg"
                 app:cornerRadius="24dp" />
         </LinearLayout>
@@ -77,7 +77,7 @@
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="12dp"
-            android:text="Tạo mã mời cho nhà đang chọn"
+            android:text="@string/manage_create_invite_button"
             android:textColor="@color/sh_accent"
             app:cornerRadius="24dp"
             app:strokeColor="@color/sh_accent" />
@@ -88,7 +88,7 @@
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="10dp"
-            android:text="Xóa nhà đang chọn"
+            android:text="@string/manage_delete_home_button"
             android:textColor="@android:color/holo_red_light"
             app:cornerRadius="24dp"
             app:strokeColor="@android:color/holo_red_light" />
@@ -101,7 +101,7 @@
             android:background="@drawable/bg_card_rounded"
             android:gravity="center"
             android:padding="22dp"
-            android:text="Chưa có nhà nào. Dùng mã mời từ quản trị viên để tham gia."
+            android:text="@string/manage_homes_empty"
             android:textColor="@color/sh_text_secondary"
             android:textSize="14sp"
             android:visibility="gone"

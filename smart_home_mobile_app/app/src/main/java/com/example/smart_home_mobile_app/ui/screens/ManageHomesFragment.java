@@ -52,7 +52,8 @@ public class ManageHomesFragment extends Fragment implements SmartHomeAppControl
         RecyclerView list = view.findViewById(R.id.rv_homes);
         adapter = new HomeListAdapter(homeId -> {
             controller.selectHome(homeId);
-            Toast.makeText(requireContext(), "Đang mở nhà " + homeId, Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(),
+                    getString(R.string.manage_opening_home, homeId), Toast.LENGTH_SHORT).show();
             activity.returnToMain();
         });
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -89,7 +90,7 @@ public class ManageHomesFragment extends Fragment implements SmartHomeAppControl
     private void createInvite() {
         String homeId = controller.selectedHomeId();
         if (homeId == null || homeId.trim().isEmpty()) {
-            Toast.makeText(requireContext(), "Chọn nhà trước khi tạo mã mời", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), R.string.manage_select_home_invite, Toast.LENGTH_SHORT).show();
             return;
         }
         controller.createInvite(homeId, (code, errorMessage) -> {
@@ -98,18 +99,19 @@ public class ManageHomesFragment extends Fragment implements SmartHomeAppControl
                 return;
             }
             if (code == null || code.trim().isEmpty()) {
-                Toast.makeText(requireContext(), "Backend không trả về mã mời", Toast.LENGTH_LONG).show();
+                Toast.makeText(requireContext(), R.string.manage_invite_missing, Toast.LENGTH_LONG).show();
                 return;
             }
             ClipboardManager clipboard = (ClipboardManager) requireContext()
                     .getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("Mã mời nhà", code));
+                clipboard.setPrimaryClip(ClipData.newPlainText(
+                        getString(R.string.manage_invite_clip_label), code));
             }
             new AlertDialog.Builder(requireContext())
-                    .setTitle("Mã mời")
-                    .setMessage(code + "\n\nMã đã được sao chép. Gửi mã này cho người cần tham gia nhà.")
-                    .setPositiveButton("Đã hiểu", null)
+                    .setTitle(R.string.manage_invite_title)
+                    .setMessage(getString(R.string.manage_invite_message, code))
+                    .setPositiveButton(R.string.manage_invite_ok, null)
                     .show();
         });
     }
@@ -118,14 +120,14 @@ public class ManageHomesFragment extends Fragment implements SmartHomeAppControl
     private void confirmDeleteHome() {
         String homeId = controller.selectedHomeId();
         if (homeId == null || homeId.trim().isEmpty()) {
-            Toast.makeText(requireContext(), "Chọn nhà trước khi xóa", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), R.string.manage_select_home_delete, Toast.LENGTH_SHORT).show();
             return;
         }
         new AlertDialog.Builder(requireContext())
-                .setTitle("Xóa nhà?")
-                .setMessage("Nhà " + homeId + " sẽ bị xóa khỏi Firebase. Chỉ chủ nhà mới thực hiện được thao tác này.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Xóa", (dialog, which) -> deleteSelectedHome())
+                .setTitle(R.string.manage_delete_home_title)
+                .setMessage(getString(R.string.manage_delete_home_message, homeId))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_delete, (dialog, which) -> deleteSelectedHome())
                 .show();
     }
 
@@ -135,7 +137,7 @@ public class ManageHomesFragment extends Fragment implements SmartHomeAppControl
                 Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_LONG).show();
                 return;
             }
-            Toast.makeText(requireContext(), "Đã xóa nhà", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), R.string.manage_home_deleted, Toast.LENGTH_SHORT).show();
             render();
         });
     }

@@ -8,7 +8,8 @@
  * All pins below are the confirmed target wiring and are valid /
  * non-conflicting on the ESP32-S3.
  *
- * ESP32-S3 ADC1 mapping (datasheet): GPIO1..GPIO10 == ADC1_CH0..ADC1_CH9.
+ * ESP32-S3 ADC1 mapping: GPIO1..GPIO10 == ADC1_CH0..ADC1_CH9.
+ * ESP32-S3 ADC2 mapping: GPIO11..GPIO20 == ADC2_CH0..ADC2_CH9.
  * GPIO35 is NOT ADC-capable on the ESP32-S3.
  */
 
@@ -62,21 +63,26 @@ _Static_assert(BOARD_GP2Y1010_LED_GPIO == GPIO_NUM_4 &&
 #define BOARD_BME680_SDA_GPIO       GPIO_NUM_8
 #define BOARD_BME680_SCL_GPIO       GPIO_NUM_9
 
-/* Analog acquisition unit for the installed MQ7. */
-#define BOARD_ADC_UNIT              ADC_UNIT_1
+/* Keep the dust input on ADC1 and place MQ-7 on its requested GPIO20/ADC2.
+ * GPIO20 is also USB D+ on ESP32-S3, so the native USB/OTG connector must not
+ * be used while MQ-7 AO is attached. The board's external USB-UART bridge does
+ * not consume GPIO20. */
+#define BOARD_GP2Y1010_ADC_UNIT     ADC_UNIT_1
+#define BOARD_MQ7_ADC_UNIT          ADC_UNIT_2
 
-/* MQ-7 CO sensor analog output (AO) -> GPIO2 / ADC1_CH1.
+/* MQ-7 CO sensor analog output (AO) -> GPIO20 / ADC2_CH9.
  * The breakout exposes only VCC/GND/AO (no MCU heater control).
  * TODO_HW_CONFIRM: MQ-7 module VCC is 5 V. The AO output swing must be
  * measured on the actual breakout and, if it can exceed the ESP32-S3 ADC
  * input range, an external voltage divider must be added before trusting
  * these readings. Do not assume AO is inherently ADC-safe. */
-#define BOARD_MQ7_ADC_GPIO          GPIO_NUM_2
-#define BOARD_MQ7_ADC_CHANNEL       ADC_CHANNEL_1
+#define BOARD_MQ7_ADC_GPIO          GPIO_NUM_20
+#define BOARD_MQ7_ADC_CHANNEL       ADC_CHANNEL_9
 
-_Static_assert(BOARD_MQ7_ADC_GPIO == GPIO_NUM_2 &&
-        BOARD_MQ7_ADC_CHANNEL == ADC_CHANNEL_1,
-        "MQ7 wiring contract requires GPIO2/ADC1_CH1");
+_Static_assert(BOARD_MQ7_ADC_UNIT == ADC_UNIT_2 &&
+        BOARD_MQ7_ADC_GPIO == GPIO_NUM_20 &&
+        BOARD_MQ7_ADC_CHANNEL == ADC_CHANNEL_9,
+        "MQ7 wiring contract requires GPIO20/ADC2_CH9");
 
 /* ST7789 1.3" 240x240 SPI display on SPI2_HOST.
  * HW_CONFIRMED wiring: SDA->GPIO11, SCL->GPIO12, RES->GPIO14, DC->GPIO13,
@@ -101,16 +107,19 @@ _Static_assert(BOARD_MQ7_ADC_GPIO == GPIO_NUM_2 &&
  * Returns the ESP32-S3 ADC1 channel for a GPIO, or -1 if the pin is not
  * ADC1-capable. ESP32-S3 ADC1 covers GPIO1..GPIO10 (ADC1_CH0..CH9).
  */
-static inline int board_pins_adc1_channel_for_gpio(int gpio)
+static inline int board_pins_adc_channel_for_gpio(adc_unit_t unit, int gpio)
 {
-    if (gpio >= 1 && gpio <= 10) {
+    if (unit == ADC_UNIT_1 && gpio >= 1 && gpio <= 10) {
         return gpio - 1;
+    }
+    if (unit == ADC_UNIT_2 && gpio >= 11 && gpio <= 20) {
+        return gpio - 11;
     }
     return -1;
 }
 
-/* True when an adc_channel_t value is a real ADC1 channel on this MCU. */
-static inline bool board_pins_is_valid_adc1_channel(int channel)
+/* Both ESP32-S3 ADC units expose channels 0..9. */
+static inline bool board_pins_is_valid_adc_channel(int channel)
 {
     return channel >= ADC_CHANNEL_0 && channel <= ADC_CHANNEL_9;
 }
@@ -118,7 +127,7 @@ static inline bool board_pins_is_valid_adc1_channel(int channel)
 /* Boot-time sanity log for the analog wiring assumptions. */
 static inline void board_pins_report_conflicts(void)
 {
-    ESP_LOGI("BOARD_PINS", "active map: MQ7=GPIO%d/ADC1_CH%d "
+    ESP_LOGI("BOARD_PINS", "active map: MQ7=GPIO%d/ADC2_CH%d "
             "GP2Y1010AU0F=LED_GPIO%d/Vo_GPIO%d/ADC1_CH%d/safety_%s/bench_%s "
             "BME680=SDA%d/SCL%d ST7789=MOSI%d/SCLK%d/DC%d/RST%d/BL%d "
             "DHT22=removed",
@@ -132,7 +141,8 @@ static inline void board_pins_report_conflicts(void)
             BOARD_ST7789_DC_GPIO, BOARD_ST7789_RST_GPIO,
             BOARD_ST7789_BL_GPIO);
     ESP_LOGW("BOARD_PINS",
-            "MQ-7 AO on ADC1_CH%d (GPIO%d) is driven from a 5 V module; verify "
+            "MQ-7 AO on ADC2_CH%d (GPIO%d/USB_D+) is driven from a 5 V module; "
+            "do not use native USB concurrently; verify "
             "the real AO swing and add a divider if it exceeds the ADC input "
             "range (TODO_HW_CONFIRM).",
             BOARD_MQ7_ADC_CHANNEL, BOARD_MQ7_ADC_GPIO);
@@ -145,5 +155,9 @@ static inline void board_pins_report_conflicts(void)
                 BOARD_GP2Y1010_ADC_HARD_STOP_MV);
     }
 }
+
+/* On-board BOOT button (active low, internal pull-up). Held for
+ * PAIRING_BUTTON_HOLD_MS it opens the secure QR pairing window. */
+#define BOARD_PAIRING_BUTTON_GPIO GPIO_NUM_0
 
 #endif /* BOARD_PINS_H */

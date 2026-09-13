@@ -32,7 +32,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
         android:fontFamily="sans-serif-medium"
-        android:text="30°"
+        tools:text="30°"
         android:textColor="@color/sh_text_primary"
         android:textSize="24sp" />
 
@@ -42,7 +42,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="Nhiệt độ"
+        tools:text="Nhiệt độ"
         android:textColor="@color/sh_text_secondary"
         android:textSize="13sp" />
 
@@ -57,7 +57,7 @@
         android:paddingTop="2dp"
         android:paddingEnd="8dp"
         android:paddingBottom="2dp"
-        android:text="Bình thường"
+        tools:text="Bình thường"
         android:textColor="@color/sh_success"
         android:textSize="10sp" />
 

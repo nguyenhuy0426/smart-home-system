@@ -34,7 +34,7 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
-            android:text="Đèn thông minh"
+            tools:text="Đèn thông minh"
             android:textColor="@color/sh_text_primary"
             android:textSize="16sp" />
 
@@ -43,7 +43,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
-            android:text="Đang tắt"
+            tools:text="Đang tắt"
             android:textColor="@color/sh_text_secondary"
             android:textSize="12sp" />
     </LinearLayout>
@@ -54,7 +54,7 @@
         android:layout_height="40dp"
         android:layout_marginEnd="8dp"
         android:background="@drawable/bg_pill"
-        android:contentDescription="Xóa thiết bị"
+        android:contentDescription="@string/device_delete_accessibility"
         android:padding="9dp"
         android:src="@drawable/ic_delete"
         app:tint="@color/sh_danger"

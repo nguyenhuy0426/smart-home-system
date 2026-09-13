@@ -68,7 +68,7 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
     private View emptyHomeMessage;
     private View emptyDevicesLayout;
     private View btnAddDeviceEmpty;
-    private View btnAddDeviceHeader;
+    private View btnAddDeviceBelowList;
     private android.widget.TextView deviceCount;
 
 
@@ -92,6 +92,7 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
         emptyHomeMessage = view.findViewById(R.id.tv_home_empty_message);
         emptyDevicesLayout = view.findViewById(R.id.layout_empty_devices);
         btnAddDeviceEmpty = view.findViewById(R.id.btn_add_device_empty);
+        btnAddDeviceBelowList = view.findViewById(R.id.btn_add_device_below_list);
         deviceCount = view.findViewById(R.id.tv_device_count);
 
 
@@ -130,6 +131,7 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
         btnDeleteRoom.setOnClickListener(v -> confirmDeleteSelectedRoom());
 
         btnAddDeviceEmpty.setOnClickListener(v -> showAddDeviceDialog());
+        btnAddDeviceBelowList.setOnClickListener(v -> showAddDeviceDialog());
 
         render(controller.homeState());
     }
@@ -165,7 +167,7 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
 
     private void confirmDeleteSelectedRoom() {
         if (selectedRoomId == null || selectedRoomId.trim().isEmpty()) {
-            Toast.makeText(requireContext(), "Chọn phòng trước khi xóa", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), R.string.toast_select_room_first, Toast.LENGTH_SHORT).show();
             return;
         }
         String roomName = selectedRoomId;
@@ -177,19 +179,19 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
         }
         String roomId = selectedRoomId;
         new AlertDialog.Builder(requireContext())
-                .setTitle("Xóa phòng?")
-                .setMessage("Phòng " + roomName + " sẽ bị xóa nếu không còn thiết bị.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Xóa", (dialog, which) -> controller.deleteRoom(roomId))
+                .setTitle(R.string.dialog_delete_room_title)
+                .setMessage(getString(R.string.dialog_delete_room_message, roomName))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_delete, (dialog, which) -> controller.deleteRoom(roomId))
                 .show();
     }
 
     private void confirmDeleteDevice(NodeSummary device) {
         new AlertDialog.Builder(requireContext())
-                .setTitle("Xóa thiết bị?")
-                .setMessage("Thiết bị " + device.label + " sẽ bị xóa khỏi phòng này.")
-                .setNegativeButton("Hủy", null)
-                .setPositiveButton("Xóa", (dialog, which) ->
+                .setTitle(R.string.dialog_delete_device_title)
+                .setMessage(getString(R.string.dialog_delete_device_message, device.label))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_delete, (dialog, which) ->
                         controller.deleteDevice(device.nodeId, device.label))
                 .show();
     }
@@ -241,10 +243,13 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
                 .collect(Collectors.toList());
         deviceAdapter.submitList(controllableDevices);
         if (deviceCount != null) {
-            deviceCount.setText(controllableDevices.size() + " thiết bị");
+            deviceCount.setText(getString(R.string.main_device_count, controllableDevices.size()));
         }
         if (emptyDevicesLayout != null) {
             emptyDevicesLayout.setVisibility(controllableDevices.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (btnAddDeviceBelowList != null) {
+            btnAddDeviceBelowList.setVisibility(controllableDevices.isEmpty() ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -292,10 +297,14 @@ public class MainFragment extends Fragment implements SmartHomeAppController.Lis
         }
 
         List<SensorMetricItem> items = new ArrayList<>();
-        items.add(new SensorMetricItem("Nhiệt độ", merged.get(METRIC_TEMPERATURE), R.drawable.ic_thermometer));
-        items.add(new SensorMetricItem("Độ ẩm", merged.get(METRIC_HUMIDITY), R.drawable.ic_humidity));
-        items.add(new SensorMetricItem("Khói", merged.get(METRIC_SMOKE), R.drawable.ic_smoke));
-        items.add(new SensorMetricItem("Bụi mịn PM2.5", merged.get(METRIC_PM25), R.drawable.ic_dust));
+        items.add(new SensorMetricItem(getString(R.string.sensor_temperature),
+                merged.get(METRIC_TEMPERATURE), R.drawable.ic_thermometer));
+        items.add(new SensorMetricItem(getString(R.string.sensor_humidity),
+                merged.get(METRIC_HUMIDITY), R.drawable.ic_humidity));
+        items.add(new SensorMetricItem(getString(R.string.sensor_smoke),
+                merged.get(METRIC_SMOKE), R.drawable.ic_smoke));
+        items.add(new SensorMetricItem(getString(R.string.sensor_pm25),
+                merged.get(METRIC_PM25), R.drawable.ic_dust));
         return items;
     }
 }

@@ -10,6 +10,10 @@
 #include "mq7.h"
 #include "nvs_config.h"
 #include "wifi_manager.h"
+#include "pairing_button.h"
+#include "pairing_fsm.h"
+#include "prov_seal.h"
+
 
 #include "driver/gpio.h"
 #include "esp_http_client.h"
@@ -45,7 +49,8 @@
 static app_config_t s_config;
 static bool s_nvs_ready;
 static bool s_provisioned;
-static adc_manager_t s_adc_manager;
+static adc_manager_t s_mq7_adc_manager;
+static adc_manager_t s_gp2y_adc_manager;
 static gp2y_runtime_progress_t s_runtime_progress;
 
 static const char *reset_reason_name(esp_reset_reason_t reason)
@@ -138,15 +143,63 @@ void display_request_immediate_render(void)
     }
 }
 
+static bool s_pairing_button_ready;
+
+static bool configure_pairing_button(void)
+{
+    gpio_config_t pairing_button_config = {
+        .pin_bit_mask = 1ULL << BOARD_PAIRING_BUTTON_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    esp_err_t error = gpio_config(&pairing_button_config);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "BOOT button unavailable; QR pairing can only start automatically: %s",
+                esp_err_to_name(error));
+        return false;
+    }
+    return true;
+}
+
 static void display_task(void *context)
 {
     (void)context;
     ESP_LOGI(TAG, "display task started (event-driven low-latency refresh)");
+    pairing_button_t pairing_button;
+    pairing_button_init(&pairing_button);
 
     for (;;) {
         (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
 
+        int64_t now_ms = esp_timer_get_time() / 1000;
+
+        /* Holding BOOT for PAIRING_BUTTON_HOLD_MS opens a fresh pairing window
+         * on demand, including on an already provisioned node that has to be
+         * moved to a different network. */
+        if (s_pairing_button_ready &&
+                pairing_button_poll(&pairing_button,
+                        gpio_get_level(BOARD_PAIRING_BUTTON_GPIO) == 0, now_ms)) {
+            const char *pairing_node_id = s_config.node_id[0] != '\0'
+                    ? s_config.node_id : "NODE-ENV-01";
+            if (pairing_fsm_start(PROV_NODE_TYPE_ENV, pairing_node_id)) {
+                ESP_LOGI(TAG, "BOOT held %d s: QR pairing mode started (%d s window)",
+                        PAIRING_BUTTON_HOLD_MS / 1000, PAIRING_TIMEOUT_MS / 1000);
+            } else {
+                ESP_LOGE(TAG, "BOOT held %d s but QR pairing could not start",
+                        PAIRING_BUTTON_HOLD_MS / 1000);
+            }
+        }
+
+        pairing_fsm_tick(now_ms);
+        if (pairing_fsm_is_active()) {
+            ++s_runtime_progress.display_cycles;
+            continue;
+        }
+
         environment_raw_sensor_sample_t sample;
+
         portENTER_CRITICAL(&s_sample_lock);
         sample = s_latest_sample;
         portEXIT_CRITICAL(&s_sample_lock);
@@ -338,15 +391,20 @@ static void sample_and_publish_task(void *context)
         display_request_immediate_render();
         ++s_runtime_progress.telemetry_cycles;
         uint32_t display_latency_ms = 0;
-        adc_manager_stats_t adc_stats;
-        adc_manager_get_stats(&s_adc_manager, &adc_stats);
+        adc_manager_stats_t mq7_adc_stats;
+        adc_manager_stats_t gp2y_adc_stats;
+        adc_manager_get_stats(&s_mq7_adc_manager, &mq7_adc_stats);
+        adc_manager_get_stats(&s_gp2y_adc_manager, &gp2y_adc_stats);
         gp2y1010au0f_stats_t gp2y_stats;
         gp2y1010au0f_get_stats(&gp2y_stats);
         ESP_LOGI(TAG, "resources: task=environment_telemetry core=%d priority=%u "
                 "stack_hwm_bytes=%u watchdog=%s feeds=%u cycle_ms=%u "
                 "display_ms=%u heap_internal_free=%u heap_internal_min=%u "
-                "heap_largest=%u adc_lock=requests:%u acquired:%u timeouts:%u "
-                "max_wait_us:%u total_wait_us:%" PRIu64 " max_hold_us:%u "
+                "heap_largest=%u mq7_adc2_lock=requests:%u acquired:%u "
+                "timeouts:%u max_wait_us:%u total_wait_us:%" PRIu64 " "
+                "max_hold_us:%u gp2y_adc1_lock=requests:%u acquired:%u "
+                "timeouts:%u max_wait_us:%u total_wait_us:%" PRIu64 " "
+                "max_hold_us:%u "
                 "dust_attempts=%u cycles=%u success=%u error=%u saturated=%u "
                 "hard_stop=%u timing_error=%u arms=%u/%u disarms=%u parser=%u "
                 "gp2y_task=core:%d/prio:%u/stack:%u cycle_max_us:%u "
@@ -361,12 +419,18 @@ static void sample_and_publish_task(void *context)
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-                (unsigned)adc_stats.lock_requests,
-                (unsigned)adc_stats.lock_acquisitions,
-                (unsigned)adc_stats.lock_timeouts,
-                (unsigned)adc_stats.max_wait_us,
-                adc_stats.total_wait_us,
-                (unsigned)adc_stats.max_hold_us,
+                (unsigned)mq7_adc_stats.lock_requests,
+                (unsigned)mq7_adc_stats.lock_acquisitions,
+                (unsigned)mq7_adc_stats.lock_timeouts,
+                (unsigned)mq7_adc_stats.max_wait_us,
+                mq7_adc_stats.total_wait_us,
+                (unsigned)mq7_adc_stats.max_hold_us,
+                (unsigned)gp2y_adc_stats.lock_requests,
+                (unsigned)gp2y_adc_stats.lock_acquisitions,
+                (unsigned)gp2y_adc_stats.lock_timeouts,
+                (unsigned)gp2y_adc_stats.max_wait_us,
+                gp2y_adc_stats.total_wait_us,
+                (unsigned)gp2y_adc_stats.max_hold_us,
                 (unsigned)gp2y_stats.read_attempts,
                 (unsigned)gp2y_stats.sample_cycles,
                 (unsigned)gp2y_stats.successful_readings,
@@ -391,12 +455,12 @@ static void sample_and_publish_task(void *context)
          * telemetry state progressed, GPIO4 is inactive, and the shared ADC1
          * mutex has been acquired/released by this task. */
         gp2y1010au0f_watchdog_pause(true);
-        bool adc_quiescent = adc_manager_lock(&s_adc_manager,
+        bool adc_quiescent = adc_manager_lock(&s_gp2y_adc_manager,
                 pdMS_TO_TICKS(100));
         bool led_inactive = gp2y1010au0f_led_is_inactive();
-        if (adc_quiescent) adc_manager_unlock(&s_adc_manager);
+        if (adc_quiescent) adc_manager_unlock(&s_gp2y_adc_manager);
         if (watchdog_subscribed && adc_quiescent && led_inactive &&
-                !adc_manager_is_owned_by_current_task(&s_adc_manager)) {
+                !adc_manager_is_owned_by_current_task(&s_gp2y_adc_manager)) {
             esp_err_t feed_error = esp_task_wdt_reset();
             if (feed_error == ESP_OK) ++s_runtime_progress.watchdog_feeds;
             else ESP_LOGE(TAG, "task watchdog feed failed: %s",
@@ -425,17 +489,14 @@ void app_main(void)
                 "stored calibration unavailable, local sensing continues");
     }
     s_provisioned = s_nvs_ready && nvs_config_load(&s_config);
+    s_pairing_button_ready = configure_pairing_button();
     if (!s_provisioned) {
-        ESP_LOGI(TAG, "NVS unprovisioned; applying default home network config for auto-telemetry");
-        strncpy(s_config.wifi_ssid, "Minh Chau", sizeof(s_config.wifi_ssid) - 1);
-        strncpy(s_config.wifi_pass, "bella2014", sizeof(s_config.wifi_pass) - 1);
-        strncpy(s_config.gateway_ip, "192.168.16.122", sizeof(s_config.gateway_ip) - 1);
-        strncpy(s_config.node_id, "node_sensor_01", sizeof(s_config.node_id) - 1);
-        strncpy(s_config.room_id, "living_room", sizeof(s_config.room_id) - 1);
-        strncpy(s_config.auth_key, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", sizeof(s_config.auth_key) - 1);
-        s_config.provisioned = 1;
-        s_provisioned = true;
+        /* Pairing cannot start here: ble_mesh_handler_init() has not run, so
+         * the callbacks that render the QR and install the Static OOB are not
+         * registered yet. It is started right after the stack comes up. */
+        ESP_LOGI(TAG, "NVS unprovisioned; secure QR pairing starts once BLE Mesh is up");
     }
+
 
     sensor_calibration_config_t stored_calibration;
     (void)nvs_config_load_sensor_calibration(&stored_calibration);
@@ -456,22 +517,25 @@ void app_main(void)
     if (!gp2y_boot_safe) {
         ESP_LOGE(TAG, "GP2Y1010AU0F LED could not be forced inactive");
     }
-    if (adc_manager_create(&s_adc_manager, BOARD_ADC_UNIT)) {
-        /* Validate ADC-capable channels before any analog read is attempted. */
-        if (board_pins_is_valid_adc1_channel(BOARD_MQ7_ADC_CHANNEL) &&
-                board_pins_adc1_channel_for_gpio(BOARD_MQ7_ADC_GPIO) ==
-                BOARD_MQ7_ADC_CHANNEL) {
-            (void)mq7_init(&s_adc_manager, BOARD_MQ7_ADC_CHANNEL,
+    if (adc_manager_create(&s_mq7_adc_manager, BOARD_MQ7_ADC_UNIT)) {
+        if (board_pins_is_valid_adc_channel(BOARD_MQ7_ADC_CHANNEL) &&
+                board_pins_adc_channel_for_gpio(BOARD_MQ7_ADC_UNIT,
+                        BOARD_MQ7_ADC_GPIO) == BOARD_MQ7_ADC_CHANNEL) {
+            (void)mq7_init(&s_mq7_adc_manager, BOARD_MQ7_ADC_CHANNEL,
                     &mq7_calibration);
         } else {
-            ESP_LOGE(TAG, "MQ7 GPIO%d/ADC1_CH%d mapping is invalid; sensor disabled",
+            ESP_LOGE(TAG, "MQ7 GPIO%d/ADC2_CH%d mapping is invalid; sensor disabled",
                     BOARD_MQ7_ADC_GPIO, BOARD_MQ7_ADC_CHANNEL);
         }
-        if (board_pins_is_valid_adc1_channel(BOARD_GP2Y1010_ADC_CHANNEL) &&
-                board_pins_adc1_channel_for_gpio(BOARD_GP2Y1010_ADC_GPIO) ==
-                        BOARD_GP2Y1010_ADC_CHANNEL) {
+    } else {
+        ESP_LOGE(TAG, "ADC2 manager creation failed; MQ7 disabled");
+    }
+    if (adc_manager_create(&s_gp2y_adc_manager, BOARD_GP2Y1010_ADC_UNIT)) {
+        if (board_pins_is_valid_adc_channel(BOARD_GP2Y1010_ADC_CHANNEL) &&
+                board_pins_adc_channel_for_gpio(BOARD_GP2Y1010_ADC_UNIT,
+                        BOARD_GP2Y1010_ADC_GPIO) == BOARD_GP2Y1010_ADC_CHANNEL) {
             if (!gp2y1010au0f_configure_direct_bench(
-                    BOARD_GP2Y1010_ADC_GPIO, &s_adc_manager,
+                    BOARD_GP2Y1010_ADC_GPIO, &s_gp2y_adc_manager,
                     BOARD_GP2Y1010_ADC_CHANNEL,
                     BOARD_GP2Y1010_DIRECT_BENCH_MODE, s_nvs_ready,
                     stored_gp2y_voc_valid, stored_gp2y_voc_mv)) {
@@ -484,10 +548,19 @@ void app_main(void)
                     BOARD_GP2Y1010_ADC_CHANNEL);
         }
     } else {
-        ESP_LOGE(TAG, "ADC1 manager creation failed; MQ7 disabled; "
-                "GP2Y1010AU0F remains LED-inactive and unsampled");
+        ESP_LOGE(TAG, "ADC1 manager creation failed; GP2Y1010AU0F remains "
+                "LED-inactive and unsampled");
     }
-    (void)bme680_i2c_init(BOARD_BME680_SDA_GPIO, BOARD_BME680_SCL_GPIO);
+    bool bme680_ready = false;
+    for (unsigned attempt = 1; attempt <= 3 && !bme680_ready; ++attempt) {
+        bme680_ready = bme680_i2c_init(
+                BOARD_BME680_SDA_GPIO, BOARD_BME680_SCL_GPIO);
+        if (!bme680_ready && attempt < 3) {
+            ESP_LOGW(TAG, "BME680 initialization attempt=%u/3 failed; retrying",
+                    attempt);
+            vTaskDelay(pdMS_TO_TICKS(250));
+        }
+    }
 
     if (!display_st7789_init()) {
         ESP_LOGW(TAG, "ST7789 display unavailable; continuing without local display");
@@ -527,7 +600,7 @@ void app_main(void)
     if (s_nvs_ready) {
         ESP_LOGI(TAG, "Enabling BLE Mesh alongside local sensing (provisioned=%d)",
                 s_provisioned);
-        ble_mesh_handler_init();
+        ble_mesh_handler_init(s_provisioned);
         bool mesh_ready = false;
         for (unsigned attempt = 0; attempt < 5 && !mesh_ready; ++attempt) {
             for (unsigned wait_step = 0; wait_step < 20; ++wait_step) {
@@ -540,7 +613,7 @@ void app_main(void)
             if (!mesh_ready && attempt + 1 < 5) {
                 ESP_LOGW(TAG, "BLE Mesh readiness attempt=%u/5 failed; retrying",
                         attempt + 1);
-                ble_mesh_handler_init();
+                ble_mesh_handler_init(s_provisioned);
             }
         }
         if (mesh_ready) {
@@ -549,6 +622,13 @@ void app_main(void)
              * registered. */
             if (!access_status_rx_start()) {
                 ESP_LOGW(TAG, "BLE status receiver unavailable; local sensing continues");
+            }
+            /* Callbacks are registered and the stack can advertise, so an
+             * unprovisioned node can now show its QR. */
+            if (!s_provisioned && !pairing_fsm_is_active() &&
+                    !pairing_fsm_start(PROV_NODE_TYPE_ENV, "NODE-ENV-01")) {
+                ESP_LOGE(TAG, "QR pairing could not start; hold BOOT for %d s to retry",
+                        PAIRING_BUTTON_HOLD_MS / 1000);
             }
         } else {
             ESP_LOGW(TAG, "BLE Mesh readiness timeout; status receiver remains stopped");

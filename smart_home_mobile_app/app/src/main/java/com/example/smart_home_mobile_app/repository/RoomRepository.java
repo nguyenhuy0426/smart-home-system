@@ -3,6 +3,8 @@ package com.example.smart_home_mobile_app.repository;
 import com.example.smart_home_mobile_app.firebase.RealtimeError;
 import com.example.smart_home_mobile_app.firebase.RealtimeGateway;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -49,7 +51,10 @@ public class RoomRepository {
     public void delete(String homeId, String roomId, Callback callback) {
         requireIdentifier("homeId", homeId);
         requireIdentifier("roomId", roomId);
-        gateway.writeValue("homes/" + homeId + "/rooms/" + roomId, null,
+        Map<String, Object> updates = new LinkedHashMap<>();
+        updates.put("homes/" + homeId + "/rooms/" + roomId, null);
+        updates.put("homes/" + homeId + "/roomCameras/" + roomId, null);
+        gateway.update(updates,
                 error -> callback.onResult(error == null ? roomId : null, error));
     }
 

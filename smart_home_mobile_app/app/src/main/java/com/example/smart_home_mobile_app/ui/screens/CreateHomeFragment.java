@@ -47,17 +47,18 @@ public class CreateHomeFragment extends Fragment {
         String type = text(typeInput);
         String address = text(addressInput);
         if (name.isEmpty()) {
-            showError("Nhập tên nhà trước");
+            showError(getString(R.string.create_need_name));
             return;
         }
         setBusy(true);
-        controller.createHome(name, type.isEmpty() ? "Nhà riêng" : type, address, (homeId, errorMessage) -> {
+        controller.createHome(name, type.isEmpty()
+                        ? getString(R.string.create_default_type) : type, address, (homeId, errorMessage) -> {
             setBusy(false);
             if (errorMessage != null) {
                 showError(errorMessage);
                 return;
             }
-            Toast.makeText(requireContext(), "Đã tạo nhà", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), R.string.create_home_done, Toast.LENGTH_SHORT).show();
             activity.returnToMain();
         });
     }
@@ -73,6 +74,6 @@ public class CreateHomeFragment extends Fragment {
 
     private void setBusy(boolean busy) {
         submit.setEnabled(!busy);
-        submit.setText(busy ? "Đang tạo..." : "Tạo nhà");
+        submit.setText(getString(busy ? R.string.create_busy : R.string.create_submit));
     }
 }

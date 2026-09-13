@@ -3,6 +3,7 @@ package com.example.smart_home_mobile_app.data;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -108,6 +109,22 @@ public class HomeSnapshotParserTest {
                 map("members", map("user_2", map("r", "member", "c", "ABC12345"))));
 
         assertEquals("home_member", snapshot.home.role);
+    }
+
+    @Test
+    public void parsesOneCameraPerExactRoomAndSkipsMalformedRecords() {
+        HomeSnapshot snapshot = HomeSnapshotParser.parse("home_1", "user_1", map(
+                "members", map("user_1", map("role", "home_member")),
+                "rooms", map("living", "Phòng khách", "bedroom", "Phòng ngủ"),
+                "roomCameras", map(
+                        "living", map("rtspUrl", "rtsp://cam.example/live",
+                                "updatedBy", "admin_1", "updatedAtEpochMs", 42L),
+                        "bedroom", map("rtspUrl", "http://wrong.example/live",
+                                "updatedBy", "admin_1", "updatedAtEpochMs", 43L))));
+
+        assertEquals(1, snapshot.roomCameras.size());
+        assertEquals("rtsp://cam.example/live", snapshot.cameraForRoom("living").rtspUrl);
+        assertNull(snapshot.cameraForRoom("bedroom"));
     }
 
     private static Map<String, Object> map(Object... keyValues) {

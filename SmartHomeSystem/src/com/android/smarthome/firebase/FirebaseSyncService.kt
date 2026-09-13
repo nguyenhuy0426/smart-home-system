@@ -126,6 +126,79 @@ class FirebaseSyncService : Service(), FirebaseSyncQueue.RealtimeDatabaseWriter 
         }
     }
 
+    /**
+     * Reads a JSON value from Realtime Database (e.g. a provision request written by the
+     * mobile app). Returns null when the path is empty, and throws on transport errors so
+     * the caller can retry on the next poll.
+     */
+    fun readJson(path: String): String? {
+        if (databaseUrl.isEmpty() || !databaseUrl.startsWith("https://")) {
+            throw IllegalStateException("A secure Firebase Database URL is required")
+        }
+        val idToken = ensureFreshSession().idToken
+        val urlString = StringBuilder(databaseUrl)
+            .append("/")
+            .append(path)
+            .append(".json")
+            .append("?auth=")
+            .append(URLEncoder.encode(idToken, StandardCharsets.UTF_8.name()))
+
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(urlString.toString()).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 5_000
+            val responseCode = conn.responseCode
+            if (responseCode == HttpURLConnection.HTTP_NO_CONTENT) return null
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw IOException("Firebase read returned HTTP $responseCode")
+            }
+            val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            return body.ifBlank { null }
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Directly writes a JSON value to Realtime Database (bypassing the durable queue) for
+     * gateway-owned control documents such as provision-request results.
+     */
+    fun putJson(path: String, jsonPayload: String) {
+        if (databaseUrl.isEmpty() || !databaseUrl.startsWith("https://")) {
+            throw IllegalStateException("A secure Firebase Database URL is required")
+        }
+        val idToken = ensureFreshSession().idToken
+        val urlString = StringBuilder(databaseUrl)
+            .append("/")
+            .append(path)
+            .append(".json")
+            .append("?auth=")
+            .append(URLEncoder.encode(idToken, StandardCharsets.UTF_8.name()))
+
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(urlString.toString()).openConnection() as HttpURLConnection
+            conn.requestMethod = "PUT"
+            conn.doOutput = true
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 5_000
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            val writer = OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8)
+            writer.write(jsonPayload)
+            writer.flush()
+            writer.close()
+            val responseCode = conn.responseCode
+            if (responseCode != HttpURLConnection.HTTP_OK &&
+                responseCode != HttpURLConnection.HTTP_NO_CONTENT) {
+                throw IOException("Firebase direct write returned HTTP $responseCode")
+            }
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     override fun write(documentPath: String, idempotencyKey: String, jsonPayload: String) {
         if (databaseUrl.isEmpty() || !databaseUrl.startsWith("https://")) {
             throw IllegalStateException("A secure Firebase Database URL is required")

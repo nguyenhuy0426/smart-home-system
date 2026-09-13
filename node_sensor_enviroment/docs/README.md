@@ -40,3 +40,37 @@ Accepted fixed commands are `GP2Y STATUS`, `GP2Y DIRECT ARM`,
 
 See `SENSOR_CALIBRATION.md` and `../watch_dog/RUNTIME_DEBUG_REPORT.md` for the calibration contract
 and timestamped hardware evidence.
+
+## Pairing / QR contract
+
+The BOOT button (GPIO0) held for 5 s opens a 120 s QR pairing window. The ST7789 is the
+only channel that carries the Static OOB to the operator, so `pairing_fsm_start()` fails
+closed: if `display_st7789_show_qr()` returns false the FSM aborts **before** enabling the
+provisioning beacon, zeroizes the OOB, and returns to `PAIRING_STATE_IDLE`. A beacon
+advertising a secret nobody can read is never started. `qr_text` is never logged — only the
+outcome. Regression coverage lives in `test/test_pairing_flow.c`
+(`test_start_aborts_when_the_qr_cannot_be_rendered`).
+
+## Bench status (last verified on hardware: 2026-08-26)
+
+- **BME680** detected at I²C `0x77`, `chip_id=0x61`. Temperature, humidity and gas
+  resistance are valid. **Pressure is gated to `nan`**: this module reports a stable
+  ≈1754 hPa, outside the 300–1100 hPa operating range in BST-BME680-DS001, so
+  `bme680_i2c.c` rejects it rather than publishing an impossible value.
+- **MQ-7** raw ADC healthy (≈470 counts / ≈414 mV on ADC1_CH1) but
+  `calibration_missing`, so `CO=nanppm` until the calibration run is performed.
+- **GP2Y1014AU0F** stays `direct_disarmed` / `safety_verified=0` by design.
+- **ST7789** renders the pairing QR; `PAIRING_FSM: Pairing started for NODE-ENV-01 (120s window)`.
+- **BLE Mesh pairing discovery** works only with `CONFIG_BLE_MESH_PB_GATT=y`. Until
+  2026-08-26 both nodes shipped with PB-GATT off, so they advertised nothing but the
+  PB-ADV Unprovisioned Device Beacon (AD type `0x2B`), which carries no service UUID —
+  the AOSP gateway's PB-GATT-only provisioner could never match it, and the 120 s
+  pairing window always expired unseen. The node now advertises the Mesh Provisioning
+  Service `0x1827` with its real 16-byte device UUID in the service data, and the
+  gateway logs `Found BLE node: NODE-ENV-01 [3C:0F:02:D3:F2:4E]`. A `#error` guard in
+  `src/ble_mesh_handler.c` fails the build if PB-GATT is ever turned back off, because
+  `esp_ble_mesh_node_prov_enable()` silently masks unsupported bearers and still
+  returns `ESP_OK`.
+- Board identity: USB serial `usb-1a86_USB_Single_Serial_5B8E060829`. The ST7789 is
+  SPI with no read-back and prints `ready` even with no panel attached — always confirm
+  the board by the BME680 I²C probe line, never by the display line.

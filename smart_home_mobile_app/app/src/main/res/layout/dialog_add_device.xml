@@ -11,7 +11,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
-        android:text="Thêm thiết bị"
+        android:text="@string/dialog_add_device_title"
         android:textColor="@color/sh_text_primary"
         android:textSize="18sp" />
 
@@ -20,7 +20,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:text="Phòng"
+        android:text="@string/dialog_add_device_room"
         android:textColor="@color/sh_text_secondary"
         android:textSize="13sp" />
 
@@ -37,7 +37,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:text="Loại thiết bị"
+        android:text="@string/dialog_add_device_type"
         android:textColor="@color/sh_text_secondary"
         android:textSize="13sp" />
 
@@ -55,7 +55,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:hint="Tên thiết bị"
+        android:hint="@string/dialog_add_device_name_hint"
         app:boxBackgroundColor="@color/sh_card_alt"
         app:boxCornerRadiusBottomEnd="14dp"
         app:boxCornerRadiusBottomStart="14dp"
@@ -86,7 +86,7 @@
             android:gravity="center"
             android:paddingTop="12dp"
             android:paddingBottom="12dp"
-            android:text="Huỷ"
+            android:text="@string/action_cancel"
             android:textColor="@color/sh_text_primary" />
 
         <TextView
@@ -99,7 +99,7 @@
             android:gravity="center"
             android:paddingTop="12dp"
             android:paddingBottom="12dp"
-            android:text="Lưu thiết bị"
+            android:text="@string/dialog_add_device_save"
             android:textColor="@color/sh_bg" />
     </LinearLayout>
 

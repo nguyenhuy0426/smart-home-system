@@ -1,6 +1,452 @@
 <resources>
-    <string name="app_name">smart_home_mobile_app</string>
+    <!--
+      Default (and primary) language: Vietnamese.
+      English translations live in values-en/strings.xml and must stay in sync.
+    -->
+
+    <!-- App / bottom navigation -->
+    <string name="app_name">Vibon</string>
     <string name="tab_overview">Trang chủ</string>
     <string name="tab_rooms">Phòng</string>
+    <string name="tab_notifications">Thông báo</string>
     <string name="tab_account">Tôi</string>
+
+    <!-- Facebook SDK (fixed IDs, never translate) -->
+    <string name="facebook_app_id" translatable="false">1036678002577346</string>
+    <string name="fb_login_protocol_scheme" translatable="false">fb1036678002577346</string>
+    <string name="facebook_client_token" translatable="false">718f3266aa432a581393168405ce281e</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_headline">Ngôi nhà thông minh\nbắt đầu từ đây</string>
+    <string name="onboarding_slide_hint">Trượt để mở khóa</string>
+    <string name="get_started_accessibility">Bắt đầu và tiếp tục đến màn hình đăng nhập</string>
+
+    <!-- Login -->
+    <string name="login_brand">Smart Home</string>
+    <string name="login_subtitle_signin">Đăng nhập để tiếp tục quản lý ngôi nhà của bạn</string>
+    <string name="login_subtitle_create_hint">Tạo tài khoản mới để bắt đầu</string>
+    <string name="login_email_hint">Email</string>
+    <string name="login_password_hint">Mật khẩu</string>
+    <string name="login_action_signin">Đăng nhập</string>
+    <string name="login_action_create">Tạo tài khoản</string>
+    <string name="login_action_signin_back">Quay lại đăng nhập</string>
+    <string name="login_or_continue">Hoặc tiếp tục với</string>
+    <string name="login_continue_google">Tiếp tục với Google</string>
+    <string name="login_continue_facebook">Tiếp tục với Facebook</string>
+    <string name="login_continue_github">Tiếp tục với GitHub</string>
+    <string name="login_fb_cancelled">Đăng nhập Facebook chưa hoàn tất. Nếu bạn không tự huỷ, ứng dụng Facebook chưa mở cho tài khoản của bạn: cần chuyển app sang chế độ Live, hoặc thêm tài khoản của bạn làm tester.</string>
+    <string name="login_fb_failed">Đăng nhập Facebook thất bại.</string>
+    <string name="login_fb_failed_reason">Đăng nhập Facebook thất bại: %1$s</string>
+    <string name="login_google_unregistered">Đăng nhập Google chưa hoàn tất. Nếu bạn không tự đóng hộp thoại, app này chưa được đăng ký cho Google Sign-In: cần thêm một OAuth client loại Android cho đúng package và vân tay SHA-1 của chứng chỉ ký, trong Google Cloud project sở hữu web client ID.</string>
+    <string name="login_google_no_account">Máy chưa có tài khoản Google nào. Hãy thêm tài khoản trong Cài đặt Android rồi thử lại.</string>
+    <string name="login_google_failed">Đăng nhập Google thất bại.</string>
+    <string name="login_google_unsupported">Google trả về loại credential không được hỗ trợ.</string>
+    <string name="login_google_bad_token">Nhận được ID token Google không hợp lệ.</string>
+
+    <!-- Auth errors -->
+    <string name="auth_error_no_user">Firebase không trả về người dùng đã xác thực</string>
+    <string name="auth_error_no_registered_user">Firebase không trả về người dùng đã đăng ký</string>
+    <string name="auth_error_operation_not_allowed">Phương thức đăng nhập này chưa được bật trong Firebase Authentication.</string>
+    <string name="auth_error_email_already_in_use">Email này đã có tài khoản. Hãy quay lại và đăng nhập.</string>
+    <string name="auth_error_weak_password">Mật khẩu chưa đáp ứng chính sách bảo mật của Firebase.</string>
+    <string name="auth_error_invalid_email">Địa chỉ email không hợp lệ.</string>
+    <string name="auth_error_account_exists_with_other_credential">Email của tài khoản này đã được dùng với một cách đăng nhập khác. Hãy đăng nhập bằng cách cũ, rồi liên kết thêm nhà cung cấp này.</string>
+    <string name="auth_error_network">Không kết nối được Firebase. Hãy kiểm tra mạng và thử lại.</string>
+    <string name="auth_error_generic">Xác thực Firebase thất bại</string>
+    <string name="auth_invalid_email">Email không hợp lệ</string>
+    <string name="auth_password_too_short">Mật khẩu phải có ít nhất 6 ký tự</string>
+    <string name="google_cancelled">Đã huỷ đăng nhập Google</string>
+    <string name="google_no_account">Không có tài khoản Google trên thiết bị này. Hãy thêm tài khoản trong Cài đặt Android rồi thử lại.</string>
+    <string name="google_failed">Đăng nhập Google thất bại</string>
+    <string name="google_unsupported_credential">Google trả về loại thông tin xác thực không được hỗ trợ</string>
+    <string name="google_invalid_id_token">Phản hồi Google ID token không hợp lệ</string>
+
+    <!-- QR provisioning -->
+    <string name="qr_title">Ghép nối thiết bị</string>
+    <string name="qr_subtitle">Quét mã QR trên node để gửi yêu cầu cấp Wi-Fi cho gateway.</string>
+    <string name="qr_scan_button">Quét mã QR</string>
+    <string name="qr_scan_prompt">Đưa mã QR trên node vào khung</string>
+    <string name="qr_node_info_format">%1$s · %2$s</string>
+    <string name="qr_type_acc">Node điều khiển cửa</string>
+    <string name="qr_type_env">Node cảm biến môi trường</string>
+    <string name="qr_ssid_hint">Tên Wi-Fi (SSID)</string>
+    <string name="qr_password_hint">Mật khẩu Wi-Fi</string>
+    <string name="qr_room_hint">Phòng gán cho node</string>
+    <string name="qr_submit">Gửi yêu cầu cấp Wi-Fi</string>
+    <string name="qr_status_waiting">Đang chờ gateway nhận yêu cầu…</string>
+    <string name="qr_status_processing">Gateway đang ghép nối node…</string>
+    <string name="qr_status_success">Ghép nối thành công. Node sẽ khởi động lại và kết nối Wi-Fi.</string>
+    <string name="qr_status_failed">Ghép nối thất bại: %1$s</string>
+    <string name="qr_status_timeout">Hết thời gian chờ, gateway không phản hồi.</string>
+    <string name="qr_error_invalid_qr">Mã QR không đúng định dạng node</string>
+    <string name="qr_error_need_scan">Hãy quét mã QR trên node trước</string>
+    <string name="qr_error_ssid">Tên Wi-Fi phải dài 1–32 ký tự</string>
+    <string name="qr_error_password">Mật khẩu Wi-Fi phải dài 8–63 ký tự</string>
+    <string name="qr_error_room">Phòng không hợp lệ</string>
+    <string name="qr_error_no_rooms">Chưa có phòng nào. Hãy tạo phòng trước.</string>
+    <string name="qr_error_no_home">Chưa chọn nhà</string>
+    <string name="qr_error_not_signed_in">Bạn cần đăng nhập trước khi ghép nối</string>
+
+    <!-- Account / language -->
+    <string name="account_title">Tài khoản</string>
+    <string name="account_not_signed_in">Chưa đăng nhập</string>
+    <string name="account_firebase_user">Người dùng Firebase</string>
+    <string name="account_manage_homes_row_title">Quản lý nhà</string>
+    <string name="account_manage_homes_row_subtitle">Tạo, tham gia hoặc xóa nhà</string>
+    <string name="account_qr_row_title">Ghép nối thiết bị qua QR</string>
+    <string name="account_qr_row_subtitle">Quét mã QR trên node để cấp Wi-Fi</string>
+    <string name="account_language_row_title">Ngôn ngữ</string>
+    <string name="account_language_row_subtitle">Tiếng Việt hoặc English</string>
+    <string name="language_picker_title">Chọn ngôn ngữ</string>
+    <string name="language_vietnamese">Tiếng Việt</string>
+    <string name="language_english">English</string>
+    <string name="account_logout">Đăng xuất</string>
+    <string name="account_link_github">Liên kết GitHub</string>
+    <string name="account_github_linked">Đã liên kết GitHub với tài khoản này</string>
+    <string name="account_github_link_failed">Không thể liên kết GitHub. Tài khoản hiện tại vẫn được giữ nguyên.</string>
+
+    <!-- Main dashboard -->
+    <string name="main_section_rooms">Phòng của bạn</string>
+    <string name="main_delete_room">Xóa phòng đang chọn</string>
+    <string name="main_empty_home_message">Chưa có nhà nào. Nhấn avatar để tạo hoặc tham gia nhà.</string>
+    <string name="main_section_sensors">Cảm biến môi trường</string>
+    <string name="main_section_doors">Trạng thái cửa</string>
+    <string name="main_section_devices">Thiết bị</string>
+    <string name="main_device_count_default">0 thiết bị</string>
+    <string name="main_device_count">%1$d thiết bị</string>
+    <string name="main_add_device">Thêm thiết bị</string>
+    <string name="main_empty_room_devices">Phòng này chưa có thiết bị nào</string>
+    <string name="sensor_temperature">Nhiệt độ</string>
+    <string name="sensor_humidity">Độ ẩm</string>
+    <string name="sensor_smoke">Khói</string>
+    <string name="sensor_pm25">Bụi mịn PM2.5</string>
+    <string name="toast_select_room_first">Hãy chọn một phòng trước</string>
+    <string name="dialog_delete_room_title">Xóa phòng</string>
+    <string name="dialog_delete_room_message">Xóa phòng %1$s? Thao tác này không thể hoàn tác.</string>
+    <string name="dialog_delete_device_title">Xóa thiết bị</string>
+    <string name="dialog_delete_device_message">Xóa thiết bị %1$s? Thao tác này không thể hoàn tác.</string>
+    <string name="action_cancel">Huỷ</string>
+    <string name="action_delete">Xóa</string>
+
+    <!-- Rooms / room detail -->
+    <string name="rooms_no_home_selected">Chưa chọn nhà</string>
+    <string name="rooms_empty">Chưa có phòng nào trong nhà này</string>
+    <string name="room_device_count">%1$d thiết bị</string>
+    <string name="room_no_data">Không có dữ liệu phòng</string>
+    <string name="room_watching">Đang theo dõi camera</string>
+    <string name="room_no_camera">Chưa có camera trong phòng này</string>
+    <string name="room_camera_tracking">Camera đang theo dõi: %1$s</string>
+    <string name="room_monitoring_badge">Đang giám sát</string>
+    <string name="room_section_control">Điều khiển</string>
+    <string name="room_empty_devices">Chưa có thiết bị</string>
+    <string name="camera_name">Camera phòng</string>
+
+    <!-- Notifications -->
+    <string name="notifications_no_data">Không có dữ liệu thông báo</string>
+    <string name="notifications_header_format">%1$s · %2$d thông báo</string>
+    <string name="notifications_empty">Chưa có thông báo nào</string>
+    <string name="notifications_threshold_note">Cảnh báo cảm biến dựa trên ngưỡng mặc định của ứng dụng.</string>
+    <string name="notification_type_desc">Biểu tượng loại thông báo</string>
+    <string name="time_unknown">Không rõ thời gian</string>
+    <string name="detection_fall">Phát hiện té ngã</string>
+    <string name="detection_human">Phát hiện người</string>
+    <string name="detection_urgent">Khẩn cấp</string>
+    <string name="detection_warning">Cảnh báo</string>
+    <string name="detection_info">Thông tin</string>
+
+    <!-- Notifications engine (NotificationCenter.Labels) -->
+    <string name="notif_actor_unknown">Không rõ người điều khiển</string>
+    <string name="notif_actor_you">Bạn</string>
+    <string name="notif_actor_member">Thành viên %1$s</string>
+    <string name="notif_device_fallback">thiết bị</string>
+    <string name="notif_command_title">Điều khiển %1$s</string>
+    <string name="notif_command_description">%1$s đã gửi lệnh %2$s • %3$s</string>
+    <string name="notif_alert_title">Cảnh báo %1$s</string>
+    <string name="notif_alert_description">%1$s ghi nhận %2$s %3$s, %4$s</string>
+    <string name="notif_threshold_low">thấp hơn ngưỡng %1$s %2$s</string>
+    <string name="notif_threshold_high">vượt ngưỡng %1$s %2$s</string>
+    <string name="notif_action_unknown">không xác định</string>
+    <string name="notif_action_toggle">bật/tắt</string>
+    <string name="notif_action_set_mode">đổi chế độ</string>
+    <string name="notif_action_set_intensity">điều chỉnh mức</string>
+    <string name="notif_action_unlock">mở khóa</string>
+    <string name="notif_action_open_door">mở cửa</string>
+    <string name="notif_action_lock">khóa cửa</string>
+    <string name="notif_status_unknown">Không rõ trạng thái</string>
+    <string name="notif_status_pending">Đang chờ xử lý</string>
+    <string name="notif_status_accepted">Đã chấp nhận</string>
+    <string name="notif_status_completed">Đã thực hiện</string>
+    <string name="notif_status_rejected">Đã từ chối</string>
+    <string name="notif_status_failed">Thực hiện thất bại</string>
+    <string name="notif_metric_temperature">nhiệt độ</string>
+    <string name="notif_metric_humidity">độ ẩm</string>
+    <string name="notif_metric_smoke">khói</string>
+    <string name="notif_metric_pm25">bụi mịn PM2.5</string>
+
+    <!-- Camera -->
+    <string name="cam_title">Camera</string>
+    <string name="cam_live_badge">TRỰC TIẾP</string>
+    <string name="cam_preview_name">Camera phòng khách</string>
+    <string name="cam_section_ai">Nhận diện AI</string>
+    <string name="cam_fall_on">Phát hiện té ngã: BẬT</string>
+    <string name="cam_fall_off">Phát hiện té ngã: TẮT</string>
+    <string name="cam_human_toggle">Phát hiện người trong khung hình</string>
+    <string name="cam_human_on">Phát hiện người: BẬT</string>
+    <string name="cam_human_off">Phát hiện người: TẮT</string>
+    <string name="cam_section_history">Lịch sử phát hiện</string>
+    <string name="cam_clear_history">Xóa lịch sử</string>
+    <string name="cam_error_offline">Không có kết nối mạng</string>
+    <string name="cam_error_connection">Không thể kết nối camera</string>
+    <string name="cam_error_no_video">Camera không trả về hình ảnh</string>
+    <string name="cam_error_unsupported">Định dạng camera chưa được hỗ trợ</string>
+    <string name="cam_error_generic">Không thể phát camera</string>
+
+    <!-- Manage homes -->
+    <string name="manage_homes_title">Quản lý nhà</string>
+    <string name="manage_create_home_button">Tạo nhà</string>
+    <string name="manage_join_home_button">Tham gia nhà</string>
+    <string name="manage_create_invite_button">Tạo mã mời cho nhà đang chọn</string>
+    <string name="manage_delete_home_button">Xóa nhà đang chọn</string>
+    <string name="manage_homes_empty">Chưa có nhà nào. Dùng mã mời từ quản trị viên để tham gia.</string>
+    <string name="manage_opening_home">Đang mở nhà %1$s…</string>
+    <string name="manage_select_home_invite">Hãy chọn một nhà trước khi tạo mã mời</string>
+    <string name="manage_invite_missing">Không có mã mời nào để hiển thị</string>
+    <string name="manage_invite_clip_label">Mã mời nhà</string>
+    <string name="manage_invite_title">Mã mời đã được tạo</string>
+    <string name="manage_invite_message">Mã mời: %1$s (hiệu lực 7 ngày)</string>
+    <string name="manage_invite_ok">Đã hiểu</string>
+    <string name="manage_select_home_delete">Hãy chọn một nhà trước khi xóa</string>
+    <string name="manage_delete_home_title">Xóa nhà</string>
+    <string name="manage_delete_home_message">Xóa nhà %1$s? Chỉ chủ nhà mới được xóa nhà.</string>
+    <string name="manage_home_deleted">Đã xóa nhà</string>
+
+    <!-- Create home -->
+    <string name="create_home_title">Tạo nhà mới</string>
+    <string name="create_home_name_hint">Tên nhà</string>
+    <string name="create_home_type_hint">Loại nhà</string>
+    <string name="create_home_address_hint">Địa chỉ (không bắt buộc)</string>
+    <string name="create_need_name">Hãy nhập tên nhà</string>
+    <string name="create_default_type">Nhà riêng</string>
+    <string name="create_home_done">Đã tạo nhà</string>
+    <string name="create_busy">Đang xử lý…</string>
+    <string name="create_submit">Tạo nhà</string>
+
+    <!-- Join home -->
+    <string name="join_home_title">Tham gia nhà</string>
+    <string name="join_home_description">Liên hệ chủ nhà để lấy mã mời. Tài khoản của bạn cần được thêm vào thành viên của nhà trước khi dữ liệu hiển thị.</string>
+    <string name="join_home_code_hint">Mã mời hoặc Home ID</string>
+    <string name="join_home_error_enter_code">Nhập mã mời hoặc Home ID trước</string>
+    <string name="join_home_error_invalid_code">Mã chỉ dùng chữ, số, dấu gạch ngang hoặc gạch dưới</string>
+    <string name="join_home_checking">Đang kiểm tra mã mời…</string>
+    <string name="join_home_joined">Đã tham gia nhà</string>
+    <string name="join_home_submit">Tham gia</string>
+
+    <!-- Node details -->
+    <string name="node_details_default_title">Node</string>
+    <string name="node_details_not_found">Không tìm thấy node</string>
+    <string name="node_details_section_telemetry">Dữ liệu đo gần nhất</string>
+    <string name="node_details_no_telemetry">Chưa nhận được dữ liệu đo nào</string>
+    <string name="node_details_invalid_value">Giá trị không hợp lệ</string>
+    <string name="node_details_section_actions">Hành động thiết bị</string>
+    <string name="node_details_no_actions">Node này không khai báo hành động nào</string>
+    <string name="node_details_request_action">Yêu cầu %1$s</string>
+    <string name="node_details_rtdb_note">Thao tác này chỉ tạo yêu cầu lệnh trên Realtime Database, không bao giờ mở khoá cửa trực tiếp. Gateway phải phê duyệt trước.</string>
+    <string name="node_details_type_format">Loại: %1$s</string>
+    <string name="node_details_room_format">Phòng: %1$s</string>
+    <string name="node_details_schema_format">Phiên bản schema: %1$s</string>
+    <string name="node_details_status_format">Trạng thái: %1$s</string>
+    <string name="node_details_readings_format">Số lần đo: %1$d</string>
+    <string name="node_details_metric_format">%1$s · %2$s | Giá trị: %3$s</string>
+
+    <!-- Adapters: sensor / device / door / home list -->
+    <string name="sensor_no_data">Không có dữ liệu</string>
+    <string name="sensor_error">Lỗi cảm biến</string>
+    <string name="sensor_normal">Bình thường</string>
+    <string name="device_on">Đang bật</string>
+    <string name="device_off">Đang tắt</string>
+    <string name="device_delete_accessibility">Xóa thiết bị</string>
+    <string name="door_locked">Đã khoá</string>
+    <string name="door_unlocked">Đang mở</string>
+    <string name="door_offline_suffix"> • Mất kết nối</string>
+    <string name="door_connecting">Đang kết nối</string>
+    <string name="door_offline">Mất kết nối</string>
+    <string name="door_fingerprint_unknown">Vân tay: —</string>
+    <string name="door_fingerprint_ok">Vân tay: OK</string>
+    <string name="door_fingerprint_error">Vân tay: Lỗi</string>
+    <string name="door_card_unknown">Thẻ từ: —</string>
+    <string name="door_card_ok">Thẻ từ: OK</string>
+    <string name="door_card_error">Thẻ từ: Lỗi</string>
+    <string name="home_current_hint">Nhà đang mở</string>
+    <string name="home_open_hint">Chạm để mở nhà này</string>
+    <string name="home_status_selected">Đang chọn</string>
+    <string name="home_status_open">Mở</string>
+    <string name="room_photo_content_desc">Ảnh phòng</string>
+
+    <!-- Add device / add room dialogs -->
+    <string name="dialog_add_device_title">Thêm thiết bị</string>
+    <string name="dialog_add_device_room">Phòng</string>
+    <string name="dialog_add_device_type">Loại thiết bị</string>
+    <string name="dialog_add_device_name_hint">Tên thiết bị</string>
+    <string name="dialog_add_device_save">Lưu thiết bị</string>
+    <string name="dialog_add_device_error_need_room">Tạo phòng trước khi thêm thiết bị</string>
+    <string name="dialog_add_device_error_need_name">Nhập tên thiết bị</string>
+    <string name="device_type_light">Đèn</string>
+    <string name="device_type_fan">Quạt</string>
+    <string name="device_type_air_conditioner">Điều hoà</string>
+    <string name="device_type_door_lock">Khoá cửa (vân tay/thẻ từ)</string>
+    <string name="device_type_sensor_temperature">Cảm biến nhiệt độ</string>
+    <string name="device_type_sensor_humidity">Cảm biến độ ẩm</string>
+    <string name="device_type_sensor_smoke">Cảm biến khói</string>
+    <string name="device_type_sensor_pm25">Cảm biến bụi mịn PM2.5</string>
+    <string name="device_type_camera">Camera</string>
+    <string name="dialog_add_room_title">Thêm phòng mới</string>
+    <string name="dialog_add_room_name_hint">Tên phòng (ví dụ: Phòng ngủ)</string>
+    <string name="dialog_add_room_error_empty">Tên phòng không được để trống</string>
+    <string name="dialog_add_room_submit">Thêm phòng</string>
+
+    <!-- Repositories -->
+    <string name="repo_need_signin_create_home">Bạn cần đăng nhập trước khi tạo nhà</string>
+    <string name="repo_home_name_required">Tên nhà không được để trống</string>
+    <string name="repo_need_signin_create_invite">Bạn cần đăng nhập trước khi tạo mã mời</string>
+    <string name="repo_no_home_selected_invite">Chưa chọn nhà để tạo mã mời</string>
+    <string name="repo_home_unreadable">Nhà không tồn tại hoặc tài khoản chưa có quyền đọc</string>
+    <string name="repo_need_signin_join">Bạn cần đăng nhập trước khi tham gia nhà</string>
+    <string name="repo_invite_required">Mã mời không được để trống</string>
+    <string name="repo_invite_not_found">Không tìm thấy mã mời</string>
+    <string name="repo_invite_expired">Mã mời đã hết hạn</string>
+    <string name="repo_need_signin_delete">Bạn cần đăng nhập trước khi xóa nhà</string>
+    <string name="repo_no_home_selected_delete">Chưa chọn nhà để xóa</string>
+    <string name="repo_not_home_owner">Chỉ chủ nhà mới được xóa nhà này</string>
+    <string name="repo_db_write_failed">Không thể ghi Realtime Database</string>
+    <string name="repo_rtdb_not_ready">Realtime Database chưa sẵn sàng</string>
+    <string name="repo_offline_message">Ngoại tuyến; đang hiển thị dữ liệu Firebase gần nhất</string>
+    <string name="repo_not_member_format">Tài khoản này không phải thành viên của nhà %1$s</string>
+    <string name="repo_home_empty">Nhà này chưa có dữ liệu node nào</string>
+
+    <!-- SmartHomeAppController: command and status messages -->
+    <string name="ctrl_firebase_not_ready">Firebase chưa sẵn sàng. Kiểm tra cấu hình project/API key.</string>
+    <string name="ctrl_google_not_configured">Chưa cấu hình đăng nhập Google. Đặt GOOGLE_WEB_CLIENT_ID trong gradle.properties (xem CONFIG_REQUIRED.md).</string>
+    <string name="ctrl_fb_no_token">Facebook không trả về access token hợp lệ.</string>
+    <string name="ctrl_press_avatar">Nhấn avatar để tạo hoặc tham gia nhà</string>
+    <string name="ctrl_access_requires_admin">Lệnh mở khoá yêu cầu vai trò access_admin</string>
+    <string name="ctrl_submitting">Đang gửi yêu cầu…</string>
+    <string name="ctrl_command_submitted_format">Đã gửi yêu cầu lệnh %1$s cho gateway phê duyệt</string>
+    <string name="ctrl_need_signin_create_room">Bạn cần đăng nhập trước khi tạo phòng</string>
+    <string name="ctrl_no_home_create_room">Chưa chọn Home ID nên chưa thể tạo phòng</string>
+    <string name="ctrl_no_read_permission_create_room">Chưa thể tạo phòng vì tài khoản chưa có quyền đọc nhà %1$s</string>
+    <string name="ctrl_need_admin_create_room">Tài khoản cần quyền device_admin để tạo phòng</string>
+    <string name="ctrl_firebase_not_ready_create_room">Firebase chưa sẵn sàng nên chưa thể tạo phòng</string>
+    <string name="ctrl_creating_room">Đang tạo phòng…</string>
+    <string name="ctrl_room_created_format">Đã tạo phòng %1$s</string>
+    <string name="ctrl_room_create_failed_format">Không tạo được phòng: %1$s</string>
+    <string name="ctrl_no_room_selected">Chưa chọn phòng để xóa</string>
+    <string name="ctrl_room_not_loaded">Phòng không tồn tại hoặc chưa được tải</string>
+    <string name="ctrl_delete_devices_first">Xóa thiết bị trong phòng trước khi xóa phòng</string>
+    <string name="ctrl_firebase_not_ready_delete_room">Firebase chưa sẵn sàng nên chưa thể xóa phòng</string>
+    <string name="ctrl_deleting_room">Đang xóa phòng…</string>
+    <string name="ctrl_room_deleted_format">Đã xóa phòng %1$s</string>
+    <string name="ctrl_room_delete_failed_format">Không xóa được phòng: %1$s</string>
+    <string name="ctrl_firebase_not_ready_add_device">Firebase chưa sẵn sàng nên chưa thể thêm thiết bị</string>
+    <string name="ctrl_adding_device">Đang thêm thiết bị…</string>
+    <string name="ctrl_device_added_format">Đã thêm thiết bị %1$s</string>
+    <string name="ctrl_device_add_failed_format">Không thêm được thiết bị: %1$s</string>
+    <string name="ctrl_firebase_not_ready_delete_device">Firebase chưa sẵn sàng nên chưa thể xóa thiết bị</string>
+    <string name="ctrl_deleting_device">Đang xóa thiết bị…</string>
+    <string name="ctrl_device_deleted_format">Đã xóa thiết bị %1$s</string>
+    <string name="ctrl_device_delete_failed_format">Không xóa được thiết bị: %1$s</string>
+    <string name="ctrl_saving_camera">Đang lưu cấu hình camera…</string>
+    <string name="ctrl_camera_saved">Đã lưu cấu hình camera</string>
+    <string name="ctrl_camera_save_failed">Không thể lưu cấu hình camera</string>
+    <string name="ctrl_removing_camera">Đang xóa cấu hình camera…</string>
+    <string name="ctrl_camera_removed">Đã xóa cấu hình camera</string>
+    <string name="ctrl_camera_remove_failed">Không thể xóa cấu hình camera</string>
+    <string name="ctrl_camera_not_configured">Camera chưa được cấu hình cho phòng này</string>
+    <string name="ctrl_need_signin_camera">Bạn cần đăng nhập trước khi cấu hình camera</string>
+    <string name="ctrl_no_home_camera">Chưa chọn Home ID nên chưa thể cấu hình camera</string>
+    <string name="ctrl_home_not_loaded_camera">Chưa thể cấu hình camera vì nhà chưa được tải</string>
+    <string name="ctrl_need_admin_camera">Tài khoản cần quyền device_admin để cấu hình camera</string>
+    <string name="ctrl_firebase_not_ready_camera">Firebase chưa sẵn sàng nên chưa thể cấu hình camera</string>
+    <string name="ctrl_need_signin_action_format">Bạn cần đăng nhập trước khi %1$s</string>
+    <string name="ctrl_no_home_action_format">Chưa chọn Home ID nên chưa thể %1$s</string>
+    <string name="ctrl_no_read_permission_action_format">Chưa thể %1$s vì tài khoản chưa có quyền đọc nhà %2$s</string>
+    <string name="ctrl_need_admin_action_format">Tài khoản cần quyền device_admin để %1$s</string>
+    <string name="action_verb_delete_room">xóa phòng</string>
+    <string name="action_verb_add_device">thêm thiết bị</string>
+    <string name="action_verb_delete_device">xóa thiết bị</string>
+    <string name="ctrl_backend_not_ready">Backend quản lý nhà chưa sẵn sàng</string>
+    <string name="ctrl_creating_home">Đang tạo nhà…</string>
+    <string name="ctrl_home_create_failed_format">Không tạo được nhà: %1$s</string>
+    <string name="ctrl_backend_no_home_id">Backend không trả về Home ID</string>
+    <string name="ctrl_home_created_format">Đã tạo nhà %1$s</string>
+    <string name="ctrl_creating_invite">Đang tạo mã mời…</string>
+    <string name="ctrl_invite_create_failed_format">Không tạo được mã mời: %1$s</string>
+    <string name="ctrl_invite_created">Đã tạo mã mời</string>
+    <string name="ctrl_invite_code_format">Mã mời: %1$s</string>
+    <string name="ctrl_joining_home">Đang tham gia nhà…</string>
+    <string name="ctrl_join_home_failed_format">Không tham gia được nhà: %1$s</string>
+    <string name="ctrl_home_joined_format">Đã tham gia nhà %1$s</string>
+    <string name="ctrl_deleting_home">Đang xóa nhà…</string>
+    <string name="ctrl_home_delete_failed_format">Không xóa được nhà: %1$s</string>
+    <string name="ctrl_home_deleted_format">Đã xóa nhà %1$s</string>
+
+    <!-- ================= Cài đặt ================= -->
+    <string name="settings_title">Cài đặt</string>
+    <string name="settings_subtitle">Điều chỉnh giao diện, camera, node và ngôn ngữ của ứng dụng.</string>
+    <string name="settings_tab">Cài đặt</string>
+
+    <string name="settings_section_appearance">Giao diện</string>
+    <string name="settings_section_camera">Camera</string>
+    <string name="settings_section_nodes">Node và ghép nối</string>
+    <string name="settings_section_language">Ngôn ngữ</string>
+
+    <string name="settings_theme_label">Bảng màu</string>
+    <string name="settings_theme_hint">Chọn bảng màu cho toàn bộ ứng dụng.</string>
+    <string name="theme_gold_darken_liquid">Liquid Gold Tối (Vàng Hoàng Gia)</string>
+    <string name="theme_obsidian_dark">Obsidian Monochrome (Đen Đơn Sắc)</string>
+    <string name="theme_neon_cyberpunk">Neon Cyberpunk (Hong Kong Night)</string>
+    <string name="theme_apple_light">Liquid Sáng (Apple)</string>
+
+    <string name="settings_glass_label">Độ trong suốt lớp kính</string>
+    <string name="settings_glass_hint">Kéo để chỉnh độ đục của các thẻ phủ kính.</string>
+    <string name="settings_glass_value">%1$d%%</string>
+
+    <string name="settings_rtsp_url_label">Đường dẫn RTSP</string>
+    <string name="settings_rtsp_port_label">Cổng</string>
+    <string name="settings_rtsp_auth_label">Khoá xác thực (64 ký tự hex, để trống nếu không dùng)</string>
+    <string name="settings_rtsp_hint">Dùng cho các camera phát trực tiếp qua RTSP trong nhà bạn.</string>
+    <string name="settings_rtsp_test">Kiểm tra luồng</string>
+    <string name="settings_rtsp_save">Lưu cấu hình</string>
+    <string name="settings_rtsp_saved">Đã lưu cấu hình camera</string>
+    <string name="settings_rtsp_invalid_url">Đường dẫn RTSP không hợp lệ. Đường dẫn phải bắt đầu bằng rtsp://</string>
+    <string name="settings_rtsp_invalid_port">Cổng phải nằm trong khoảng 1 đến 65535</string>
+    <string name="settings_rtsp_invalid_auth">Khoá xác thực phải gồm đúng 64 ký tự hex</string>
+    <string name="settings_rtsp_test_ok">Đường dẫn hợp lệ: %1$s cổng %2$d</string>
+
+    <string name="settings_nodes_count">%1$d node trong nhà này</string>
+    <string name="settings_nodes_empty">Chưa có node nào. Quét mã QR trên thiết bị để thêm node đầu tiên.</string>
+    <string name="settings_nodes_no_home">Chọn hoặc tạo một nhà trước khi thêm node.</string>
+    <string name="settings_nodes_online">Đang hoạt động</string>
+    <string name="settings_nodes_offline">Ngoại tuyến</string>
+    <string name="settings_nodes_refresh">Làm mới</string>
+    <string name="settings_pair_node">Ghép node bằng mã QR</string>
+    <string name="settings_pair_node_desc">Quét mã QR in trên thiết bị để cấp Wi-Fi cho node.</string>
+
+    <string name="settings_language_hint">Chọn ngôn ngữ hiển thị của ứng dụng.</string>
+    <string name="language_auto">Tự động (theo hệ thống)</string>
+    <string name="settings_language_current">Đang dùng: %1$s</string>
+
+    <!-- ================= Quyền camera ================= -->
+    <string name="camera_permission_title">Cần quyền camera</string>
+    <string name="camera_permission_rationale">Ứng dụng dùng camera để đọc mã QR trên node. Ảnh không được lưu lại hay gửi đi.</string>
+    <string name="camera_permission_denied">Không quét được vì chưa có quyền camera.</string>
+    <string name="camera_permission_blocked">Quyền camera đang bị chặn. Mở Cài đặt để bật lại.</string>
+    <string name="camera_permission_open_settings">Mở cài đặt</string>
+    <string name="camera_permission_allow">Cho phép</string>
+    <string name="camera_unavailable">Thiết bị này không có camera nên không quét được mã QR.</string>
+
+    <string name="account_settings_row">Cài đặt</string>
+    <string name="account_settings_desc">Giao diện, camera, node và ngôn ngữ</string>
+    <string name="qr_room_help">Chọn phòng nơi node được lắp đặt. Gateway dùng thông tin này để hiển thị node đúng phòng sau khi kết nối Wi-Fi.</string>
+    <string name="qr_no_rooms_body">Nhà này chưa có phòng nào, nên chưa thể gửi yêu cầu Wi-Fi. Hãy tạo một phòng trước.</string>
+    <string name="qr_create_room">Tạo phòng mới</string>
 </resources>

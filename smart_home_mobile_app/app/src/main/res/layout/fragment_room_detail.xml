@@ -89,7 +89,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
-                    android:text="GIÁM SÁT"
+                    android:text="@string/room_monitoring_badge"
                     android:textColor="@color/sh_text_primary"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -132,7 +132,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
-                android:text="Điều khiển thiết bị"
+                android:text="@string/room_section_control"
                 android:textColor="@color/sh_text_primary"
                 android:textSize="18sp" />
 
@@ -160,7 +160,7 @@
             android:background="@drawable/bg_card_rounded"
             android:gravity="center"
             android:padding="24dp"
-            android:text="Phòng này chưa có thiết bị để điều khiển"
+            android:text="@string/room_empty_devices"
             android:textColor="@color/sh_text_secondary"
             android:textSize="13sp"
             android:visibility="gone"

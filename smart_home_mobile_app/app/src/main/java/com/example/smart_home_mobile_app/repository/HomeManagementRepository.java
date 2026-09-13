@@ -1,5 +1,8 @@
 package com.example.smart_home_mobile_app.repository;
 
+import android.content.Context;
+
+import com.example.smart_home_mobile_app.R;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
@@ -34,21 +37,23 @@ public class HomeManagementRepository {
     private final FirebaseAuth auth;
     private final FirebaseDatabase database;
     private final SecureRandom random = new SecureRandom();
+    private final Messages messages;
 
-    public HomeManagementRepository(FirebaseAuth auth, FirebaseDatabase database) {
+    public HomeManagementRepository(FirebaseAuth auth, FirebaseDatabase database, Messages messages) {
         this.auth = auth;
         this.database = database;
+        this.messages = messages;
     }
 
     public void createHome(String name, String type, String address, Callback callback) {
         FirebaseUser user = auth.getCurrentUser();
         if (user == null) {
-            callback.onResult(null, "Bạn cần đăng nhập trước khi tạo nhà");
+            callback.onResult(null, messages.needSigninCreateHome);
             return;
         }
         String displayName = clean(name, 80);
         if (displayName.isEmpty()) {
-            callback.onResult(null, "Tên nhà không được để trống");
+            callback.onResult(null, messages.homeNameRequired);
             return;
         }
         String homeId = "home_" + database.getReference().push().getKey().replaceAll("[^A-Za-z0-9_-]", "");
@@ -74,12 +79,12 @@ public class HomeManagementRepository {
     public void createInvite(String homeId, Callback callback) {
         FirebaseUser user = auth.getCurrentUser();
         if (user == null) {
-            callback.onResult(null, "Bạn cần đăng nhập trước khi tạo mã mời");
+            callback.onResult(null, messages.needSigninCreateInvite);
             return;
         }
         String cleanedHomeId = clean(homeId, 128);
         if (cleanedHomeId.isEmpty()) {
-            callback.onResult(null, "Chưa chọn nhà để tạo mã mời");
+            callback.onResult(null, messages.noHomeSelectedInvite);
             return;
         }
         String code = randomInviteCode();
@@ -88,7 +93,7 @@ public class HomeManagementRepository {
         DatabaseReference homeRef = database.getReference("homes").child(cleanedHomeId);
         homeRef.get().addOnSuccessListener(snapshot -> {
             if (!snapshot.exists()) {
-                callback.onResult(null, "Nhà không tồn tại hoặc tài khoản chưa có quyền đọc");
+                callback.onResult(null, messages.homeUnreadable);
                 return;
             }
             String homeName = value(snapshot.child("name"), value(snapshot.child("displayName"), cleanedHomeId));
@@ -110,12 +115,12 @@ public class HomeManagementRepository {
     public void redeemInvite(String code, Callback callback) {
         FirebaseUser user = auth.getCurrentUser();
         if (user == null) {
-            callback.onResult(null, "Bạn cần đăng nhập trước khi tham gia nhà");
+            callback.onResult(null, messages.needSigninJoin);
             return;
         }
         String cleanedCode = clean(code, 32).toUpperCase(Locale.ROOT);
         if (cleanedCode.isEmpty()) {
-            callback.onResult(null, "Mã mời không được để trống");
+            callback.onResult(null, messages.inviteRequired);
             return;
         }
         database.getReference("homeInvites").child(cleanedCode).get()
@@ -125,7 +130,7 @@ public class HomeManagementRepository {
 
     private void redeemInviteSnapshot(FirebaseUser user, String code, DataSnapshot snapshot, Callback callback) {
         if (!snapshot.exists()) {
-            callback.onResult(null, "Không tìm thấy mã mời");
+            callback.onResult(null, messages.inviteNotFound);
             return;
         }
         String homeId = value(snapshot.child("h"), value(snapshot.child("homeId"), ""));
@@ -135,7 +140,7 @@ public class HomeManagementRepository {
         Long expiresAt = snapshot.child("e").getValue(Long.class);
         if (expiresAt == null) expiresAt = snapshot.child("expiresAtEpochMs").getValue(Long.class);
         if (expiresAt != null && expiresAt < System.currentTimeMillis()) {
-            callback.onResult(null, "Mã mời đã hết hạn");
+            callback.onResult(null, messages.inviteExpired);
             return;
         }
         Map<String, Object> updates = new LinkedHashMap<>();
@@ -156,23 +161,23 @@ public class HomeManagementRepository {
     public void deleteOwnedHome(String homeId, Callback callback) {
         FirebaseUser user = auth.getCurrentUser();
         if (user == null) {
-            callback.onResult(null, "Bạn cần đăng nhập trước khi xóa nhà");
+            callback.onResult(null, messages.needSigninDelete);
             return;
         }
         String cleanedHomeId = clean(homeId, 128);
         if (cleanedHomeId.isEmpty()) {
-            callback.onResult(null, "Chưa chọn nhà để xóa");
+            callback.onResult(null, messages.noHomeSelectedDelete);
             return;
         }
         DatabaseReference homeRef = database.getReference("homes").child(cleanedHomeId);
         homeRef.get().addOnSuccessListener(snapshot -> {
             if (!snapshot.exists()) {
-                callback.onResult(null, "Nhà không tồn tại hoặc tài khoản chưa có quyền đọc");
+                callback.onResult(null, messages.homeUnreadable);
                 return;
             }
             String owner = value(snapshot.child("owner"), value(snapshot.child("ownerUid"), ""));
             if (!user.getUid().equals(owner)) {
-                callback.onResult(null, "Chỉ chủ nhà mới được xóa nhà này");
+                callback.onResult(null, messages.notHomeOwner);
                 return;
             }
             String homeName = value(snapshot.child("name"), value(snapshot.child("displayName"), cleanedHomeId));
@@ -237,7 +242,84 @@ public class HomeManagementRepository {
     private String message(Throwable error) {
         String message = error == null ? null : error.getMessage();
         return message == null || message.trim().isEmpty()
-                ? "Không thể ghi Realtime Database"
+                ? messages.dbWriteFailed
                 : message;
+    }
+
+    /**
+     * All user-facing strings emitted by this repository, resolved from
+     * resources. Kept as a plain holder so the JVM tests can exercise the
+     * repository without an Android Context (they use {@link #defaults()}).
+     */
+    public static final class Messages {
+        public final String needSigninCreateHome;
+        public final String homeNameRequired;
+        public final String needSigninCreateInvite;
+        public final String noHomeSelectedInvite;
+        public final String homeUnreadable;
+        public final String needSigninJoin;
+        public final String inviteRequired;
+        public final String inviteNotFound;
+        public final String inviteExpired;
+        public final String needSigninDelete;
+        public final String noHomeSelectedDelete;
+        public final String notHomeOwner;
+        public final String dbWriteFailed;
+
+        private Messages(String needSigninCreateHome, String homeNameRequired,
+                         String needSigninCreateInvite, String noHomeSelectedInvite,
+                         String homeUnreadable, String needSigninJoin, String inviteRequired,
+                         String inviteNotFound, String inviteExpired, String needSigninDelete,
+                         String noHomeSelectedDelete, String notHomeOwner, String dbWriteFailed) {
+            this.needSigninCreateHome = needSigninCreateHome;
+            this.homeNameRequired = homeNameRequired;
+            this.needSigninCreateInvite = needSigninCreateInvite;
+            this.noHomeSelectedInvite = noHomeSelectedInvite;
+            this.homeUnreadable = homeUnreadable;
+            this.needSigninJoin = needSigninJoin;
+            this.inviteRequired = inviteRequired;
+            this.inviteNotFound = inviteNotFound;
+            this.inviteExpired = inviteExpired;
+            this.needSigninDelete = needSigninDelete;
+            this.noHomeSelectedDelete = noHomeSelectedDelete;
+            this.notHomeOwner = notHomeOwner;
+            this.dbWriteFailed = dbWriteFailed;
+        }
+
+        /** Strings resolved from the app resources (use this in production paths). */
+        public static Messages from(Context context) {
+            return new Messages(
+                    context.getString(R.string.repo_need_signin_create_home),
+                    context.getString(R.string.repo_home_name_required),
+                    context.getString(R.string.repo_need_signin_create_invite),
+                    context.getString(R.string.repo_no_home_selected_invite),
+                    context.getString(R.string.repo_home_unreadable),
+                    context.getString(R.string.repo_need_signin_join),
+                    context.getString(R.string.repo_invite_required),
+                    context.getString(R.string.repo_invite_not_found),
+                    context.getString(R.string.repo_invite_expired),
+                    context.getString(R.string.repo_need_signin_delete),
+                    context.getString(R.string.repo_no_home_selected_delete),
+                    context.getString(R.string.repo_not_home_owner),
+                    context.getString(R.string.repo_db_write_failed));
+        }
+
+        /** Vietnamese defaults used when no Context is available (JVM tests). */
+        static Messages defaults() {
+            return new Messages(
+                    "Bạn cần đăng nhập trước khi tạo nhà",
+                    "Tên nhà không được để trống",
+                    "Bạn cần đăng nhập trước khi tạo mã mời",
+                    "Chưa chọn nhà để tạo mã mời",
+                    "Nhà không tồn tại hoặc tài khoản chưa có quyền đọc",
+                    "Bạn cần đăng nhập trước khi tham gia nhà",
+                    "Mã mời không được để trống",
+                    "Không tìm thấy mã mời",
+                    "Mã mời đã hết hạn",
+                    "Bạn cần đăng nhập trước khi xóa nhà",
+                    "Chưa chọn nhà để xóa",
+                    "Chỉ chủ nhà mới được xóa nhà này",
+                    "Không thể ghi Realtime Database");
+        }
     }
 }

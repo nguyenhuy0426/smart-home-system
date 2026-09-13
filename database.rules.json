@@ -1,0 +1,117 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "userHomes": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$homeId": {
+          ".write": "auth != null && (auth.uid === $uid || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        }
+      }
+    },
+
+    "homeInvites": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((newData.exists() && (root.child('homes/' + newData.child('h').val() + '/owner').val() === auth.uid || root.child('homes/' + newData.child('h').val() + '/ownerUid').val() === auth.uid)) || (!newData.exists() && (root.child('homes/' + data.child('h').val() + '/owner').val() === auth.uid || root.child('homes/' + data.child('h').val() + '/ownerUid').val() === auth.uid)))",
+        ".validate": "newData.hasChildren(['h', 'r', 'e'])",
+        "h": { ".validate": "newData.isString() && newData.val().length <= 128" },
+        "r": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "e": { ".validate": "newData.isNumber()" },
+        "n": { ".validate": "newData.isString() && newData.val().length <= 80" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "homes": {
+      "$homeId": {
+        ".read": "auth != null && (data.child('members/' + auth.uid).exists() || data.child('owner').val() === auth.uid || data.child('ownerUid').val() === auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('owner').val() === auth.uid) || data.child('owner').val() === auth.uid || data.child('ownerUid').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['name', 'owner'])",
+
+        "owner":    { ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())" },
+        "ownerUid": { ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())" },
+        "homeId":   { ".validate": "newData.isString() && newData.val() === $homeId" },
+        "name":        { ".validate": "newData.isString() && newData.val().length <= 80" },
+        "displayName": { ".validate": "newData.isString() && newData.val().length <= 80" },
+        "type":        { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "address":     { ".validate": "newData.isString() && newData.val().length <= 160" },
+        "createdAtEpochMs": { ".validate": "newData.isNumber()" },
+
+        "members": {
+          "$memberUid": {
+            ".write": "auth != null && (root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid || root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || ($memberUid === auth.uid && !newData.exists()) || ($memberUid === auth.uid && newData.exists() && root.child('homeInvites/' + newData.child('c').val() + '/h').val() === $homeId))",
+            ".validate": "newData.isString() ? newData.val().length <= 40 : (newData.hasChild('r') || newData.hasChild('role'))"
+          }
+        },
+
+        "rooms": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          "$roomId": {
+            ".validate": "newData.isString() ? newData.val().length <= 80 : newData.hasChildren()"
+          }
+        },
+
+        "roomCameras": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          "$roomId": {
+            "rtspUrl":  { ".validate": "newData.isString() && newData.val().length <= 2048" },
+            "updatedBy": { ".validate": "newData.isString()" },
+            "updatedAtEpochMs": { ".validate": "newData.isNumber()" }
+          }
+        },
+
+        "cameraSources": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)"
+        },
+
+        "nodes": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          "$nodeId": {
+            ".validate": "!newData.hasChild('nodeId') || newData.child('nodeId').val() === $nodeId"
+          }
+        },
+
+        "commandRequests": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          "$requestId": {
+            ".validate": "!newData.exists() || data.exists() || (newData.hasChildren(['requestedBy', 'nodeId', 'action']) && newData.child('requestedBy').val() === auth.uid)",
+            "requestId": { ".validate": "newData.isString() && newData.val() === $requestId" },
+            "requestedBy": { ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())" },
+            "createdAtEpochMs": { ".validate": "newData.isNumber()" }
+          }
+        },
+
+        "provisionRequests": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          "$requestId": {
+            ".validate": "!newData.exists() || data.exists() || (newData.hasChildren(['status', 'ssid', 'requestedBy']) && newData.child('requestedBy').val() === auth.uid && newData.child('status').val() === 'pending')",
+            "requestedBy": { ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())" },
+            "status": { ".validate": "newData.isString() && (newData.val() === 'pending' || newData.val() === 'processing' || newData.val() === 'success' || newData.val() === 'failed')" },
+            "ssid":     { ".validate": "newData.isString() && newData.val().length <= 32" },
+            "password": { ".validate": "newData.isString() && newData.val().length <= 128" },
+            "qrPayload": { ".validate": "newData.isString() && newData.val().length <= 512" },
+            "roomId":   { ".validate": "newData.isString() && newData.val().length <= 128" },
+            "createdAtEpochMs": { ".validate": "newData.isNumber()" }
+          }
+        },
+
+        "events": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          "$eventId": { ".validate": "!data.exists()" }
+        },
+
+        "descriptors": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)"
+        },
+
+        "otaStatus": {
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)"
+        }
+      }
+    }
+  }
+}

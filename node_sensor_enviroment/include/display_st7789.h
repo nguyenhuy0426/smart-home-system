@@ -59,4 +59,9 @@ void display_st7789_render_sample_with_access(
         int64_t access_status_age_ms,
         int8_t access_status_rssi);
 
+/* Render QR code on 240x240 TFT (6 px/module, quiet zone >= 4 modules). */
+bool display_st7789_show_qr(const char *qr_text);
+bool display_st7789_show_qr_modules(const uint8_t *qrcode);
+
 #endif /* DISPLAY_ST7789_H */
+

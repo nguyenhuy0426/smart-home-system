@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SmartHomeSystem" parent="Theme.AppCompat.NoActionBar">
+    <style name="Theme.SmartHomeSystem" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">#FAF8F5</item>
         <item name="android:statusBarColor">#FAF8F5</item>

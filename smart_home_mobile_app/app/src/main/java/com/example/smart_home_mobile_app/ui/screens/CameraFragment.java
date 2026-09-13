@@ -67,8 +67,8 @@ public class CameraFragment extends Fragment implements SmartHomeAppController.L
 
         switchFall.setOnCheckedChangeListener((buttonView, isChecked) -> {
             tvFallStatus.setText(isChecked
-                    ? "Đang bật • Không phát hiện bất thường"
-                    : "Đã tắt • Sẽ không nhận cảnh báo té ngã");
+                    ? getString(R.string.cam_fall_on)
+                    : getString(R.string.cam_fall_off));
             if (cameraNodeId != null) {
                 controller.sendCommand(cameraNodeId,
                         isChecked ? ACTION_ENABLE_FALL_DETECTION : ACTION_DISABLE_FALL_DETECTION);
@@ -77,8 +77,8 @@ public class CameraFragment extends Fragment implements SmartHomeAppController.L
 
         switchHuman.setOnCheckedChangeListener((buttonView, isChecked) -> {
             tvHumanStatus.setText(isChecked
-                    ? "Đang bật • Sẽ nhận cảnh báo khi có người"
-                    : "Đã tắt • Sẽ không nhận cảnh báo có người");
+                    ? getString(R.string.cam_human_on)
+                    : getString(R.string.cam_human_off));
             if (cameraNodeId != null) {
                 controller.sendCommand(cameraNodeId,
                         isChecked ? ACTION_ENABLE_HUMAN_DETECTION : ACTION_DISABLE_HUMAN_DETECTION);

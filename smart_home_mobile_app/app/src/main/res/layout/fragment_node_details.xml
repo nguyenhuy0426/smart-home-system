@@ -3,16 +3,17 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
+    android:background="@color/sh_bg"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="?attr/colorSurface"
+        android:background="@color/sh_bg"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:titleTextColor="?attr/colorOnSurface" />
+        app:navigationIconTint="@color/sh_text_primary"
+        app:titleTextColor="@color/sh_text_primary" />
 
     <ScrollView
         android:layout_width="match_parent"

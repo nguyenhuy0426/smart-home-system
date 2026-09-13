@@ -38,7 +38,7 @@
                 android:layout_marginStart="14dp"
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
-                android:text="Tạo nhà mới"
+                android:text="@string/create_home_title"
                 android:textColor="@color/sh_text_primary"
                 android:textSize="24sp" />
         </LinearLayout>
@@ -56,7 +56,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:hint="Tên nhà"
+                android:hint="@string/create_home_name_hint"
                 app:boxStrokeColor="@color/sh_accent"
                 app:hintTextColor="@color/sh_text_secondary">
 
@@ -75,7 +75,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:hint="Loại nhà"
+                android:hint="@string/create_home_type_hint"
                 app:boxStrokeColor="@color/sh_accent"
                 app:hintTextColor="@color/sh_text_secondary">
 
@@ -85,7 +85,7 @@
                     android:layout_height="wrap_content"
                     android:inputType="textCapSentences"
                     android:maxLines="1"
-                    android:text="Nhà riêng"
+                    android:text="@string/create_default_type"
                     android:textColor="@color/sh_text_primary" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -94,7 +94,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:hint="Địa chỉ (không bắt buộc)"
+                android:hint="@string/create_home_address_hint"
                 app:boxStrokeColor="@color/sh_accent"
                 app:hintTextColor="@color/sh_text_secondary">
 
@@ -122,7 +122,7 @@
                 android:layout_height="54dp"
                 android:layout_marginTop="20dp"
                 android:backgroundTint="@color/sh_accent"
-                android:text="Tạo nhà"
+                android:text="@string/create_submit"
                 android:textColor="@color/sh_bg"
                 android:textStyle="bold"
                 app:cornerRadius="24dp" />

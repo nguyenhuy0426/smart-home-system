@@ -66,7 +66,7 @@ public class RoomsFragment extends Fragment implements SmartHomeAppController.Li
     private void render(HomeUiState state) {
         HomeSnapshot snapshot = state.snapshot;
         if (snapshot == null) {
-            tvHomeName.setText("Chưa chọn nhà");
+            tvHomeName.setText(R.string.rooms_no_home_selected);
             tvEmpty.setVisibility(View.VISIBLE);
             adapter.submitList(new ArrayList<>(), new ArrayList<>());
             return;

@@ -19,10 +19,16 @@ idf_component_register(
         "mq7_conversion.c"
         "mq7_cycle.c"
         "nvs_config.c"
+        "pairing_button.c"
+        "pairing_fsm.c"
+        "prov_qr.c"
+        "prov_seal.c"
         "provisioning_parser.c"
+        "qrcodegen.c"
         "sensor_status.c"
         "wifi_manager.c"
         "../third_party/bosch_bme68x/bme68x.c"
+
     INCLUDE_DIRS
         "../include"
         "../third_party/bosch_bme68x"

@@ -1,5 +1,45 @@
 <resources>
 
+    <style name="LoginGlassTextInputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">#52141210</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+        <item name="boxStrokeColor">@color/login_input_stroke</item>
+        <item name="boxStrokeWidth">1dp</item>
+        <item name="boxStrokeWidthFocused">1dp</item>
+        <item name="hintTextColor">#A99A8E</item>
+        <item name="android:textColorHint">#A99A8E</item>
+    </style>
+
+    <style name="LoginOutlineButton" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/login_glass_button_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="backgroundTint">@color/login_glass_button_tint</item>
+        <item name="cornerRadius">28dp</item>
+        <item name="elevation">8dp</item>
+        <item name="rippleColor">#44FFFFFF</item>
+        <item name="strokeColor">@color/login_glass_button_stroke</item>
+        <item name="strokeWidth">1dp</item>
+    </style>
+
+    <style name="LoginGlassPrimaryButton" parent="LoginOutlineButton">
+        <item name="android:textSize">16sp</item>
+        <item name="cornerRadius">28dp</item>
+        <item name="elevation">12dp</item>
+    </style>
+
+    <style name="LoginOutlineButton.Compact">
+        <item name="android:textSize">14sp</item>
+        <item name="cornerRadius">24dp</item>
+        <item name="elevation">8dp</item>
+    </style>
+
     <style name="ShapeAppearance.SmartHome.BottomNavPill" parent="ShapeAppearance.MaterialComponents.SmallComponent">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">50%</item>
@@ -21,5 +61,180 @@
     <style name="BottomNavLiquidText.Inactive" parent="TextAppearance.MaterialComponents.Caption">
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">0sp</item>
+    </style>
+
+    <!-- ============================================================
+         Hệ thống kiểu "Penthouse": tương phản cỡ chữ mạnh, nhãn nhóm
+         giãn chữ rộng, mọi icon nằm trên cùng một tâm quang học.
+         ============================================================ -->
+
+    <style name="SH.ScreenTitle" parent="">
+        <item name="android:textColor">@color/sh_text_primary</item>
+        <item name="android:textSize">27sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">-0.015</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="SH.ScreenSubtitle" parent="">
+        <item name="android:textColor">@color/sh_text_secondary</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:lineSpacingMultiplier">1.25</item>
+    </style>
+
+    <!-- Nhãn nhóm kiểu biển hiệu: chữ nhỏ, in hoa, giãn rộng -->
+    <style name="SH.SectionEyebrow" parent="">
+        <item name="android:textColor">@color/sh_text_eyebrow</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.16</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="SH.RowTitle" parent="">
+        <item name="android:textColor">@color/sh_text_primary</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="SH.RowSubtitle" parent="">
+        <item name="android:textColor">@color/sh_text_secondary</item>
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+        <item name="android:layout_marginTop">3dp</item>
+    </style>
+
+    <style name="SH.RowValue" parent="">
+        <item name="android:textColor">@color/sh_accent</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- Ô icon 42dp, đệm 9dp => icon 24dp, luôn canh giữa cả hai trục -->
+    <style name="SH.IconTile" parent="">
+        <item name="android:layout_width">42dp</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:layout_gravity">center_vertical</item>
+        <item name="android:padding">9dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/bg_icon_tile</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="SH.IconTile.Neutral">
+        <item name="android:background">@drawable/bg_icon_tile_neutral</item>
+    </style>
+
+    <style name="SH.IconTile.Danger">
+        <item name="android:background">@drawable/bg_icon_tile_danger</item>
+    </style>
+
+    <!-- Mũi tên là ảnh vector, không phải ký tự ">" nằm trên đường cơ chữ -->
+    <style name="SH.Chevron" parent="">
+        <item name="android:layout_width">20dp</item>
+        <item name="android:layout_height">20dp</item>
+        <item name="android:layout_gravity">center_vertical</item>
+        <item name="android:layout_marginStart">10dp</item>
+        <item name="android:src">@drawable/ic_chevron_right</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <!-- Chiều cao tối thiểu cố định: phụ đề xuống dòng cũng không kéo lệch icon -->
+    <style name="SH.SettingsRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">66dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:background">@drawable/bg_row_ripple</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- Thụt vào 72dp để trùng mép trái cột chữ -->
+    <style name="SH.Divider" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_marginStart">72dp</item>
+        <item name="android:background">@color/sh_hairline</item>
+    </style>
+
+    <style name="SH.Divider.FullBleed">
+        <item name="android:layout_marginStart">0dp</item>
+    </style>
+
+    <style name="SH.FieldLabel" parent="">
+        <item name="android:textColor">@color/sh_text_eyebrow</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.1</item>
+    </style>
+
+    <style name="SH.TextInputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">#1A000000</item>
+        <item name="boxCornerRadiusTopStart">13dp</item>
+        <item name="boxCornerRadiusTopEnd">13dp</item>
+        <item name="boxCornerRadiusBottomStart">13dp</item>
+        <item name="boxCornerRadiusBottomEnd">13dp</item>
+        <item name="boxStrokeColor">@color/sh_accent</item>
+        <item name="boxStrokeWidth">1dp</item>
+        <item name="boxStrokeWidthFocused">1dp</item>
+        <item name="hintTextColor">@color/sh_accent</item>
+        <item name="android:textColorHint">@color/sh_text_disabled</item>
+        <item name="errorTextColor">@color/sh_danger</item>
+    </style>
+
+    <style name="SH.TextInputEditText" parent="Widget.Material3.TextInputEditText.OutlinedBox">
+        <item name="android:textColor">@color/sh_text_primary</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <style name="SH.PrimaryButton" parent="Widget.Material3.Button">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">#14100A</item>
+        <item name="backgroundTint">@color/sh_accent</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+
+    <style name="SH.GhostButton" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/sh_text_primary</item>
+        <item name="strokeColor">@color/sh_card_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="rippleColor">#22E3A857</item>
+    </style>
+
+    <style name="SH.DangerButton" parent="SH.GhostButton">
+        <item name="android:textColor">@color/sh_danger</item>
+        <item name="strokeColor">#4DE56B5D</item>
+        <item name="rippleColor">#22E56B5D</item>
+    </style>
+
+    <style name="SH.Slider" parent="Widget.Material3.Slider">
+        <item name="thumbColor">@color/sh_accent</item>
+        <item name="trackColorActive">@color/sh_accent</item>
+        <item name="trackColorInactive">@color/sh_track_off</item>
+        <item name="haloColor">#33E3A857</item>
+        <item name="tickVisible">false</item>
     </style>
 </resources>

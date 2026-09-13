@@ -12,12 +12,20 @@ CONFIG_BLE_MESH=y
 CONFIG_BLE_MESH_NODE=y
 CONFIG_BLE_MESH_PROV=y
 CONFIG_BLE_MESH_PB_ADV=y
-# CONFIG_BLE_MESH_PB_GATT is not set
+# PB-GATT is mandatory, not optional. The AOSP gateway provisions through the
+# Nordic Android Mesh SDK, which is a PB-GATT/Proxy-only provisioner: it
+# discovers a node by the Mesh Provisioning Service (0x1827) service data that
+# carries the 16-byte device UUID, then runs the whole provisioning exchange over
+# a GATT link. A PB-ADV-only build advertises the Unprovisioned Device Beacon
+# (AD type 0x2B), which carries no 16-bit service UUID at all, so the gateway's
+# ScanFilter can never match it and QR pairing silently never starts.
+CONFIG_BLE_MESH_PB_GATT=y
 CONFIG_BLE_MESH_SETTINGS=y
 
-# Status link receiver for the access node's manufacturer-specific BLE frames.
-# The scanner shares the BLE Mesh controller and does not require a provisioned
-# AppKey/vendor model.
+# The access-node status link is NOT raw BLE advertising. access_status_rx is fed
+# from ble_mesh_handler.c's vendor-model receive path
+# (ESP_BLE_MESH_VND_MODEL_OP_ACCESS_STATUS on group 0xC001), so it needs a
+# provisioned AppKey and vendor model -- and needs no BLE scan coexistence at all.
 # CONFIG_BLE_MESH_SUPPORT_BLE_SCAN is not set
 
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

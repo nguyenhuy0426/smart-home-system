@@ -54,12 +54,18 @@ public class FirebaseRealtimeGateway implements RealtimeGateway {
                 callback.onComplete(null);
                 return;
             }
-            String message = exception.getMessage();
-            RealtimeErrorKind kind = (message != null && message.toLowerCase(Locale.ROOT).contains("permission"))
-                    ? RealtimeErrorKind.PERMISSION_DENIED
-                    : RealtimeErrorKind.OTHER;
-            callback.onComplete(new RealtimeError(kind,
-                    message != null ? message : "Realtime Database write failed"));
+            callback.onComplete(toRealtimeError(exception));
+        });
+    }
+
+    @Override
+    public void update(Map<String, Object> pathValues, WriteCallback callback) {
+        for (String path : pathValues.keySet()) {
+            reference(path);
+        }
+        database.getReference().updateChildren(pathValues).addOnCompleteListener(task -> {
+            Exception exception = task.getException();
+            callback.onComplete(exception == null ? null : toRealtimeError(exception));
         });
     }
 
@@ -102,5 +108,21 @@ public class FirebaseRealtimeGateway implements RealtimeGateway {
                 kind = RealtimeErrorKind.OTHER;
         }
         return new RealtimeError(kind, error.getMessage());
+    }
+
+    private RealtimeError toRealtimeError(Exception error) {
+        String message = error.getMessage();
+        String normalized = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        RealtimeErrorKind kind;
+        if (normalized.contains("permission")) {
+            kind = RealtimeErrorKind.PERMISSION_DENIED;
+        } else if (normalized.contains("offline") || normalized.contains("network")
+                || normalized.contains("disconnect")) {
+            kind = RealtimeErrorKind.OFFLINE;
+        } else {
+            kind = RealtimeErrorKind.OTHER;
+        }
+        return new RealtimeError(kind,
+                message != null ? message : "Realtime Database write failed");
     }
 }

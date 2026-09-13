@@ -40,6 +40,7 @@ public final class HomeSnapshotParser {
         parseEvents(root.get("events"), accessEvents, detectionEvents);
         List<CommandRequest> commands = parseCommands(homeId, root.get("commandRequests"));
         List<RoomSummary> rooms = parseRooms(root.get("rooms"), nodes, accessEvents, detectionEvents);
+        Map<String, RoomCameraConfig> roomCameras = parseRoomCameras(root.get("roomCameras"));
 
         List<NodeSummary> sortedNodes = new ArrayList<>(nodes);
         Collections.sort(sortedNodes, (a, b) -> {
@@ -61,7 +62,32 @@ public final class HomeSnapshotParser {
 
         return new HomeSnapshot(
                 new HomeSummary(homeId, displayName, role),
-                rooms, sortedNodes, sortedAccess, sortedDetection, sortedCommands);
+                rooms, sortedNodes, sortedAccess, sortedDetection, sortedCommands, roomCameras);
+    }
+
+    private static Map<String, RoomCameraConfig> parseRoomCameras(Object raw) {
+        Map<String, Object> cameras = asStringMap(raw);
+        Map<String, RoomCameraConfig> result = new LinkedHashMap<>();
+        if (cameras == null) return result;
+
+        for (Map.Entry<String, Object> entry : cameras.entrySet()) {
+            String roomId = entry.getKey();
+            Map<String, Object> camera = asStringMap(entry.getValue());
+            if (!isIdentifier(roomId) || camera == null) continue;
+
+            String updatedBy = str(camera, "updatedBy");
+            Long updatedAtEpochMs = lng(camera, "updatedAtEpochMs");
+            if (updatedBy == null || updatedAtEpochMs == null) continue;
+
+            try {
+                String rtspUrl = RtspUrlValidator.validate(str(camera, "rtspUrl"));
+                result.put(roomId, new RoomCameraConfig(
+                        roomId, rtspUrl, updatedBy, updatedAtEpochMs));
+            } catch (IllegalArgumentException ignored) {
+                // Invalid records are skipped without exposing their URL.
+            }
+        }
+        return result;
     }
 
     private static List<NodeSummary> parseNodes(String homeId, Object raw, Object descriptorsRaw) {

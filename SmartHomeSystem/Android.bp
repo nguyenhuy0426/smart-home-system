@@ -24,6 +24,13 @@ java_import {
     static_libs: ["smarthome-spongycastle-core-1.58.0.0"],
 }
 
+java_import {
+    name: "smarthome-zxing-core-3.5.3",
+    jars: ["libs/mesh/core-3.5.3.jar"],
+    sdk_version: "current",
+}
+
+
 android_library_import {
     name: "smarthome-nordic-mesh-3.4.0",
     aars: ["libs/mesh/mesh-3.4.0.aar"],
@@ -69,7 +76,9 @@ android_app {
         "androidx.lifecycle_lifecycle-runtime-ktx",
         "onnxruntime-android-prebuilt",
         "smarthome-nordic-mesh-3.4.0",
+        "smarthome-zxing-core-3.5.3",
     ],
+
     jni_libs: [
         "libonnxruntime",
         "libonnxruntime4j_jni",
@@ -97,9 +106,16 @@ java_test_host {
         "src/com/android/smarthome/security/EcdsaSignatureFormat.java",
         "src/com/android/smarthome/security/FaceAssertionExchange.java",
         "src/com/android/smarthome/mesh/MeshMessages.java",
+        // MeshVendorCodec.encodeSealedSetConfig() calls into this, so the host
+        // test module does not compile without it. Pure JVM crypto, no framework.
+        "src/com/android/smarthome/mesh/MeshConfigSealer.kt",
         "src/com/android/smarthome/mesh/MeshVendorCodec.java",
         "src/com/android/smarthome/mesh/MeshSessionStateMachine.java",
         "src/com/android/smarthome/camera/CameraLifecyclePolicy.java",
+        // The pairing QR parser, split out of QrCodeScanner so it can be tested at
+        // all: QrCodeScanner itself pulls in android.graphics.Bitmap and ZXing, neither
+        // of which exists in a java_test_host JVM.
+        "src/com/android/smarthome/camera/QrPairingCodec.kt",
         "src/com/android/smarthome/face/FaceObservation.java",
         "src/com/android/smarthome/face/FaceTracker.java",
         "src/com/android/smarthome/face/FaceQualityGate.java",

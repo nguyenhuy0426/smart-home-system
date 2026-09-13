@@ -32,6 +32,7 @@ import no.nordicsemi.android.mesh.transport.ProvisionedMeshNode
 import no.nordicsemi.android.mesh.transport.VendorModelMessageStatus
 import no.nordicsemi.android.mesh.transport.VendorModelMessageUnacked
 import no.nordicsemi.android.mesh.utils.AuthenticationOOBMethods
+import no.nordicsemi.android.mesh.utils.MeshParserUtils
 import java.net.ProtocolException
 import java.util.ArrayDeque
 import java.util.UUID
@@ -61,6 +62,7 @@ class NordicMeshController(
         private const val MAX_ATTENTION_SECONDS = 5
         private const val MAX_GATT_MTU = 517
         private const val DEFAULT_PACKET_SIZE = 20
+        private const val PROXY_REDISCOVERY_GRACE_MS = 15_000L
         private val PROVISIONING_SERVICE = UUID.fromString("00001827-0000-1000-8000-00805f9b34fb")
         private val PROVISIONING_IN = UUID.fromString("00002adb-0000-1000-8000-00805f9b34fb")
         private val PROVISIONING_OUT = UUID.fromString("00002adc-0000-1000-8000-00805f9b34fb")
@@ -86,9 +88,32 @@ class NordicMeshController(
     private var active: Candidate? = null
     private var pendingAddress: String? = null
     private var pendingConfigurationNode: Int? = null
+    private var pendingAuthData: ByteArray? = null
+    private var pendingNodeName: String? = null
     private var packetSize = DEFAULT_PACKET_SIZE
     private var writeActive = false
     @Volatile private var ready = false
+
+    /**
+     * Set immediately before the deliberate post-provisioning `gatt.disconnect()`.
+     *
+     * PB-GATT and Proxy are two different GATT services on the same node, so the bearer
+     * must be torn down and re-established after provisioning completes. That disconnect
+     * arrives through the very same [BluetoothGattCallback.onConnectionStateChange] path
+     * as a real link loss; without this flag it was reported as an error, which aborted
+     * the QR pairing attempt before the sealed Wi-Fi config could ever be sent.
+     */
+    private var expectedDisconnect = false
+
+    /**
+     * Relaxes the post-provisioning reconnect from "only [pendingAddress]" to "any Proxy".
+     *
+     * A freshly provisioned node may come back under a different BD address (BLE privacy
+     * allows a resolvable private address), in which case the targeted match would never
+     * fire. After [PROXY_REDISCOVERY_GRACE_MS] we therefore accept any Proxy advertiser
+     * and let the mesh layer route the configuration messages.
+     */
+    private var allowAnyProxyReconnect = false
 
     init {
         manager.setMeshManagerCallbacks(this)
@@ -111,13 +136,20 @@ class NordicMeshController(
         val candidate = Candidate(result.device, uuid, isProxy)
         candidates[address] = candidate
         listener.onCandidate(address, isProxy)
-        if (state.state() == MeshSessionStateMachine.State.SCANNING &&
-            ((pendingAddress != null && pendingAddress == address) || (pendingAddress == null && isProxy))) {
+        if (state.state() != MeshSessionStateMachine.State.SCANNING) return@post
+        val targeted = pendingAddress
+        // While a node is awaiting AppKey Add / Model App Bind we must land on its Proxy
+        // service, not on a stale unprovisioned PB-GATT advertisement.
+        val needProxy = pendingConfigurationNode != null
+        val matchesTarget = targeted != null && targeted.equals(address, ignoreCase = true) &&
+            (!needProxy || isProxy)
+        val fallbackToAnyProxy = targeted != null && isProxy && allowAnyProxyReconnect
+        if (matchesTarget || fallbackToAnyProxy || (targeted == null && isProxy)) {
             connect(candidate)
         }
     }
 
-    fun provisionNode(deviceAddress: String): Boolean {
+    fun provisionNode(deviceAddress: String, authData: ByteArray? = null, nodeName: String = "SmartHome Node"): Boolean {
         val normalized = deviceAddress.uppercase()
         return handler.post {
             val candidate = candidates.entries.firstOrNull { it.key.uppercase() == normalized }?.value
@@ -125,11 +157,61 @@ class NordicMeshController(
                 listener.onError("PB-GATT candidate not found or has no valid device UUID")
                 return@post
             }
+            pendingAuthData = authData?.clone()
+            pendingNodeName = nodeName
             pendingAddress = deviceAddress
+            pendingConfigurationNode = null
+            allowAnyProxyReconnect = false
+            expectedDisconnect = false
             connect(candidate)
         }
     }
 
+    fun getCandidateUuid(deviceAddress: String): UUID? {
+        val normalized = deviceAddress.uppercase()
+        return candidates.entries.firstOrNull { it.key.uppercase() == normalized }?.value?.uuid
+    }
+
+    /**
+     * Raw 16-byte Mesh device UUID of a provisioned node, in advertising byte order.
+     *
+     * This is the only trustworthy source of `node_uuid`: it comes from the node's own
+     * Mesh Provisioning Service data and is byte-for-byte the `dev_uuid` the firmware
+     * feeds into HKDF. Never synthesise this value -- a mismatch silently breaks
+     * AES-GCM authentication on the node.
+     */
+    fun getNodeUuid(unicastAddress: Int): ByteArray? {
+        val node = network?.nodes?.firstOrNull { it.unicastAddress == unicastAddress } ?: return null
+        return parseUuidBytes(node.uuid)
+    }
+
+    /** Unicast address of the provisioned node whose device UUID matches [uuid], if any. */
+    fun findNodeAddressByUuid(uuid: UUID): Int? {
+        val nodes = network?.nodes ?: return null
+        val target = MeshParserUtils.uuidToBytes(uuid) ?: return null
+        return nodes.firstOrNull { parseUuidBytes(it.uuid)?.contentEquals(target) == true }
+            ?.unicastAddress
+    }
+
+    private fun parseUuidBytes(uuid: String?): ByteArray? {
+        val text = uuid?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            MeshParserUtils.uuidToBytes(UUID.fromString(MeshParserUtils.formatUuid(text) ?: text))
+                ?.takeIf { it.size == 16 }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+
+    /**
+     * Queues a vendor message for [destination].
+     *
+     * A `true` return only means the message was accepted onto the mesh I/O thread; the
+     * PDU is built, encrypted and written asynchronously. Callers that need proof of
+     * delivery must wait for the node's own `OP_STATUS` reply (see
+     * [QrProvisioningCoordinator]) -- never treat this return value as an acknowledgement.
+     */
     fun sendVendor(destination: Int, opcode: Int, payload: ByteArray): Boolean {
         if (!ready || destination !in 1..0x7fff) return false
         return handler.post {
@@ -199,7 +281,13 @@ class NordicMeshController(
 
     @SuppressLint("MissingPermission")
     private fun enqueuePdu(pdu: ByteArray) {
-        if (!ready && state.state() != MeshSessionStateMachine.State.NOTIFICATIONS) return
+        if (!ready && state.state() != MeshSessionStateMachine.State.NOTIFICATIONS) {
+            // The mesh library assumes every PDU it hands the bearer is transmitted.
+            // Dropping one silently left provisioning waiting for a reply that could never
+            // arrive, until the caller's own timeout expired. Tear the session down instead.
+            fail("Mesh PDU dropped: bearer not ready (state=${state.state()})")
+            return
+        }
         var offset = 0
         while (offset < pdu.size) {
             val end = minOf(pdu.size, offset + packetSize)
@@ -228,11 +316,20 @@ class NordicMeshController(
         }
     }
 
+    private fun fail(detail: String) = teardown(detail, notifyError = true)
+
+    /**
+     * Drops the current GATT link and schedules a rescan.
+     *
+     * [notifyError] is false for the deliberate post-provisioning bearer switch, which is
+     * a normal step of the flow and must not be reported to the QR coordinator as a
+     * provisioning failure.
+     */
     @SuppressLint("MissingPermission")
-    private fun fail(detail: String) {
+    private fun teardown(detail: String, notifyError: Boolean) {
         ready = false
         writeQueue.clear(); writeActive = false
-        listener.onError(detail)
+        if (notifyError) listener.onError(detail)
         val generation = state.generation()
         state.linkLost()
         listener.onState(state.state(), detail)
@@ -250,7 +347,15 @@ class NordicMeshController(
             handler.post {
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     if (state.connected(true) == MeshSessionStateMachine.Action.DISCOVER) discoverServices()
-                } else if (gatt === g) fail("Mesh GATT disconnected status=$status")
+                } else if (gatt === g) {
+                    val expected = expectedDisconnect
+                    expectedDisconnect = false
+                    if (expected) {
+                        teardown("Switching to Proxy bearer after provisioning", notifyError = false)
+                    } else {
+                        fail("Mesh GATT disconnected status=$status")
+                    }
+                }
             }
         }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
@@ -338,34 +443,73 @@ class NordicMeshController(
     override fun getMtu(): Int = packetSize
 
     override fun onProvisioningStateChanged(node: UnprovisionedMeshNode, status: ProvisioningState.States, data: ByteArray?) {
+        if (status == ProvisioningState.States.PROVISIONING_AUTHENTICATION_STATIC_OOB_WAITING) {
+            val auth = pendingAuthData
+            if (auth != null) {
+                try {
+                    val hex = no.nordicsemi.android.mesh.utils.MeshParserUtils.bytesToHex(auth, false)
+                    manager.setProvisioningAuthentication(hex)
+                } catch (e: Exception) {
+                    fail("Failed to set static OOB auth data: ${e.message}")
+                }
+            } else {
+                fail("Static OOB required by node but none was provided")
+            }
+            return
+        }
         if (status != ProvisioningState.States.PROVISIONING_CAPABILITIES) return
         handler.post {
             val capabilities = node.provisioningCapabilities ?: return@post fail("Missing provisioning capabilities")
             val methods = capabilities.availableOOBTypes
-            if (capabilities.isPublicKeyOobSupported || methods.size != 1 ||
-                methods[0] != AuthenticationOOBMethods.NO_OOB_AUTHENTICATION) {
-                fail("Node requires interactive OOB; unattended provisioning denied")
+            val supportsStaticOob = methods.contains(AuthenticationOOBMethods.STATIC_OOB_AUTHENTICATION)
+            val supportsNoOob = methods.contains(AuthenticationOOBMethods.NO_OOB_AUTHENTICATION)
+
+            if (capabilities.isPublicKeyOobSupported || (!supportsStaticOob && !supportsNoOob)) {
+                fail("Node requires unsupported OOB method; provisioning denied")
                 return@post
             }
+
             val mesh = network ?: return@post fail("Mesh network unavailable")
             try {
                 mesh.assignUnicastAddress(mesh.nextAvailableUnicastAddress(capabilities.numberOfElements.toInt(), mesh.selectedProvisioner))
-                node.nodeName = "SmartHome Access Node"
-                manager.startProvisioning(node)
+                node.nodeName = pendingNodeName ?: "SmartHome Node"
+                if (supportsStaticOob && pendingAuthData != null) {
+                    manager.startProvisioningWithStaticOOB(node)
+                } else {
+                    manager.startProvisioning(node)
+                }
             } catch (error: IllegalArgumentException) { fail("Provisioning start failed: ${error.message}") }
         }
     }
+
     override fun onProvisioningFailed(node: UnprovisionedMeshNode, status: ProvisioningState.States, data: ByteArray) {
-        handler.post { fail("Provisioning failed: $status") }
+        handler.post {
+            pendingAuthData?.let { java.util.Arrays.fill(it, 0.toByte()) }
+            pendingAuthData = null
+            pendingNodeName = null
+            fail("Provisioning failed: $status")
+        }
     }
     override fun onProvisioningCompleted(node: ProvisionedMeshNode, status: ProvisioningState.States, data: ByteArray) {
         handler.post {
+            pendingAuthData?.let { java.util.Arrays.fill(it, 0.toByte()) }
+            pendingAuthData = null
+            pendingNodeName = null
             listener.onProvisioned(node.unicastAddress)
             pendingConfigurationNode = node.unicastAddress
-            pendingAddress = null
+            allowAnyProxyReconnect = false
+            val configuring = node.unicastAddress
+            handler.postDelayed({
+                if (pendingConfigurationNode == configuring) allowAnyProxyReconnect = true
+            }, PROXY_REDISCOVERY_GRACE_MS)
+            // pendingAddress is deliberately kept: the AppKey Add / Model App Bind that
+            // follows must reach THIS node. Both nodes run with Relay disabled, so a
+            // proxy link to a different node cannot forward configuration to it.
+            expectedDisconnect = true
             try { gatt?.disconnect() } catch (_: SecurityException) { }
         }
     }
+
 
     override fun onTransactionFailed(dst: Int, hasIncompleteTimerExpired: Boolean) { listener.onError("Mesh transaction failed dst=0x${dst.toString(16)}") }
     override fun onUnknownPduReceived(src: Int, accessPayload: ByteArray) { listener.onError("Unknown Mesh PDU from 0x${src.toString(16)}") }
@@ -389,6 +533,8 @@ class NordicMeshController(
                         return fail("Vendor Model App Bind denied by node")
                     }
                     pendingConfigurationNode = null
+                    pendingAddress = null
+                    allowAnyProxyReconnect = false
                     listener.onConfigured(src)
                     return
                 }

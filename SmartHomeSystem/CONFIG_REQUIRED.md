@@ -12,7 +12,8 @@ Consumers: `security/OAuthBackendHandler.kt` (OAuth providers, Firebase key),
 
 ```jsonc
 {
-  "firebase_api_key": "",          // TODO_USER_CONFIG — Firebase Web API key (rotate the leaked AIzaSyBZMe...89vM key first)
+  "firebase_api_key": "",          // TODO_USER_CONFIG — Firebase Web API key
+  "firebase_project_id": "smart-home-system-e8c91",
   "firebase_database_url": "https://smart-home-system-e8c91-default-rtdb.asia-southeast1.firebasedatabase.app",
 
   // TODO_USER_CONFIG — 64 hex chars (openssl rand -hex 32); must equal the

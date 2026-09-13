@@ -14,7 +14,7 @@
         android:background="@color/sh_bg"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="@color/sh_text_primary"
-        app:title="Camera &amp; Cảnh báo"
+        app:title="@string/cam_title"
         app:titleTextColor="@color/sh_text_primary" />
 
     <ScrollView
@@ -66,7 +66,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
-                        android:text="TRỰC TIẾP"
+                        android:text="@string/cam_live_badge"
                         android:textColor="@color/sh_text_primary"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -77,7 +77,7 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom|start"
                     android:layout_margin="12dp"
-                    android:text="CCTV Phòng khách"
+                    android:text="@string/cam_preview_name"
                     android:textColor="@color/sh_text_primary"
                     android:textSize="14sp" />
             </FrameLayout>
@@ -88,7 +88,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="22dp"
                 android:fontFamily="sans-serif-medium"
-                android:text="Tính năng nhận diện AI"
+                android:text="@string/cam_section_ai"
                 android:textColor="@color/sh_text_primary"
                 android:textSize="16sp" />
 
@@ -126,7 +126,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Phát hiện té ngã"
+                        android:text="@string/detection_fall"
                         android:textColor="@color/sh_text_primary"
                         android:textSize="15sp" />
 
@@ -135,7 +135,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Đang bật • Không phát hiện bất thường"
+                        android:text="@string/cam_fall_on"
                         android:textColor="@color/sh_text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -183,7 +183,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Phát hiện người"
+                        android:text="@string/cam_human_toggle"
                         android:textColor="@color/sh_text_primary"
                         android:textSize="15sp" />
 
@@ -192,7 +192,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Đang bật • 1 người trong khung hình"
+                        android:text="@string/cam_human_on"
                         android:textColor="@color/sh_text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -219,7 +219,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:fontFamily="sans-serif-medium"
-                    android:text="Lịch sử cảnh báo"
+                    android:text="@string/cam_section_history"
                     android:textColor="@color/sh_text_primary"
                     android:textSize="16sp" />
 
@@ -227,7 +227,7 @@
                     android:id="@+id/btn_clear_history"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Xoá tất cả"
+                    android:text="@string/cam_clear_history"
                     android:textColor="@color/sh_accent"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -240,7 +240,7 @@
                 android:layout_marginTop="10dp"
                 android:nestedScrollingEnabled="false"
                 app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-                tools:listitem="@layout/item_detection_event" />
+                tools:listitem="@layout/item_detection" />
 
         </LinearLayout>
     </ScrollView>

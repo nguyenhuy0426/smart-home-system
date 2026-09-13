@@ -100,7 +100,8 @@ public class RoomOverviewAdapter extends RecyclerView.Adapter<RoomOverviewAdapte
         void bind(RoomSummary room, int nodeCount, int imageRes) {
             imgPhoto.setImageResource(imageRes);
             tvName.setText(room.label);
-            tvCount.setText(nodeCount + " thiết bị");
+            tvCount.setText(itemView.getContext()
+                    .getString(R.string.room_device_count, nodeCount));
             imgIcon.setImageResource(R.drawable.ic_tab_home);
         }
     }

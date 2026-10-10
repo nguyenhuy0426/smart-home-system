@@ -30,8 +30,8 @@ embedded OAuth WebView or simulated provider login.
 
 1. Open **Build > Realtime Database > Create Database**.
 2. Choose the region closest to the home deployment and start in **Locked mode**.
-3. Copy the complete rules from
-   `/home/huynn/aosp/source/packages/apps/SmartHomeSystem/config/firebase_database.rules.example.json`
+3. Copy the complete rules from the repository's single source of truth,
+   `/home/huynn/smart_home/database.rules.json`,
    into the Firebase **Rules** tab and publish them.
 4. Record the database URL, for example
    `https://YOUR_PROJECT_ID-default-rtdb.REGION.firebasedatabase.app` or the exact URL shown by the
@@ -130,4 +130,3 @@ No fake frame or detection is substituted.
 
 Debug APKs show **Preview main interface (debug only)** on the login screen. This route carries no
 Firebase identity, reads no home data, and cannot submit commands. Release APKs do not show it.
-

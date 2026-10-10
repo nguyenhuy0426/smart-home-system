@@ -4,6 +4,7 @@ build_test/
 out/
 .pio/
 .gradle/
+node_modules/
 .cxx/
 .externalNativeBuild/
 .worktrees/

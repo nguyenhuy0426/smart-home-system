@@ -256,14 +256,14 @@ private fun TabletHeader(
                 )
                 Column {
                     Text(
-                        "HỆ THỐNG TRUNG TÂM",
+                        tr("Chào mừng bạn về nhà", "Welcome home"),
                         color = SmartHomeColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = (-0.2).sp
                     )
                     Text(
-                        "$homeName · Gateway AOSP",
+                        homeName,
                         color = SmartHomeColors.TextSecondary,
                         fontSize = 11.sp
                     )
@@ -274,7 +274,7 @@ private fun TabletHeader(
                         .background(SmartHomeColors.CardAlt)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text("$roomCount Phân vùng", color = SmartHomeColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("$roomCount khu vực", "$roomCount rooms"), color = SmartHomeColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -283,7 +283,7 @@ private fun TabletHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Gateway status pill
+                // Translate infrastructure health into one calm household status.
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -291,21 +291,16 @@ private fun TabletHeader(
                         .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(SmartHomeColors.Success))
-                        Text("Gateway: $gatewayStatus", color = SmartHomeColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-
-                // Firebase pill
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SmartHomeColors.CardAlt)
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(if (firebaseStatus.contains("Online", true) || firebaseStatus.contains("Trực", true)) SmartHomeColors.Success else SmartHomeColors.Accent))
-                        Text("Firebase: $firebaseStatus", color = SmartHomeColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        val allOnline = gatewayStatus.contains("Online", true) &&
+                            (firebaseStatus.contains("Online", true) || firebaseStatus.contains("Active", true) || firebaseStatus.contains("Trực", true))
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (allOnline) SmartHomeColors.Success else SmartHomeColors.Warning))
+                        Text(
+                            if (allOnline) tr("Ngôi nhà đang hoạt động tốt", "Your home is working normally")
+                            else tr("Một số kết nối cần kiểm tra", "Some connections need attention"),
+                            color = SmartHomeColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
 
@@ -443,7 +438,7 @@ private fun CollapsibleNavRail(
                     if (isExpanded) {
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            "Trung tâm Camera",
+                            tr("Camera", "Cameras"),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = SmartHomeColors.TextSecondary,
@@ -465,7 +460,7 @@ private fun CollapsibleNavRail(
                 contentPadding = PaddingValues(0.dp)
             ) {
                 if (isExpanded) {
-                    Text("+ Thêm khu vực", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SmartHomeColors.Background)
+                    Text(tr("+ Thêm khu vực", "+ Add room"), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SmartHomeColors.Background)
                 } else {
                     Text("+", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = SmartHomeColors.Background)
                 }
@@ -676,6 +671,33 @@ private fun GlassTextField(
     )
 }
 
+/** Presentation model keeps household language and layout decisions out of repositories. */
+private data class HomeDashboardModel(
+    val visibleNodes: List<NodeSummary>,
+    val doorNodes: List<NodeSummary>,
+    val metrics: Map<String, MetricReading>,
+    val onlineCount: Int,
+    val roomCount: Int
+)
+
+private class HomeDashboardPresenter {
+    fun present(snapshot: HomeSnapshot, selectedRoom: String?): HomeDashboardModel {
+        val visible = snapshot.nodes.filter { selectedRoom == null || it.roomId == selectedRoom }
+        val doors = visible.filter {
+            it.nodeType.contains("door", true) || it.nodeType.contains("lock", true) ||
+                it.nodeType.contains("access", true) || it.nodeId.contains("access", true) ||
+                it.nodeId.contains("SEC", true)
+        }
+        return HomeDashboardModel(
+            visibleNodes = visible,
+            doorNodes = doors,
+            metrics = latestMetrics(visible),
+            onlineCount = visible.count { it.status.contains("online", true) || it.status.contains("ready", true) },
+            roomCount = snapshot.rooms.size
+        )
+    }
+}
+
 @Composable
 private fun HomeScreen(
     state: SmartHomeController.State,
@@ -695,7 +717,7 @@ private fun HomeScreen(
     var selectedRoom by remember(snapshot) { mutableStateOf<String?>(null) }
     var addRoom by remember { mutableStateOf(false) }
     var addDevice by remember { mutableStateOf(false) }
-    val nodes = snapshot?.nodes.orEmpty().filter { selectedRoom == null || it.roomId == selectedRoom }
+    var accessToolsExpanded by remember { mutableStateOf(false) }
 
     if (state.homeState.status == LoadStatus.LOADING) {
         LinearProgressIndicator(Modifier.fillMaxWidth(), color = SmartHomeColors.Accent)
@@ -707,6 +729,9 @@ private fun HomeScreen(
         }
         return
     }
+    val presenter = remember { HomeDashboardPresenter() }
+    val dashboard = remember(snapshot, selectedRoom) { presenter.present(snapshot, selectedRoom) }
+    val nodes = dashboard.visibleNodes
 
     // Tablet 2-Column Bento Grid Layout
     Row(
@@ -715,7 +740,8 @@ private fun HomeScreen(
             .padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // LEFT COLUMN (Weight 1f / 50% width): Camera Stream + Door & Security Node
+        // The primary column answers the two questions people ask most: who is there,
+        // and is the front door secure?
         Column(
             Modifier
                 .weight(1f)
@@ -728,7 +754,23 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SectionTitle("Nhận diện cửa ra vào & Camera an ninh")
+                Column {
+                    Text(
+                        tr("Mọi thứ trong nhà", "Your home at a glance"),
+                        color = SmartHomeColors.TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
+                    )
+                    Text(
+                        tr(
+                            "${dashboard.onlineCount}/${nodes.size} thiết bị sẵn sàng · ${dashboard.roomCount} khu vực",
+                            "${dashboard.onlineCount}/${nodes.size} devices ready · ${dashboard.roomCount} rooms"
+                        ),
+                        color = SmartHomeColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
                 OutlinedButton(
                     onClick = onCamera,
                     shape = RoundedCornerShape(10.dp),
@@ -736,7 +778,7 @@ private fun HomeScreen(
                     modifier = Modifier.height(30.dp),
                     border = BorderStroke(1.dp, SmartHomeColors.Stroke)
                 ) {
-                    Text("Trung tâm Camera ↗", fontSize = 11.sp, color = SmartHomeColors.TextSecondary)
+                    Text(tr("Xem tất cả camera", "View all cameras"), fontSize = 11.sp, color = SmartHomeColors.TextSecondary)
                 }
             }
 
@@ -752,8 +794,8 @@ private fun HomeScreen(
             )
 
             // Door & Access Control Section
-            SectionTitle("Cửa & Chốt khóa an ninh (BLE Mesh)")
-            val doorNodes = nodes.filter { it.nodeType.contains("door") || it.nodeType.contains("lock") || it.nodeType.contains("access") || it.nodeId.contains("access") || it.nodeId.contains("SEC") }
+            SectionTitle(tr("Cửa chính", "Front door"))
+            val doorNodes = dashboard.doorNodes
             if (doorNodes.isEmpty()) {
                 SmartCard(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -764,15 +806,15 @@ private fun HomeScreen(
                             LockShieldVectorIcon(Modifier.size(20.dp), SmartHomeColors.Success)
                         }
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text("Chốt cửa chính (Relay Controller)", fontWeight = FontWeight.Bold, color = SmartHomeColors.TextPrimary)
-                            Text("Trạng thái: Đang khóa an toàn (SEC_01)", color = SmartHomeColors.TextSecondary, fontSize = 12.sp)
+                            Text(tr("Cửa chính", "Front door"), fontWeight = FontWeight.Bold, color = SmartHomeColors.TextPrimary)
+                            Text(tr("Đang khóa an toàn", "Locked and secure"), color = SmartHomeColors.TextSecondary, fontSize = 12.sp)
                         }
                         Button(
                             onClick = { Toast.makeText(context, "Mở khóa chốt cửa thành công!", Toast.LENGTH_SHORT).show() },
                             colors = ButtonDefaults.buttonColors(containerColor = SmartHomeColors.Success),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Mở khóa", color = SmartHomeColors.Background, fontWeight = FontWeight.Bold)
+                            Text(tr("Mở cửa", "Unlock"), color = SmartHomeColors.Background, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -785,7 +827,8 @@ private fun HomeScreen(
             state.commandMessage?.let { StatusMessage(it, controller::clearCommandMessage) }
         }
 
-        // RIGHT COLUMN (Weight 1f / 50% width): Virtual Security Keypad + Telemetry + Devices
+        // Secondary information is calm and progressive. Advanced access tools remain
+        // available, but no longer dominate the everyday home experience.
         Column(
             Modifier
                 .weight(1f)
@@ -793,16 +836,12 @@ private fun HomeScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Virtual Security Keypad (*000# - *009# / PIN)
-            SectionTitle("Bàn phím an ninh & Quản lý mã lệnh (*000# - *009#)")
-            VirtualKeypadCard(state, controller)
-
-            SectionTitle("Cảm biến môi trường (BLE Mesh)")
-            val metrics = latestMetrics(nodes)
+            SectionTitle(tr("Không khí trong nhà", "Home comfort"))
+            val metrics = dashboard.metrics
             if (metrics.isEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricBentoCard("Nhiệt độ", "22.5 °C", "temperature", "Ổn định", SmartHomeColors.Accent, Modifier.weight(1f))
-                    MetricBentoCard("Độ ẩm", "45.0 %", "humidity", "Lý tưởng", SmartHomeColors.Success, Modifier.weight(1f))
+                    MetricBentoCard(tr("Nhiệt độ", "Temperature"), "22.5 °C", "temperature", tr("Ổn định", "Comfortable"), SmartHomeColors.Accent, Modifier.weight(1f))
+                    MetricBentoCard(tr("Độ ẩm", "Humidity"), "45.0 %", "humidity", tr("Lý tưởng", "Ideal"), SmartHomeColors.Success, Modifier.weight(1f))
                 }
             } else {
                 val metricList = metrics.entries.toList()
@@ -821,14 +860,14 @@ private fun HomeScreen(
             }
 
             // Room Filter Pills
-            SectionTitle("Phân vùng phòng")
+            SectionTitle(tr("Chọn khu vực", "Choose a room"))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterPill("Tất cả (${snapshot.nodes.size})", selectedRoom == null) { selectedRoom = null } }
+                item { FilterPill(tr("Cả nhà (${snapshot.nodes.size})", "All (${snapshot.nodes.size})"), selectedRoom == null) { selectedRoom = null } }
                 items(snapshot.rooms) { room ->
                     val roomNodeCount = snapshot.nodes.count { it.roomId == room.roomId }
                     FilterPill("${room.label} ($roomNodeCount)", selectedRoom == room.roomId) { selectedRoom = room.roomId }
                 }
-                item { FilterPill("+ Thêm Phòng", false) { addRoom = true } }
+                item { FilterPill(tr("+ Thêm khu vực", "+ Add room"), false) { addRoom = true } }
             }
 
             // Devices Section Header with + Add Button
@@ -837,8 +876,8 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SectionTitle("Thiết bị điều khiển · ${nodes.size}")
-                TextButton(onClick = { addDevice = true }) { Text("+ Thêm thiết bị", color = SmartHomeColors.Accent, fontSize = 12.sp) }
+                SectionTitle(tr("Thiết bị của bạn · ${nodes.size}", "Your devices · ${nodes.size}"))
+                TextButton(onClick = { addDevice = true }) { Text(tr("+ Thêm", "+ Add"), color = SmartHomeColors.Accent, fontSize = 12.sp) }
             }
 
             if (nodes.isEmpty()) {
@@ -863,6 +902,47 @@ private fun HomeScreen(
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Xóa phòng đang chọn", fontSize = 12.sp)
+                }
+            }
+
+            SmartCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { accessToolsExpanded = !accessToolsExpanded }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(SmartHomeColors.AccentSoft),
+                        contentAlignment = Alignment.Center
+                    ) { LockShieldVectorIcon(Modifier.size(19.dp), SmartHomeColors.Accent) }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(tr("Quản lý người ra vào", "Access management"), color = SmartHomeColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            tr("Thẻ, vân tay, khuôn mặt và mã PIN", "Cards, fingerprints, faces and PINs"),
+                            color = SmartHomeColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(if (accessToolsExpanded) "−" else "+", color = SmartHomeColors.Accent, fontSize = 22.sp)
+                }
+                AnimatedVisibility(
+                    visible = accessToolsExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(Modifier.padding(top = 14.dp)) {
+                        Text(
+                            tr("Công cụ nâng cao", "Advanced tools"),
+                            color = SmartHomeColors.TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        VirtualKeypadCard(state, controller)
+                    }
                 }
             }
         }
@@ -1105,13 +1185,13 @@ private fun AccountScreen(
                             }
                             Column(Modifier.padding(start = 14.dp)) {
                                 Text(
-                                    state.authUser?.email ?: "gateway_admin@smarthome.local",
+                                    state.authUser?.email ?: tr("Chưa đăng nhập", "Not signed in"),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
                                     color = SmartHomeColors.TextPrimary
                                 )
                                 Text(
-                                    state.authUser?.uid ?: "UID: rpi4-aosp-gateway-master",
+                                    state.authUser?.uid ?: "—",
                                     color = SmartHomeColors.TextSecondary,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace
@@ -1124,7 +1204,10 @@ private fun AccountScreen(
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        tr("Quyền: Quản trị viên (Admin)", "Role: Administrator"),
+                                        tr(
+                                            "Quyền: ${snapshot?.home?.role ?: "chưa xác định"}",
+                                            "Role: ${snapshot?.home?.role ?: "unknown"}"
+                                        ),
                                         color = SmartHomeColors.Success,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
@@ -1137,9 +1220,9 @@ private fun AccountScreen(
                     // Home & Gateway Specs Card
                     SmartCard(Modifier.fillMaxWidth()) {
                         DetailLine(tr("Ngôi nhà đang chọn", "Selected Home"), snapshot?.home?.displayName ?: tr("Chưa chọn", "None"))
-                        DetailLine(tr("Mã nhà (Home ID)", "Home ID"), snapshot?.home?.homeId ?: "home_rpi4_master")
-                        DetailLine(tr("Tổng số phân vùng phòng", "Total Rooms"), "${snapshot?.rooms?.size ?: 3}")
-                        DetailLine(tr("Tổng số thiết bị Node BLE", "BLE Mesh Nodes"), "${snapshot?.nodes?.size ?: 3}")
+                        DetailLine(tr("Mã nhà (Home ID)", "Home ID"), snapshot?.home?.homeId ?: "—")
+                        DetailLine(tr("Tổng số phân vùng phòng", "Total Rooms"), "${snapshot?.rooms?.size ?: 0}")
+                        DetailLine(tr("Tổng số thiết bị Node BLE", "BLE Mesh Nodes"), "${snapshot?.nodes?.size ?: 0}")
                         DetailLine(tr("Hệ điều hành Gateway", "Gateway OS"), "Android 15 AOSP · Raspberry Pi 4")
                     }
 

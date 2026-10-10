@@ -2,7 +2,9 @@
 package com.android.smarthome.face;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import java.util.List;
 import org.junit.Test;
@@ -55,5 +57,14 @@ public class FaceEnrollmentSessionTest {
         assertThrows(IllegalArgumentException.class, () -> new FaceEnrollmentSession(1, 2, 1000));
         assertThrows(IllegalArgumentException.class, () -> new FaceEnrollmentSession(1, 9, 1000));
         assertThrows(IllegalArgumentException.class, () -> new FaceEnrollmentSession(1, 3, 0));
+    }
+
+    @Test
+    public void onlyFaceCommandStartsGatewayCaptureWithoutWaitingForNodeIo() {
+        assertTrue(FaceEnrollmentSession.isGatewayStartCommand("*002#"));
+        assertFalse(FaceEnrollmentSession.isGatewayStartCommand("*001#"));
+        assertFalse(FaceEnrollmentSession.isGatewayStartCommand("*005#"));
+        assertFalse(FaceEnrollmentSession.isGatewayStartCommand(null));
+        assertEquals(60_000L, FaceEnrollmentSession.DEFAULT_TIMEOUT_MILLIS);
     }
 }

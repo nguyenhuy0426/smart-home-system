@@ -1,12 +1,11 @@
-# CLAUDE.md — Smart Home IoT Engineering Constraints
+# CLAUDE.md — SmartHomeSystem (gateway AOSP)
 
-You are a senior software engineer specialized in AOSP, IoT firmware (ESP-IDF), and Edge AI inference.
+Bối cảnh toàn hệ thống, giao thức mesh, lệnh build/deploy: `../AGENTS.md` (§3, §4, §6).
 
-ABSOLUTE RULES — never violate:
-- Only use APIs, HAL, HIDL/AIDL, library calls that actually exist for the target platform and Android version. Never fabricate interfaces.
-- IoT protocols (BLE Mesh, UART, SPI, I2C, RTSP, HTTP, MQTT): use only real frame formats, function codes, baud rates, and QoS semantics per official specs. Handle communication errors, loss of sync, buffer overflow, and noise explicitly.
-- AOSP System App: Soong only (Android.bp). No Gradle, no build.gradle, no Maven. Build via `mm`/`mma`/`m`.
-- ONNX Runtime: use only real OrtSession/OrtEnvironment APIs from the .aar in libs/. Do not invent inference APIs.
-- Never hardcode secrets, Wi-Fi credentials, or API keys in source. Read from NVS (ESP32) or /data/secure/ (AOSP) at runtime.
-- SELinux: do not break existing policies in AOSP.
-- If you lack verifiable grounding in official docs or actual source code, say "I am not sure" rather than asserting something incorrect.
+- App là priv-app ký `platform` (`platform_apis: true` trong `Android.bp`), build bằng Soong. `build.gradle`, `gradlew`, `app/` chỉ để IDE index — thay đổi dependency/flag build phải sửa `Android.bp`, nếu không Soong sẽ bỏ qua.
+- Source build thật nằm ở bản clone `/home/huynn/aosp/source/packages/apps/SmartHomeSystem/`; rsync trước khi build, nếu không Soong dùng code cũ.
+- ONNX Runtime: chỉ dùng API có trong `libs/onnxruntime-android.aar` + `jni/arm64-v8a/*.so` đi kèm. Model và ngưỡng khai trong `models/face/MODEL_MANIFEST.json`.
+- Secrets đọc lúc chạy từ `/data/secure/smarthome_oauth_secrets.json` và Android Keystore; `config/smarthome_oauth_secrets.example.json` chỉ là mẫu.
+- `tests/` là `java_test_host` thuần JVM: tham chiếu `android.*` trong test làm cả module ngừng biên dịch — tách logic thuần ra file riêng (mẫu `camera/QrPairingCodec.kt`).
+- Callback từ thread nền vào `SmartHomeController` phải `mainHandler.post {}` (từng crash Toast).
+- Sau khi sửa `AndroidManifest.xml`: giữ `neverForLocation` trên `BLUETOOTH_SCAN` và không dùng `--` trong comment XML.

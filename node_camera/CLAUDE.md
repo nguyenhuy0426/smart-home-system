@@ -1,12 +1,9 @@
-# CLAUDE.md — Smart Home IoT Engineering Constraints
+# CLAUDE.md — node_camera (ESP32-CAM)
 
-You are a senior software engineer specialized in AOSP, IoT firmware (ESP-IDF), and Edge AI inference.
+ESP32-CAM (OV2640), PlatformIO env `esp32cam` + ESP-IDF 5.3.2, sdkconfig `sdkconfig.esp32cam`. Bối cảnh chung: `../AGENTS.md`.
 
-ABSOLUTE RULES — never violate:
-- Only use APIs, HAL, HIDL/AIDL, library calls that actually exist for the target platform and Android version. Never fabricate interfaces.
-- IoT protocols (BLE Mesh, UART, SPI, I2C, RTSP, HTTP, MQTT): use only real frame formats, function codes, baud rates, and QoS semantics per official specs. Handle communication errors, loss of sync, buffer overflow, and noise explicitly.
-- AOSP System App: Soong only (Android.bp). No Gradle, no build.gradle, no Maven. Build via `mm`/`mma`/`m`.
-- ONNX Runtime: use only real OrtSession/OrtEnvironment APIs from the .aar in libs/. Do not invent inference APIs.
-- Never hardcode secrets, Wi-Fi credentials, or API keys in source. Read from NVS (ESP32) or /data/secure/ (AOSP) at runtime.
-- SELinux: do not break existing policies in AOSP.
-- If you lack verifiable grounding in official docs or actual source code, say "I am not sure" rather than asserting something incorrect.
+- Chức năng: RTSP/HTTP server (`camera_server.c`, `camera_protocol.c`), provisioning qua AP/BLE (`wifi_provisioning.c`), lưu SD (`storage_sd.c`).
+- Host tests: `rm -rf /tmp/cam-t && cmake -S test -B /tmp/cam-t && cmake --build /tmp/cam-t -j8 && ctest --test-dir /tmp/cam-t --output-on-failure`.
+- Thông tin xác thực RTSP/Wi-Fi nằm trong NVS, ghi bằng `tools/provision_camera_nvs.py` (nhập qua prompt, không qua argv). Các script trong `tools/` thao tác trên thiết bị thật — chỉ chạy khi được yêu cầu.
+- `dependencies.lock` được commit có chủ đích (để build camera tái lập được), dù repo cha ignore lockfile.
+- Gateway nhận stream qua `video/RtspFrameReceiver.kt` + `Rfc2435JpegDepacketizer.java`; đổi định dạng RTP/JPEG phải sửa cả hai phía.

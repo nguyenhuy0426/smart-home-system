@@ -1,9 +1,12 @@
 package com.example.smart_home_mobile_app.ui;
 
 import android.os.Bundle;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.view.View;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 
@@ -50,6 +53,16 @@ public class MobileDashboardActivity extends AppCompatActivity
         setupBottomNav();
         controller.addListener(this);
         syncRootFragment();
+        requestNotificationPermissionIfNeeded();
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[] {Manifest.permission.POST_NOTIFICATIONS}, 4101);
+        }
     }
 
     private void setupBottomNav() {

@@ -1,12 +1,9 @@
-# CLAUDE.md — Smart Home IoT Engineering Constraints
+# CLAUDE.md — node_rfid_finger_print (Access node)
 
-You are a senior software engineer specialized in AOSP, IoT firmware (ESP-IDF), and Edge AI inference.
+ESP32-S3, PlatformIO + ESP-IDF 5.3.2, node id `NODE-ACCESS-01`. Bối cảnh chung: `../AGENTS.md`.
 
-ABSOLUTE RULES — never violate:
-- Only use APIs, HAL, HIDL/AIDL, library calls that actually exist for the target platform and Android version. Never fabricate interfaces.
-- IoT protocols (BLE Mesh, UART, SPI, I2C, RTSP, HTTP, MQTT): use only real frame formats, function codes, baud rates, and QoS semantics per official specs. Handle communication errors, loss of sync, buffer overflow, and noise explicitly.
-- AOSP System App: Soong only (Android.bp). No Gradle, no build.gradle, no Maven. Build via `mm`/`mma`/`m`.
-- ONNX Runtime: use only real OrtSession/OrtEnvironment APIs from the .aar in libs/. Do not invent inference APIs.
-- Never hardcode secrets, Wi-Fi credentials, or API keys in source. Read from NVS (ESP32) or /data/secure/ (AOSP) at runtime.
-- SELinux: do not break existing policies in AOSP.
-- If you lack verifiable grounding in official docs or actual source code, say "I am not sure" rather than asserting something incorrect.
+- Ngoại vi: MFRC522 (RFID), TZM1026 (vân tay), MPR121 (keypad), relay cửa, SSD1306. Sơ đồ chân chỉ sửa trong `include/board_pins.h`.
+- Host tests: `rm -rf /tmp/access-t && cmake -S test -B /tmp/access-t && cmake --build /tmp/access-t -j8 && ctest --test-dir /tmp/access-t --output-on-failure`.
+- Flash (chỉ khi được yêu cầu): `--upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00`. Boot log đúng board có `MFRC522: detected version=0x92`. Giữ hook `scripts/fix_espidf_upload_offset.py` (ép app về `0x20000`, nếu không board chạy firmware cũ).
+- Relay phải về OFF trên mọi lỗi khởi tạo. Không log giá trị PIN, UID gốc hay hash credential (đã từng rò qua log và phải sửa).
+- `include/mesh_vendor_opcodes.h` phải giống hệt bản ở `node_sensor_enviroment` và mirror `MeshVendorCodec.java`.

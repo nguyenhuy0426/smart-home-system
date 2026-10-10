@@ -26,6 +26,17 @@
       }
     },
 
+    "pushTokens": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$tokenId": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "!newData.exists() || (newData.hasChildren(['token', 'platform', 'updatedAtEpochMs']) && newData.child('token').isString() && newData.child('token').val().length <= 4096 && newData.child('platform').val() === 'android' && newData.child('updatedAtEpochMs').isNumber())",
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
     "homes": {
       "$homeId": {
         ".read": "auth != null && (data.child('members/' + auth.uid).exists() || data.child('owner').val() === auth.uid || data.child('ownerUid').val() === auth.uid)",
@@ -43,20 +54,24 @@
 
         "members": {
           "$memberUid": {
-            ".write": "auth != null && (root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid || root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || ($memberUid === auth.uid && !newData.exists()) || ($memberUid === auth.uid && newData.exists() && root.child('homeInvites/' + newData.child('c').val() + '/h').val() === $homeId))",
-            ".validate": "newData.isString() ? newData.val().length <= 40 : (newData.hasChild('r') || newData.hasChild('role'))"
+            ".write": "auth != null && (root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid || root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || ($memberUid === auth.uid && !newData.exists()) || ($memberUid === auth.uid && newData.exists() && root.child('homeInvites/' + newData.child('c').val() + '/h').val() === $homeId && root.child('homeInvites/' + newData.child('c').val() + '/e').val() >= now && newData.child('r').val() === root.child('homeInvites/' + newData.child('c').val() + '/r').val()))",
+            ".validate": "newData.isString() ? (newData.val() === 'member' || newData.val() === 'admin') : (newData.hasChild('r') || newData.hasChild('role'))",
+            "r": { ".validate": "newData.isString() && (newData.val() === 'member' || newData.val() === 'admin' || newData.val() === 'home_member' || newData.val() === 'access_admin' || newData.val() === 'device_admin' || newData.val() === 'gateway_service')" },
+            "role": { ".validate": "newData.isString() && (newData.val() === 'home_member' || newData.val() === 'access_admin' || newData.val() === 'device_admin' || newData.val() === 'gateway_service')" },
+            "c": { ".validate": "newData.isString() && newData.val().length <= 32" },
+            "$other": { ".validate": false }
           }
         },
 
         "rooms": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service')",
           "$roomId": {
             ".validate": "newData.isString() ? newData.val().length <= 80 : newData.hasChildren()"
           }
         },
 
         "roomCameras": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service')",
           "$roomId": {
             "rtspUrl":  { ".validate": "newData.isString() && newData.val().length <= 2048" },
             "updatedBy": { ".validate": "newData.isString()" },
@@ -65,51 +80,79 @@
         },
 
         "cameraSources": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)"
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service')"
         },
 
         "nodes": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service')",
           "$nodeId": {
             ".validate": "!newData.hasChild('nodeId') || newData.child('nodeId').val() === $nodeId"
           }
         },
 
         "commandRequests": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
           "$requestId": {
-            ".validate": "!newData.exists() || data.exists() || (newData.hasChildren(['requestedBy', 'nodeId', 'action']) && newData.child('requestedBy').val() === auth.uid)",
+            ".write": "auth != null && ((root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service') || (!data.exists() && root.child('homes/' + $homeId + '/members/' + auth.uid).exists() && newData.child('requestedBy').val() === auth.uid && ((newData.child('action').val() !== 'unlock' && newData.child('action').val() !== 'open_door' && newData.child('action').val() !== 'lock') || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'access_admin')))",
+            ".validate": "!newData.exists() || (newData.hasChildren(['requestId', 'requestedBy', 'homeId', 'nodeId', 'action', 'createdAtEpochMs', 'status']) && newData.child('homeId').val() === $homeId && newData.child('requestId').val() === $requestId && (!data.exists() || (newData.child('requestedBy').val() === data.child('requestedBy').val() && newData.child('homeId').val() === data.child('homeId').val() && newData.child('nodeId').val() === data.child('nodeId').val() && newData.child('action').val() === data.child('action').val() && newData.child('createdAtEpochMs').val() === data.child('createdAtEpochMs').val())))",
             "requestId": { ".validate": "newData.isString() && newData.val() === $requestId" },
             "requestedBy": { ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())" },
-            "createdAtEpochMs": { ".validate": "newData.isNumber()" }
+            "homeId": { ".validate": "newData.isString() && newData.val() === $homeId" },
+            "nodeId": { ".validate": "newData.isString() && newData.val().length <= 128" },
+            "action": { ".validate": "newData.isString() && (newData.val() === 'toggle' || newData.val() === 'set_mode' || newData.val() === 'set_intensity' || newData.val() === 'unlock' || newData.val() === 'open_door' || newData.val() === 'lock' || newData.val() === 'enable_fall_detection' || newData.val() === 'disable_fall_detection' || newData.val() === 'enable_human_detection' || newData.val() === 'disable_human_detection')" },
+            "createdAtEpochMs": { ".validate": "newData.isNumber()" },
+            "status": { ".validate": "newData.isString() && (newData.val() === 'pending' || newData.val() === 'accepted' || newData.val() === 'completed' || newData.val() === 'rejected' || newData.val() === 'failed')" },
+            "$other": { ".validate": false }
           }
         },
 
         "provisionRequests": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
           "$requestId": {
-            ".validate": "!newData.exists() || data.exists() || (newData.hasChildren(['status', 'ssid', 'requestedBy']) && newData.child('requestedBy').val() === auth.uid && newData.child('status').val() === 'pending')",
+            ".write": "auth != null && ((!data.exists() && (root.child('homes/' + $homeId + '/members/' + auth.uid + '/r').val() === 'admin' || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'device_admin') && newData.child('requestedBy').val() === auth.uid) || (data.exists() && root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service'))",
+            ".validate": "!newData.exists() || (newData.hasChild('status') && (newData.child('status').val() !== 'pending' || (newData.hasChildren(['ssid', 'qrPayload', 'requestedBy', 'passwordCiphertext', 'encryption', 'createdAtEpochMs', 'expiresAtEpochMs']) && newData.child('requestedBy').val() === auth.uid)))",
             "requestedBy": { ".validate": "newData.isString() && (!data.exists() || data.val() === newData.val())" },
             "status": { ".validate": "newData.isString() && (newData.val() === 'pending' || newData.val() === 'processing' || newData.val() === 'success' || newData.val() === 'failed')" },
             "ssid":     { ".validate": "newData.isString() && newData.val().length <= 32" },
-            "password": { ".validate": "newData.isString() && newData.val().length <= 128" },
+            "passwordCiphertext": { ".validate": "newData.isString() && newData.val().length <= 2048" },
+            "encryption": {
+              "version": { ".validate": "newData.val() === 1" },
+              "algorithm": { ".validate": "newData.val() === 'RSA-OAEP-256'" },
+              "keyId": { ".validate": "newData.isString() && newData.val().length <= 128" },
+              "$other": { ".validate": false }
+            },
             "qrPayload": { ".validate": "newData.isString() && newData.val().length <= 512" },
             "roomId":   { ".validate": "newData.isString() && newData.val().length <= 128" },
-            "createdAtEpochMs": { ".validate": "newData.isNumber()" }
+            "createdAtEpochMs": { ".validate": "newData.isNumber()" },
+            "expiresAtEpochMs": { ".validate": "newData.isNumber() && newData.val() <= newData.parent().child('createdAtEpochMs').val() + 120000" },
+            "claimedAtEpochMs": { ".validate": "newData.isNumber()" },
+            "message": { ".validate": "newData.isString() && newData.val().length <= 256" },
+            "completedAtEpochMs": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "provisioning": {
+          "publicKey": {
+            ".write": "auth != null && (root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid || root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service')",
+            ".validate": "newData.hasChildren(['version', 'keyId', 'publicKeyBase64', 'updatedAtEpochMs'])",
+            "version": { ".validate": "newData.val() === 1" },
+            "keyId": { ".validate": "newData.isString() && newData.val().length <= 128" },
+            "publicKeyBase64": { ".validate": "newData.isString() && newData.val().length <= 2048" },
+            "updatedAtEpochMs": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
           }
         },
 
         "events": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)",
+          ".write": "auth != null && root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service'",
           "$eventId": { ".validate": "!data.exists()" }
         },
 
         "descriptors": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)"
+          ".write": "auth != null && root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service'"
         },
 
         "otaStatus": {
-          ".write": "auth != null && (root.child('homes/' + $homeId + '/members/' + auth.uid).exists() || root.child('homes/' + $homeId + '/owner').val() === auth.uid || root.child('homes/' + $homeId + '/ownerUid').val() === auth.uid)"
+          ".write": "auth != null && root.child('homes/' + $homeId + '/members/' + auth.uid + '/role').val() === 'gateway_service'"
         }
       }
     }

@@ -13,6 +13,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 public final class GatewaySecurityPolicy {
+    public static final String ROLE_HOME_OWNER = "owner";
     public static final String ROLE_HOME_MEMBER = "home_member";
     public static final String ROLE_GATEWAY_SERVICE = "gateway_service";
     public static final String ROLE_ACCESS_ADMIN = "access_admin";
@@ -49,7 +50,8 @@ public final class GatewaySecurityPolicy {
     }
 
     public static boolean canReadHome(String role) {
-        return ROLE_HOME_MEMBER.equals(role) ||
+        return ROLE_HOME_OWNER.equals(role) ||
+                ROLE_HOME_MEMBER.equals(role) ||
                 ROLE_GATEWAY_SERVICE.equals(role) ||
                 ROLE_ACCESS_ADMIN.equals(role) ||
                 ROLE_DEVICE_ADMIN.equals(role);
@@ -72,7 +74,15 @@ public final class GatewaySecurityPolicy {
     }
 
     public static boolean canControlAccess(String role) {
-        return ROLE_ACCESS_ADMIN.equals(role) || ROLE_GATEWAY_SERVICE.equals(role);
+        return ROLE_HOME_OWNER.equals(role) ||
+                ROLE_ACCESS_ADMIN.equals(role) ||
+                ROLE_GATEWAY_SERVICE.equals(role);
+    }
+
+    public static boolean canManageDevices(String role) {
+        return ROLE_HOME_OWNER.equals(role) ||
+                ROLE_DEVICE_ADMIN.equals(role) ||
+                ROLE_GATEWAY_SERVICE.equals(role);
     }
 
     /**

@@ -54,7 +54,7 @@ object SmartHomeColors {
 
     val Background: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF000000)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF0B0C0A)
             AppThemeMode.OBSIDIAN_DARK -> Color(0xFF0A0A0A)
             AppThemeMode.NEON_CYBERPUNK -> Color(0xFF0A0414)
             AppThemeMode.APPLE_LIGHT -> Color(0xFFF4F6F9)
@@ -70,7 +70,7 @@ object SmartHomeColors {
 
     val Card: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF12100C).copy(alpha = ThemeManager.glassOpacity)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF171712).copy(alpha = ThemeManager.glassOpacity)
             AppThemeMode.OBSIDIAN_DARK -> Color(0xFF1D1C1C).copy(alpha = ThemeManager.glassOpacity)
             AppThemeMode.NEON_CYBERPUNK -> Color(0xFF1C0E33).copy(alpha = ThemeManager.glassOpacity)
             AppThemeMode.APPLE_LIGHT -> Color(0xFFFFFFFF).copy(alpha = ThemeManager.glassOpacity)
@@ -78,7 +78,7 @@ object SmartHomeColors {
 
     val CardAlt: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF1B1812).copy(alpha = ThemeManager.glassOpacity)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF202018).copy(alpha = ThemeManager.glassOpacity)
             AppThemeMode.OBSIDIAN_DARK -> Color(0xFF232323).copy(alpha = ThemeManager.glassOpacity)
             AppThemeMode.NEON_CYBERPUNK -> Color(0xFF271345).copy(alpha = ThemeManager.glassOpacity)
             AppThemeMode.APPLE_LIGHT -> Color(0xFFF0F3F8).copy(alpha = ThemeManager.glassOpacity)
@@ -86,7 +86,7 @@ object SmartHomeColors {
 
     val Stroke: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF332A18)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFF343329)
             AppThemeMode.OBSIDIAN_DARK -> Color(0xFF2C2C2C)
             AppThemeMode.NEON_CYBERPUNK -> Color(0xFF4A1E6D)
             AppThemeMode.APPLE_LIGHT -> Color(0xFFE2E8F0)
@@ -102,7 +102,7 @@ object SmartHomeColors {
 
     val Accent: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFFF59E0B)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFFD8A34A)
             AppThemeMode.OBSIDIAN_DARK -> Color(0xFFFFFFFF)
             AppThemeMode.NEON_CYBERPUNK -> Color(0xFFFF007F)
             AppThemeMode.APPLE_LIGHT -> Color(0xFF007AFF)
@@ -110,7 +110,7 @@ object SmartHomeColors {
 
     val AccentDark: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFFB45309)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0xFFA87328)
             AppThemeMode.OBSIDIAN_DARK -> Color(0xFF737373)
             AppThemeMode.NEON_CYBERPUNK -> Color(0xFFC026D3)
             AppThemeMode.APPLE_LIGHT -> Color(0xFF0051A8)
@@ -118,7 +118,7 @@ object SmartHomeColors {
 
     val AccentSoft: Color
         @Composable get() = when (ThemeManager.currentTheme) {
-            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0x33F59E0B)
+            AppThemeMode.GOLD_DARKEN_LIQUID -> Color(0x33D8A34A)
             AppThemeMode.OBSIDIAN_DARK -> Color(0x22FFFFFF)
             AppThemeMode.NEON_CYBERPUNK -> Color(0x33FF007F)
             AppThemeMode.APPLE_LIGHT -> Color(0x18007AFF)

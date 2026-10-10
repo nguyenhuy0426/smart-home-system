@@ -5,6 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class FaceEnrollmentSession {
+    public static final String START_COMMAND = "*002#";
+    public static final long DEFAULT_TIMEOUT_MILLIS = 60_000L;
+
     public enum Result { WAITING, READY, EXPIRED }
 
     private final long identityId;
@@ -24,6 +27,11 @@ public final class FaceEnrollmentSession {
     }
 
     public long identityId() { return identityId; }
+
+    /** Face capture is gateway-local and must not wait for access-node transport I/O. */
+    public static boolean isGatewayStartCommand(String command) {
+        return START_COMMAND.equals(command);
+    }
 
     public synchronized Result onSample(float[] embedding, long nowMillis) {
         if (embedding == null || embedding.length == 0 || nowMillis < 0) {

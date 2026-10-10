@@ -30,6 +30,25 @@ public final class FirebaseBootstrap {
         if (!databaseUrl.startsWith("https://")) {
             throw new IllegalStateException("FIREBASE_DATABASE_URL must use HTTPS");
         }
+        FirebaseOptions options = new FirebaseOptions.Builder()
+                .setApplicationId(applicationId)
+                .setApiKey(apiKey)
+                .setDatabaseUrl(databaseUrl)
+                .setProjectId(projectId)
+                .setGcmSenderId(inferGcmSenderId(applicationId))
+                .build();
+        // Messaging is intentionally bound to the default FirebaseApp. Auth and RTDB retain
+        // their named app so OAuth provider state remains unchanged.
+        boolean hasDefaultApp = false;
+        for (FirebaseApp existing : FirebaseApp.getApps(context)) {
+            if (FirebaseApp.DEFAULT_APP_NAME.equals(existing.getName())) {
+                hasDefaultApp = true;
+                break;
+            }
+        }
+        if (!hasDefaultApp) {
+            FirebaseApp.initializeApp(context, options);
+        }
         FirebaseApp app = null;
         for (FirebaseApp existing : FirebaseApp.getApps(context)) {
             if (APP_NAME.equals(existing.getName())) {
@@ -40,12 +59,7 @@ public final class FirebaseBootstrap {
         if (app == null) {
             app = FirebaseApp.initializeApp(
                     context,
-                    new FirebaseOptions.Builder()
-                            .setApplicationId(applicationId)
-                            .setApiKey(apiKey)
-                            .setDatabaseUrl(databaseUrl)
-                            .setProjectId(projectId)
-                            .build(),
+                    options,
                     APP_NAME);
         }
         return new FirebaseServices(
@@ -69,6 +83,14 @@ public final class FirebaseBootstrap {
             return host.substring(0, host.length() - firebaseIo.length());
         }
         return "";
+    }
+
+    private static String inferGcmSenderId(String applicationId) {
+        String[] parts = applicationId.split(":");
+        if (parts.length >= 2 && parts[0].equals("1") && !parts[1].trim().isEmpty()) {
+            return parts[1].trim();
+        }
+        throw new IllegalStateException("FIREBASE_APPLICATION_ID must include the Firebase project number");
     }
 
     private static String trimTrailingSlashes(String value) {

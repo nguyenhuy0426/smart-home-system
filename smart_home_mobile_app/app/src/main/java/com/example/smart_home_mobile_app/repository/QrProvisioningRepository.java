@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 
 import com.example.smart_home_mobile_app.R;
+import com.example.smart_home_mobile_app.security.ProvisioningCrypto;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -12,6 +13,7 @@ import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
 import java.util.LinkedHashMap;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 
@@ -66,27 +68,58 @@ public class QrProvisioningRepository {
         }
         // UUID (not push()) so the segment passes the app's own RTDB path validation.
         String requestId = UUID.randomUUID().toString();
-        Map<String, Object> request = new LinkedHashMap<>();
-        request.put("status", "pending");
-        request.put("qrPayload", qrText == null ? "" : qrText);
-        request.put("ssid", ssid == null ? "" : ssid);
-        request.put("password", password == null ? "" : password);
-        request.put("roomId", roomId == null ? "" : roomId);
-        request.put("requestedBy", requestedBy == null ? "" : requestedBy);
-        request.put("createdAtEpochMs", System.currentTimeMillis());
-
         DatabaseReference ref = database.getReference("homes")
                 .child(homeId)
                 .child("provisionRequests")
                 .child(requestId);
-        ref.setValue(request).addOnCompleteListener(task -> {
-            if (!task.isSuccessful()) {
-                submitCallback.onSubmit(null, message(task.getException()));
-                return;
-            }
-            submitCallback.onSubmit(requestId, null);
-            listenForResult(ref, statusListener);
-        });
+        database.getReference("homes").child(homeId).child("provisioning").child("publicKey")
+                .get().addOnCompleteListener(keyTask -> {
+                    if (!keyTask.isSuccessful()) {
+                        submitCallback.onSubmit(null, message(keyTask.getException()));
+                        return;
+                    }
+                    String publicKey = stringValue(keyTask.getResult().child("publicKeyBase64"));
+                    String keyId = stringValue(keyTask.getResult().child("keyId"));
+                    if (publicKey.isEmpty() || keyId.isEmpty()
+                            || longValue(keyTask.getResult().child("version")) != 1L) {
+                        submitCallback.onSubmit(null, messages.gatewayKeyUnavailable);
+                        return;
+                    }
+                    char[] passwordChars = (password == null ? "" : password).toCharArray();
+                    final String encryptedPassword;
+                    try {
+                        encryptedPassword = ProvisioningCrypto.encryptPassword(
+                                publicKey, homeId, requestId, passwordChars);
+                    } catch (Exception error) {
+                        submitCallback.onSubmit(null, messages.gatewayKeyUnavailable);
+                        return;
+                    } finally {
+                        Arrays.fill(passwordChars, '\0');
+                    }
+                    long now = System.currentTimeMillis();
+                    Map<String, Object> request = new LinkedHashMap<>();
+                    request.put("status", "pending");
+                    request.put("qrPayload", qrText == null ? "" : qrText);
+                    request.put("ssid", ssid == null ? "" : ssid);
+                    request.put("passwordCiphertext", encryptedPassword);
+                    Map<String, Object> encryption = new LinkedHashMap<>();
+                    encryption.put("version", 1);
+                    encryption.put("algorithm", ProvisioningCrypto.ALGORITHM);
+                    encryption.put("keyId", keyId);
+                    request.put("encryption", encryption);
+                    request.put("roomId", roomId == null ? "" : roomId);
+                    request.put("requestedBy", requestedBy == null ? "" : requestedBy);
+                    request.put("createdAtEpochMs", now);
+                    request.put("expiresAtEpochMs", now + 120_000L);
+                    ref.setValue(request).addOnCompleteListener(task -> {
+                        if (!task.isSuccessful()) {
+                            submitCallback.onSubmit(null, message(task.getException()));
+                            return;
+                        }
+                        submitCallback.onSubmit(requestId, null);
+                        listenForResult(ref, statusListener);
+                    });
+                });
     }
 
     private void listenForResult(DatabaseReference ref, StatusListener statusListener) {
@@ -143,6 +176,11 @@ public class QrProvisioningRepository {
         return value instanceof String ? (String) value : "";
     }
 
+    private long longValue(DataSnapshot snapshot) {
+        Object value = snapshot.getValue();
+        return value instanceof Number ? ((Number) value).longValue() : 0L;
+    }
+
     private String message(Exception error) {
         String text = error == null ? null : error.getMessage();
         return text == null || text.trim().isEmpty()
@@ -165,24 +203,28 @@ public class QrProvisioningRepository {
     public static final class Messages {
         public final String rtdbNotReady;
         public final String dbWriteFailed;
+        public final String gatewayKeyUnavailable;
 
-        private Messages(String rtdbNotReady, String dbWriteFailed) {
+        private Messages(String rtdbNotReady, String dbWriteFailed, String gatewayKeyUnavailable) {
             this.rtdbNotReady = rtdbNotReady;
             this.dbWriteFailed = dbWriteFailed;
+            this.gatewayKeyUnavailable = gatewayKeyUnavailable;
         }
 
         /** Strings resolved from the app resources (use this in production paths). */
         public static Messages from(Context context) {
             return new Messages(
                     context.getString(R.string.repo_rtdb_not_ready),
-                    context.getString(R.string.repo_db_write_failed));
+                    context.getString(R.string.repo_db_write_failed),
+                    context.getString(R.string.qr_error_gateway_key_unavailable));
         }
 
         /** Vietnamese defaults used when no Context is available (JVM tests). */
         static Messages defaults() {
             return new Messages(
                     "Realtime Database chưa sẵn sàng",
-                    "Không thể ghi Realtime Database");
+                    "Không thể ghi Realtime Database",
+                    "Gateway chưa sẵn sàng để nhận yêu cầu cấp Wi-Fi");
         }
     }
 }

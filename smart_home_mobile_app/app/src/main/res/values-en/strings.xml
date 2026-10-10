@@ -315,6 +315,9 @@
     <string name="repo_no_home_selected_delete">Select a home to delete</string>
     <string name="repo_not_home_owner">Only the home owner can delete this home</string>
     <string name="repo_db_write_failed">Could not write to the Realtime Database</string>
+    <string name="push_channel_name">Smart home alerts</string>
+    <string name="push_generic_alert">There is a new event in your smart home.</string>
+    <string name="qr_error_gateway_key_unavailable">The gateway is not ready to receive Wi-Fi provisioning. Check that it is online and signed in to this home.</string>
     <string name="repo_rtdb_not_ready">Realtime Database is not ready</string>
     <string name="repo_offline_message">Offline; showing the last Firebase snapshot when available</string>
     <string name="repo_not_member_format">This account is not a member of home %1$s</string>

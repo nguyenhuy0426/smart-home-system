@@ -3,10 +3,12 @@ package com.android.smarthome.gateway.ui
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.android.smarthome.face.FaceEnrollmentSession
 import com.android.smarthome.camera.ParsedQrPayload
 import com.android.smarthome.data.*
 import com.android.smarthome.firebase.RealtimeSubscription
 import com.android.smarthome.repository.*
+import com.android.smarthome.security.GatewaySecurityPolicy
 
 /** Mutable business-state owner ported from Project A, independent of XML or Compose. */
 class SmartHomeController(
@@ -69,40 +71,6 @@ class SmartHomeController(
         state = state.copy(authUser = user)
         if (user == null) return publish()
 
-        val isMasterAdmin = user.uid == "huytest_master_admin" || user.email == "huytest@gmail.com"
-        if (state.homes.isEmpty() || isMasterAdmin) {
-            val defaultHome = HomeListItem("home_local", "Nhà thông minh (Master)")
-            homeIdStore.add("home_local")
-            val defaultSnapshot = state.homeState.snapshot ?: HomeSnapshot(
-                home = HomeSummary("home_local", "Nhà thông minh (Master)", "owner"),
-                rooms = listOf(
-                    RoomSummary("entrance", "Cửa chính & Lối vào", listOf("node_access_01")),
-                    RoomSummary("living_room", "Phòng khách", listOf("node_sensor_01"))
-                ),
-                nodes = listOf(
-                    NodeSummary(
-                        nodeId = "node_access_01",
-                        homeId = "home_local",
-                        roomId = "entrance",
-                        nodeType = "door_lock",
-                        label = "Chốt cửa & Đầu đọc (SEC_01)",
-                        schemaVersion = 1,
-                        status = "Đang khóa an toàn (SEC_01)",
-                        actions = listOf(DeviceActions.UNLOCK, DeviceActions.LOCK),
-                        readings = emptyList()
-                    )
-                ),
-                accessEvents = emptyList(),
-                detectionEvents = emptyList(),
-                commandRequests = emptyList()
-            )
-            state = state.copy(
-                homes = (listOf(defaultHome) + state.homes.filter { it.homeId != "home_local" }).distinctBy { it.homeId },
-                selectedHomeId = "home_local",
-                homeState = HomeUiState(status = LoadStatus.READY, snapshot = defaultSnapshot)
-            )
-        }
-
         observeUserHomes(user)
         state.homes.firstOrNull()?.let { selectHome(it.homeId) } ?: publish()
     }
@@ -145,27 +113,40 @@ class SmartHomeController(
     }
 
     fun sendCommand(nodeId: String, action: String) {
-        val user = state.authUser
-        val isMasterAdmin = user?.uid == "huytest_master_admin" || user?.email == "huytest@gmail.com"
-        
-        // Optimistic local state update for door / relay
-        val currentSnapshot = state.homeState.snapshot
-        val isUnlock = action == DeviceActions.UNLOCK || action == DeviceActions.OPEN_DOOR
-        if (currentSnapshot != null) {
-            val node = currentSnapshot.nodes.firstOrNull { it.nodeId == nodeId }
-            if (node != null && (node.nodeType.contains("door") || node.nodeType.contains("lock") || node.nodeType.contains("access"))) {
-                val newStatus = if (isUnlock) "Đã mở khóa (App Gateway)" else "Đang khóa an toàn ($nodeId)"
-                val updatedNodes = currentSnapshot.nodes.map {
-                    if (it.nodeId == nodeId) it.copy(status = newStatus) else it
-                }
-                state = state.copy(homeState = state.homeState.copy(snapshot = currentSnapshot.copy(nodes = updatedNodes)))
-                publish()
-            }
+        val user = state.authUser ?: run { message("Bạn cần đăng nhập trước khi gửi lệnh"); return }
+        val homeId = state.selectedHomeId ?: return
+        val snapshot = state.homeState.snapshot
+            ?: run { message("Tài khoản chưa có quyền đọc nhà $homeId"); return }
+        val isAccessAction = action in ACCESS_COMMANDS
+        val authorized = if (isAccessAction) {
+            GatewaySecurityPolicy.canControlAccess(snapshot.home.role)
+        } else {
+            GatewaySecurityPolicy.canManageDevices(snapshot.home.role)
+        }
+        if (!authorized) {
+            message(if (isAccessAction) "Tài khoản cần quyền điều khiển cửa" else "Tài khoản cần quyền quản trị thiết bị")
+            return
         }
 
-        val homeId = state.selectedHomeId ?: "home_local"
-        val role = state.homeState.snapshot?.home?.role.orEmpty()
+        if (!isAccessAction) {
+            if (homeId == "home_local") {
+                message("Thiết bị $nodeId chưa có bộ điều khiển cục bộ cho lệnh $action")
+                return
+            }
+            try {
+                commandRepository.create(user.uid, homeId, nodeId, action) { _, error ->
+                    mainHandler.post {
+                        message(error?.let { "Không thể ghi yêu cầu lệnh: ${it.message}" }
+                            ?: "Đã ghi yêu cầu lệnh $action cho $nodeId")
+                    }
+                }
+            } catch (error: IllegalArgumentException) {
+                message("Lệnh thiết bị không hợp lệ: ${error.message}")
+            }
+            return
+        }
 
+        val isUnlock = action == DeviceActions.UNLOCK || action == DeviceActions.OPEN_DOOR
         val actionDesc = if (isUnlock) "MỞ KHÓA" else "KHÓA CHỐT"
         message("Đang gửi lệnh $actionDesc tới $nodeId…")
         val dispatch = onCommandDispatch
@@ -175,15 +156,29 @@ class SmartHomeController(
         }
         dispatch(nodeId, if (isUnlock) "UNLOCK" else "LOCK", true) { success, detail ->
             mainHandler.post {
+                if (success) {
+                    val currentSnapshot = state.homeState.snapshot
+                    val updatedNodes = currentSnapshot?.nodes?.map {
+                        if (it.nodeId == nodeId) it.copy(
+                            status = if (isUnlock) "Đã mở khóa (App Gateway)" else "Đang khóa an toàn ($nodeId)"
+                        ) else it
+                    }
+                    if (currentSnapshot != null && updatedNodes != null) {
+                        state = state.copy(homeState = state.homeState.copy(snapshot = currentSnapshot.copy(nodes = updatedNodes)))
+                        publish()
+                    }
+                }
                 message(if (success) "Node đã xác nhận $actionDesc" else "Không xác nhận $actionDesc: $detail")
             }
         }
 
         try {
-            if (user != null && homeId != "home_local") {
+            if (homeId != "home_local") {
                 commandRepository.create(user.uid, homeId, nodeId, action) { _, _ -> }
             }
-        } catch (_: Exception) {}
+        } catch (error: IllegalArgumentException) {
+            message("Không thể ghi nhật ký lệnh: ${error.message}")
+        }
     }
 
     fun provisionDevice(
@@ -241,7 +236,7 @@ class SmartHomeController(
             }
             code == "*002#" -> {
                 enrollType = "FACE"
-                enrollDuration = 60000L
+                enrollDuration = FaceEnrollmentSession.DEFAULT_TIMEOUT_MILLIS
                 "👁️ Đang mở cửa sổ Enroll Khuôn mặt (60s) — Vui lòng nhìn thẳng vào camera Gateway..."
             }
             code.startsWith("*003#") -> "🔑 Đã gửi lệnh thiết lập PIN Cửa mới!"
@@ -259,16 +254,44 @@ class SmartHomeController(
         }
 
         val deadline = if (enrollDuration > 0L) System.currentTimeMillis() + enrollDuration else 0L
+        val localFaceEnrollment = FaceEnrollmentSession.isGatewayStartCommand(code) &&
+            onFaceEnrollRequested != null
 
-        state = state.copy(keypadInput = "", keypadStatus = "Đang gửi lệnh tới node…",
-            activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
-        message("Đang gửi lệnh '$code' tới node…")
+        if (localFaceEnrollment) {
+            // Face frames and templates never leave the gateway. Start capture immediately;
+            // the access-node notification below is best-effort and must not gate camera I/O.
+            onFaceEnrollRequested?.invoke()
+            state = state.copy(
+                keypadInput = "",
+                keypadStatus = statusDesc,
+                activeEnrollMode = enrollType,
+                enrollPrompt = statusDesc,
+                enrollDeadlineEpochMs = deadline,
+                commandMessage = statusDesc,
+            )
+        } else {
+            state = state.copy(
+                keypadInput = "",
+                keypadStatus = "Đang gửi lệnh tới node…",
+                activeEnrollMode = "NONE",
+                enrollPrompt = "",
+                enrollDeadlineEpochMs = 0L,
+                commandMessage = "Đang gửi lệnh '$code' tới node…",
+            )
+        }
         publish()
 
         val dispatch = onCommandDispatch
         if (dispatch == null) {
-            state = state.copy(keypadStatus = "Gateway chưa kết nối; node chưa xác nhận lệnh",
-                activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
+            state = if (localFaceEnrollment) {
+                state.copy(
+                    keypadStatus = "$statusDesc — Gateway đang ghi danh cục bộ; node chưa kết nối",
+                    commandMessage = "Gateway đang ghi danh khuôn mặt cục bộ; node chưa xác nhận *002#",
+                )
+            } else {
+                state.copy(keypadStatus = "Gateway chưa kết nối; node chưa xác nhận lệnh",
+                    activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
+            }
             message(state.keypadStatus)
             publish()
             return
@@ -279,8 +302,12 @@ class SmartHomeController(
                     state = state.copy(keypadStatus = statusDesc, activeEnrollMode = enrollType,
                         enrollPrompt = if (enrollType != "NONE") statusDesc else "",
                         enrollDeadlineEpochMs = deadline)
-                    if (code == "*002#") onFaceEnrollRequested?.invoke()
                     message("$statusDesc ($detail)")
+                } else if (localFaceEnrollment) {
+                    state = state.copy(
+                        keypadStatus = "$statusDesc — Gateway đang ghi danh cục bộ; node chưa xác nhận: $detail",
+                        commandMessage = "Gateway đang ghi danh khuôn mặt cục bộ; node chưa xác nhận *002#",
+                    )
                 } else {
                     state = state.copy(keypadStatus = "Node chưa xác nhận '$code': $detail",
                         activeEnrollMode = "NONE", enrollPrompt = "", enrollDeadlineEpochMs = 0L)
@@ -435,13 +462,11 @@ class SmartHomeController(
     fun clearCommandMessage() { state = state.copy(commandMessage = null); publish() }
 
     private fun canManageDevices(action: String): Boolean {
-        val user = state.authUser
-        if (user?.uid == "huytest_master_admin" || user?.email == "huytest@gmail.com") return true
         if (state.authUser == null) { message("Bạn cần đăng nhập trước khi $action"); return false }
         if (state.selectedHomeId == null) { message("Chưa chọn Home ID nên chưa thể $action"); return false }
         val snapshot = state.homeState.snapshot
         if (snapshot == null) { message("Chưa thể $action vì tài khoản chưa có quyền đọc nhà ${state.selectedHomeId}"); return false }
-        if (snapshot.home.role !in setOf("owner", "device_admin", "access_admin", "gateway_service")) {
+        if (!GatewaySecurityPolicy.canManageDevices(snapshot.home.role)) {
             message("Tài khoản cần quyền quản trị để $action"); return false
         }
         return true
@@ -476,31 +501,23 @@ class SmartHomeController(
 
     fun getAlertPhoneNumber(): String {
         return context.getSharedPreferences("smarthome_security_phone", Context.MODE_PRIVATE)
-            .getString("alert_phone", "0987654321") ?: "0987654321"
+            .getString("alert_phone", "") ?: ""
     }
 
     fun updatePhoneNumber(phone: String, callback: (Boolean, String?) -> Unit) {
         val trimmed = phone.trim()
-        if (trimmed.length < 9 || trimmed.length > 15) {
-            callback(false, "Số điện thoại không hợp lệ (từ 9-15 chữ số)")
+        if (!Regex("\\+?[0-9]{9,15}").matches(trimmed)) {
+            callback(false, "Số điện thoại không hợp lệ (9-15 chữ số, có thể có dấu +)")
+            return
+        }
+        if (!canManageDevices("cập nhật số điện thoại cảnh báo")) {
+            callback(false, "Tài khoản không có quyền cập nhật số điện thoại cảnh báo")
             return
         }
         context.getSharedPreferences("smarthome_security_phone", Context.MODE_PRIVATE)
             .edit()
             .putString("alert_phone", trimmed)
             .apply()
-
-        // Also update home security node if home is selected
-        state.selectedHomeId?.let { homeId ->
-            try {
-                commandRepository.create(
-                    state.authUser?.uid ?: "gateway_admin",
-                    homeId,
-                    "sec_01",
-                    "SET_ALERT_PHONE:$trimmed"
-                ) { _, _ -> }
-            } catch (_: Exception) {}
-        }
         callback(true, null)
     }
 
@@ -514,61 +531,47 @@ class SmartHomeController(
         val secrets = com.android.smarthome.security.OAuthBackendHandler.loadSecrets()
         val apiKey = secrets?.optString("firebase_api_key", "").orEmpty()
 
-        if (session != null && apiKey.isNotBlank()) {
-            bgExecutor.execute {
-                var conn: java.net.HttpURLConnection? = null
-                try {
-                    val url = java.net.URL("https://identitytoolkit.googleapis.com/v1/accounts:update?key=$apiKey")
-                    conn = url.openConnection() as java.net.HttpURLConnection
-                    conn.requestMethod = "POST"
-                    conn.doOutput = true
-                    conn.connectTimeout = 10_000
-                    conn.readTimeout = 10_000
-                    conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    conn.setRequestProperty("Accept", "application/json")
-
-                    val body = org.json.JSONObject().apply {
-                        put("idToken", session.idToken)
-                        put("password", newPass)
-                        put("returnSecureToken", true)
-                    }
-
-                    java.io.OutputStreamWriter(conn.outputStream, java.nio.charset.StandardCharsets.UTF_8).use {
-                        it.write(body.toString())
-                    }
-
-                    val code = conn.responseCode
-                    if (code in 200..299) {
-                        val response = conn.inputStream.bufferedReader().use { it.readText() }
-                        val json = org.json.JSONObject(response)
-                        val newSession = com.android.smarthome.security.FirebaseAuthSession.fromResponse(json)
-                        sessionStore.save(newSession)
-                        mainHandler.post { callback(true, null) }
-                    } else {
-                        val error = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        mainHandler.post { callback(false, "Lỗi từ Firebase: HTTP $code") }
-                    }
-                } catch (e: Exception) {
-                    saveLocalPasswordHash(newPass)
-                    mainHandler.post { callback(true, null) }
-                } finally {
-                    conn?.disconnect()
-                }
-            }
-        } else {
-            saveLocalPasswordHash(newPass)
-            callback(true, null)
+        if (session == null || apiKey.isBlank()) {
+            callback(false, "Phiên Firebase không khả dụng; mật khẩu chưa được thay đổi")
+            return
         }
-    }
+        bgExecutor.execute {
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                val url = java.net.URL("https://identitytoolkit.googleapis.com/v1/accounts:update?key=$apiKey")
+                conn = url.openConnection() as java.net.HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 10_000
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                conn.setRequestProperty("Accept", "application/json")
 
-    private fun saveLocalPasswordHash(password: String) {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(password.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
-        val hex = digest.joinToString("") { "%02x".format(it) }
-        context.getSharedPreferences("smarthome_local_auth", Context.MODE_PRIVATE)
-            .edit()
-            .putString("admin_pass_hash", hex)
-            .apply()
+                val body = org.json.JSONObject().apply {
+                    put("idToken", session.idToken)
+                    put("password", newPass)
+                    put("returnSecureToken", true)
+                }
+
+                java.io.OutputStreamWriter(conn.outputStream, java.nio.charset.StandardCharsets.UTF_8).use {
+                    it.write(body.toString())
+                }
+
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val response = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = org.json.JSONObject(response)
+                    sessionStore.save(com.android.smarthome.security.FirebaseAuthSession.fromResponse(json))
+                    mainHandler.post { callback(true, null) }
+                } else {
+                    mainHandler.post { callback(false, "Lỗi từ Firebase: HTTP $code") }
+                }
+            } catch (_: Exception) {
+                mainHandler.post { callback(false, "Không kết nối được Firebase; mật khẩu chưa được thay đổi") }
+            } finally {
+                conn?.disconnect()
+            }
+        }
     }
 
     fun updateLocalTelemetry(nodeId: String, roomId: String, json: org.json.JSONObject) {
@@ -637,7 +640,7 @@ class SmartHomeController(
         )
 
         val currentSnapshot = state.homeState.snapshot ?: HomeSnapshot(
-            home = HomeSummary(state.selectedHomeId ?: "home_local", "Smart Home Gateway", "access_admin"),
+            home = HomeSummary(state.selectedHomeId ?: "home_local", "Smart Home Gateway", GatewaySecurityPolicy.ROLE_HOME_MEMBER),
             rooms = listOf(RoomSummary(roomId, roomId.replace('_', ' ').replaceFirstChar { it.uppercase() }, listOf(nodeId))),
             nodes = emptyList(),
             accessEvents = emptyList(),
@@ -706,7 +709,7 @@ class SmartHomeController(
         )
 
         val currentSnapshot = state.homeState.snapshot ?: HomeSnapshot(
-            home = HomeSummary(state.selectedHomeId ?: "home_local", "Smart Home Gateway", "access_admin"),
+            home = HomeSummary(state.selectedHomeId ?: "home_local", "Smart Home Gateway", GatewaySecurityPolicy.ROLE_HOME_MEMBER),
             rooms = listOf(RoomSummary(roomId, roomId.replace('_', ' ').replaceFirstChar { it.uppercase() }, listOf(nodeId))),
             nodes = emptyList(),
             accessEvents = emptyList(),
@@ -787,5 +790,7 @@ class SmartHomeController(
         bgExecutor.shutdownNow()
     }
 
-    companion object { private val ACCESS_COMMANDS = setOf(DeviceActions.UNLOCK, DeviceActions.OPEN_DOOR) }
+    companion object {
+        private val ACCESS_COMMANDS = setOf(DeviceActions.UNLOCK, DeviceActions.OPEN_DOOR, DeviceActions.LOCK)
+    }
 }

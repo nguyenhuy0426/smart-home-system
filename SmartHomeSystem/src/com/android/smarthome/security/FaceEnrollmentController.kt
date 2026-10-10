@@ -27,10 +27,12 @@ class FaceEnrollmentController(
     }
 
     fun startLocalEnrollment(identityId: Long = (credentials.identities().maxOrNull() ?: 0L) + 1L) {
-        session = FaceEnrollmentSession(identityId, TARGET_SAMPLES, TIMEOUT_MILLIS)
+        session = FaceEnrollmentSession(identityId, TARGET_SAMPLES, FaceEnrollmentSession.DEFAULT_TIMEOUT_MILLIS)
         status("📸 Đang quét đăng ký: ID $identityId (Nhìn thẳng camera)")
         Log.i("FaceEnrollmentController", "Started local face enrollment for identity $identityId")
     }
+
+    fun isEnrollmentActive(): Boolean = session != null
 
     fun onSample(observation: FaceObservation, embedding: FloatArray) {
         val active = session ?: return
@@ -57,7 +59,7 @@ class FaceEnrollmentController(
         when (message.action) {
             MeshMessages.Enrollment.ACTION_START -> {
                 val identityId = (credentials.identities().maxOrNull() ?: 0L) + 1L
-                session = FaceEnrollmentSession(identityId, TARGET_SAMPLES, TIMEOUT_MILLIS)
+                session = FaceEnrollmentSession(identityId, TARGET_SAMPLES, FaceEnrollmentSession.DEFAULT_TIMEOUT_MILLIS)
                 activeRequestId = message.requestId()
                 status("Enrollment started: $identityId")
                 mesh?.sendVendor(
@@ -88,6 +90,5 @@ class FaceEnrollmentController(
 
     private companion object {
         const val TARGET_SAMPLES = 5
-        const val TIMEOUT_MILLIS = 30_000L
     }
 }

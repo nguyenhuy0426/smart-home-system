@@ -84,7 +84,6 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
     private var lastProcessedAccessEventId: String? = null
 
     private fun handleEnrollFace() {
-        gatewayService?.startFaceEnrollment(1L)
         smartHomeController.submitKeypadCommand("*002#")
         Toast.makeText(this, "📸 Hãy nhìn thẳng vào camera để đăng ký!", Toast.LENGTH_SHORT).show()
     }
@@ -259,6 +258,7 @@ class DashboardActivity : ComponentActivity(), SmartHomeGatewayService.GatewaySt
                 controller.enrollmentSink = { observation: FaceObservation, embedding: FloatArray ->
                     bound.onFaceEnrollmentSample(observation, embedding)
                 }
+                controller.enrollmentActive = { bound.isFaceEnrollmentActive() }
                 facePipelineController = controller
             }
             smartHomeController.onCommandDispatch = { nodeId, cmd, isAction, callback ->

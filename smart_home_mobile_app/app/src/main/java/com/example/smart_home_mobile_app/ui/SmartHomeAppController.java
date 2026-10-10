@@ -29,6 +29,7 @@ import com.example.smart_home_mobile_app.repository.RoomRepository;
 import com.example.smart_home_mobile_app.repository.RoomCameraRepository;
 import com.example.smart_home_mobile_app.repository.UserHomesRepository;
 import com.example.smart_home_mobile_app.repository.UserHomesRepository.HomeListItem;
+import com.example.smart_home_mobile_app.notifications.PushTokenRegistrar;
 
 import com.google.firebase.database.FirebaseDatabase;
 
@@ -63,6 +64,7 @@ public class SmartHomeAppController {
             new HashSet<>(Arrays.asList("unlock", "open_door"));
 
     private final HomeIdStore homeIdStore;
+    private final Context applicationContext;
     private final Labels labels;
     private AuthCoordinator authCoordinator;
     private FirebaseAuthAdapter firebaseAuthAdapter;
@@ -87,6 +89,7 @@ public class SmartHomeAppController {
     private String commandMessage;
 
     public SmartHomeAppController(Context context) {
+        applicationContext = context.getApplicationContext();
         homeIdStore = new HomeIdStore(context);
         labels = Labels.from(context);
         homeIds.addAll(homeIdStore.load());
@@ -820,6 +823,7 @@ public class SmartHomeAppController {
 
     private void onAuthenticated(AuthUser user) {
         authState = new AuthUiState(AuthStatus.SIGNED_IN, user, null);
+        PushTokenRegistrar.registerCurrentUser(applicationContext);
         observeUserHomes(user);
         if (homeIds.isEmpty()) {
             homeState = new HomeUiState(LoadStatus.EMPTY, labels.pressAvatar);

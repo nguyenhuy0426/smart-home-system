@@ -53,12 +53,43 @@ describe("Smart Home Firestore Rules", () => {
     await assertFails(bob.firestore().collection("homes").doc("home1").get());
   });
 
-  it("allows members to write command requests", async () => {
+  it("allows members to create non-access command requests", async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
-      await context.firestore().collection("homes").doc("home1").collection("members").doc("user1").set({ role: "member" });
+      await context.firestore().collection("homes").doc("home1").collection("members").doc("user1").set({ role: "home_member" });
     });
 
     const alice = testEnv.authenticatedContext("user1");
-    await assertSucceeds(alice.firestore().collection("homes").doc("home1").collection("commandRequests").add({ type: "unlock" }));
+    await assertSucceeds(alice.firestore().collection("homes").doc("home1").collection("commandRequests").add({ requestedBy: "user1", action: "toggle", status: "pending" }));
+  });
+
+  it("denies access commands from ordinary members", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection("homes").doc("home1").collection("members").doc("user1").set({ role: "home_member" });
+    });
+
+    const alice = testEnv.authenticatedContext("user1");
+    await assertFails(alice.firestore().collection("homes").doc("home1").collection("commandRequests").add({ requestedBy: "user1", action: "unlock", status: "pending" }));
+  });
+
+  it("allows access admins to create access commands", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection("homes").doc("home1").collection("members").doc("access1").set({ role: "access_admin" });
+    });
+
+    const accessAdmin = testEnv.authenticatedContext("access1");
+    await assertSucceeds(accessAdmin.firestore().collection("homes").doc("home1").collection("commandRequests").add({ requestedBy: "access1", action: "unlock", status: "pending" }));
+  });
+
+  it("only gateway can update command status", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection("homes").doc("home1").collection("members").doc("user1").set({ role: "home_member" });
+      await context.firestore().collection("homes").doc("home1").collection("commandRequests").doc("cmd1").set({ requestedBy: "user1", action: "toggle", status: "pending" });
+    });
+
+    const alice = testEnv.authenticatedContext("user1");
+    const gateway = testEnv.authenticatedContext("gateway_uid", { role: "gateway_service" });
+    const command = alice.firestore().collection("homes").doc("home1").collection("commandRequests").doc("cmd1");
+    await assertFails(command.update({ status: "completed" }));
+    await assertSucceeds(gateway.firestore().collection("homes").doc("home1").collection("commandRequests").doc("cmd1").update({ status: "completed" }));
   });
 });

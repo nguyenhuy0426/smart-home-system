@@ -265,6 +265,9 @@ public class QrProvisioningFragment extends Fragment implements SmartHomeAppCont
                     }
                 },
                 this::renderProvisionStatus);
+        // The repository has copied the password to a short-lived char[] for encryption.
+        // Clear the UI field immediately; plaintext must not remain in the view hierarchy.
+        passwordInput.setText("");
     }
 
     private void renderProvisionStatus(ProvisionStatus status, String message) {

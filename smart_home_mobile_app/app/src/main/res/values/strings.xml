@@ -318,6 +318,9 @@
     <string name="repo_no_home_selected_delete">Chưa chọn nhà để xóa</string>
     <string name="repo_not_home_owner">Chỉ chủ nhà mới được xóa nhà này</string>
     <string name="repo_db_write_failed">Không thể ghi Realtime Database</string>
+    <string name="push_channel_name">Cảnh báo nhà thông minh</string>
+    <string name="push_generic_alert">Có sự kiện mới trong nhà thông minh của bạn.</string>
+    <string name="qr_error_gateway_key_unavailable">Gateway chưa sẵn sàng để nhận yêu cầu cấp Wi‑Fi. Hãy kiểm tra gateway đang trực tuyến và đăng nhập đúng nhà.</string>
     <string name="repo_rtdb_not_ready">Realtime Database chưa sẵn sàng</string>
     <string name="repo_offline_message">Ngoại tuyến; đang hiển thị dữ liệu Firebase gần nhất</string>
     <string name="repo_not_member_format">Tài khoản này không phải thành viên của nhà %1$s</string>

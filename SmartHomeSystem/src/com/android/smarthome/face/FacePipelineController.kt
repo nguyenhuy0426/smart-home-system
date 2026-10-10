@@ -20,6 +20,7 @@ class FacePipelineController(
     }
 
     @Volatile var enrollmentSink: ((FaceObservation, FloatArray) -> Unit)? = null
+    @Volatile var enrollmentActive: (() -> Boolean)? = null
 
     private val appContext = context.applicationContext
     private val authorizing = manifest.faceUnlockEnabled()
@@ -35,6 +36,8 @@ class FacePipelineController(
     private var challenge: HeadTurnChallenge? = null
     private var challengeDirection: HeadTurnChallenge.Direction? = null
     private var candidate: FaceCredentialRepository.Match? = null
+    private var wasEnrollmentActive = false
+    private var evidenceEmitted = false
     private val random = SecureRandom()
 
     @Synchronized fun onFrame(frame: YuvFrame) {
@@ -61,11 +64,23 @@ class FacePipelineController(
                 return
             }
 
+
+            val enrolling = enrollmentActive?.invoke() == true
+            if (enrolling != wasEnrollmentActive) {
+                reset()
+                wasEnrollmentActive = enrolling
+            }
+
             val now = face.timestampMillis
             val bitmap = FaceImageUtils.bitmap(frame)
             try {
                 val embedding = recognizer.extract(bitmap, face.landmarks())
-                enrollmentSink?.invoke(face, embedding)
+                val padScore = pad.liveScore(bitmap, face)
+
+                if (enrolling) {
+                    processEnrollmentSample(tracked.trackId, face, embedding, padScore, now)
+                    return
+                }
 
                 val match = credentials.match(embedding)
                 if (match == null) {
@@ -76,22 +91,19 @@ class FacePipelineController(
                 }
 
                 candidate = match
-                val padScore = pad.liveScore(bitmap, face)
-                val padReal = padScore >= manifest.padRealThreshold()
-                val scorePercent = (match.score * 100.0).coerceIn(0.0, 100.0)
-                val label = "User #${match.identityId} (${String.format("%.1f", scorePercent)}%)"
-
-                listener.onFaceDetected(face, label, match.score.toFloat())
-                listener.onStatus("Đã nhận diện $label")
+                listener.onFaceDetected(face, "Đang xác minh người thật", 0f)
 
                 when (consensus.observe(tracked.trackId, match.identityId, match.score, padScore, now)) {
-                    TemporalConsensus.Result.DENY, TemporalConsensus.Result.EXPIRED -> deny()
-                    TemporalConsensus.Result.PAD_READY -> listener.onStatus("Chuẩn bị quay mặt")
-                    TemporalConsensus.Result.GRANT -> {
-                        listener.onStatus(if (authorizing) "✅ Đã xác thực - Mở cửa" else "✅ Đã xác thực (Test Mode)")
-                        listener.onVerifiedEvidence(match.identityId, authorizing)
+                    TemporalConsensus.Result.DENY -> deny("Phát hiện ảnh/màn hình giả mạo")
+                    TemporalConsensus.Result.EXPIRED -> deny("Xác minh người thật quá thời gian")
+                    TemporalConsensus.Result.PAD_READY -> {
+                        if (padScore < manifest.padRealThreshold()) deny("Phát hiện ảnh/màn hình giả mạo")
+                        else processChallenge(tracked.trackId, face, match, now)
                     }
-                    else -> Unit
+                    TemporalConsensus.Result.GRANT -> {
+                        publishVerified(face, match)
+                    }
+                    else -> listener.onStatus("Đang kiểm tra chống giả mạo...")
                 }
             } finally {
                 bitmap.recycle()
@@ -102,8 +114,83 @@ class FacePipelineController(
         }
     }
 
-    private fun deny() {
-        listener.onStatus("Không thể xác thực khuôn mặt")
+    private fun processEnrollmentSample(
+        trackId: Long,
+        face: FaceObservation,
+        embedding: FloatArray,
+        padScore: Double,
+        now: Long
+    ) {
+        listener.onFaceDetected(face, "Đăng ký: kiểm tra người thật", 0f)
+        when (consensus.observe(trackId, 1L, 1.0, padScore, now)) {
+            TemporalConsensus.Result.DENY -> deny("Từ chối đăng ký từ ảnh/màn hình")
+            TemporalConsensus.Result.EXPIRED -> deny("Xác minh đăng ký quá thời gian")
+            TemporalConsensus.Result.PAD_READY -> {
+                if (padScore < manifest.padRealThreshold()) {
+                    deny("Từ chối đăng ký từ ảnh/màn hình")
+                    return
+                }
+                val passed = observeChallenge(trackId, face, now)
+                if (passed && consensus.completeChallenge(trackId, 1L, now) == TemporalConsensus.Result.GRANT) {
+                    listener.onStatus("Đã xác minh người thật, đang thu mẫu...")
+                }
+            }
+            TemporalConsensus.Result.GRANT -> {
+                if (padScore < manifest.padRealThreshold()) {
+                    deny("Mất tín hiệu người thật trong khi đăng ký")
+                    return
+                }
+                enrollmentSink?.invoke(face, embedding)
+            }
+            else -> listener.onStatus("Đăng ký: đang kiểm tra chống giả mạo...")
+        }
+    }
+
+    private fun processChallenge(
+        trackId: Long,
+        face: FaceObservation,
+        match: FaceCredentialRepository.Match,
+        now: Long
+    ) {
+        if (observeChallenge(trackId, face, now)) {
+            when (consensus.completeChallenge(trackId, match.identityId, now)) {
+                TemporalConsensus.Result.GRANT -> publishVerified(face, match)
+                else -> deny("Thử thách chuyển động không hợp lệ")
+            }
+        }
+    }
+
+    private fun observeChallenge(trackId: Long, face: FaceObservation, now: Long): Boolean {
+        if (challenge == null) {
+            challengeDirection = if (random.nextBoolean()) HeadTurnChallenge.Direction.LEFT
+                else HeadTurnChallenge.Direction.RIGHT
+            challenge = HeadTurnChallenge(challengeDirection!!, 4_000, .12, .20)
+        }
+        val direction = if (challengeDirection == HeadTurnChallenge.Direction.LEFT) "trái" else "phải"
+        return when (challenge!!.observe(trackId, face.landmarks(), now)) {
+            HeadTurnChallenge.Result.PASSED -> true
+            HeadTurnChallenge.Result.DENIED -> { deny("Khuôn mặt thay đổi trong thử thách"); false }
+            HeadTurnChallenge.Result.EXPIRED -> { deny("Không hoàn tất quay mặt"); false }
+            HeadTurnChallenge.Result.WAITING -> {
+                listener.onStatus("Hãy nhìn thẳng, quay mặt sang $direction rồi nhìn thẳng lại")
+                false
+            }
+        }
+    }
+
+    private fun publishVerified(face: FaceObservation, match: FaceCredentialRepository.Match) {
+        val scorePercent = (match.score * 100.0).coerceIn(0.0, 100.0)
+        val label = "User #${match.identityId} (${String.format("%.1f", scorePercent)}%)"
+        listener.onFaceDetected(face, label, match.score.toFloat())
+        listener.onStatus(if (authorizing) "✅ Đã xác thực - Mở cửa" else "✅ Đã xác thực (Test Mode)")
+        if (!evidenceEmitted) {
+            evidenceEmitted = true
+            listener.onVerifiedEvidence(match.identityId, authorizing)
+        }
+    }
+
+    private fun deny(reason: String = "Không thể xác thực khuôn mặt") {
+        listener.onStatus(reason)
         listener.onDenied()
         reset()
     }
@@ -112,6 +199,7 @@ class FacePipelineController(
         challenge = null
         challengeDirection = null
         candidate = null
+        evidenceEmitted = false
     }
     private fun newConsensus() = TemporalConsensus(
         manifest.identityEnterThreshold(), manifest.identityKeepThreshold(), manifest.padRealThreshold(),

@@ -23,6 +23,11 @@ service cloud.firestore {
       return isAuthenticated() && get(/databases/$(database)/documents/homes/$(homeId)/members/$(request.auth.uid)).data.role == "access_admin";
     }
 
+    function isAccessCommand(data) {
+      let action = data.get("action", data.get("type", ""));
+      return action == "unlock" || action == "open_door" || action == "lock";
+    }
+
     match /homes/{homeId} {
       // Users can read the home if they are a member. Gateway service can read/write everything.
       allow read: if isHomeMember(homeId) || isGatewayService();
@@ -62,8 +67,13 @@ service cloud.firestore {
 
       match /commandRequests/{requestId} {
         allow read: if isHomeMember(homeId) || isGatewayService();
-        // Any member can write a command request, but only the gateway can execute it
-        allow write: if isHomeMember(homeId) || isGatewayService();
+        allow create: if isGatewayService() ||
+          (isHomeMember(homeId) && request.resource.data.requestedBy == request.auth.uid &&
+            (!isAccessCommand(request.resource.data) || isAccessAdmin(homeId)));
+        allow update: if isGatewayService() &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["status", "updatedAtEpochMs", "message", "completedAtEpochMs"]);
+        allow delete: if isGatewayService();
       }
       
       match /otaChannels/{channelId} {

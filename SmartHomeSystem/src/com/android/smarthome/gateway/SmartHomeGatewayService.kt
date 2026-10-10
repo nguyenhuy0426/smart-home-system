@@ -25,6 +25,7 @@ import com.android.smarthome.face.FaceMatchPolicy
 import com.android.smarthome.face.FaceModelManifest
 import com.android.smarthome.face.FaceObservation
 import com.android.smarthome.security.FaceEnrollmentController
+import com.android.smarthome.security.ProvisioningKeyManager
 
 import com.android.smarthome.video.OnnxInferenceService
 import com.android.smarthome.video.RtspFrameReceiver
@@ -69,6 +70,8 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
     // Mobile-app driven provisioning (phone scans QR -> Firebase provisionRequests).
     @Volatile
     private var provisioningInFlight = false
+    private val provisioningKeyManager = ProvisioningKeyManager()
+    private var publishedProvisioningKeyHomeId: String? = null
 
     // Mobile-app driven camera sources (phone Settings -> Firebase cameraSources).
     private var firebaseCameraSources: List<RtspFrameReceiver.CameraSource>? = null
@@ -215,6 +218,8 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
     fun startFaceEnrollment(identityId: Long = 1L) {
         faceEnrollmentController.startLocalEnrollment(identityId)
     }
+
+    fun isFaceEnrollmentActive(): Boolean = faceEnrollmentController.isEnrollmentActive()
 
     fun onFaceEnrollmentSample(observation: FaceObservation, embedding: FloatArray) {
         faceEnrollmentController.onSample(observation, embedding)
@@ -896,6 +901,7 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
     private fun pollProvisionRequests() {
         val sync = firebaseSync ?: return
         val homeId = configuredHomeId ?: return
+        publishProvisioningPublicKey(sync, homeId)
         if (provisioningInFlight) return
         try {
             val json = sync.readJson("homes/$homeId/provisionRequests") ?: return
@@ -932,19 +938,41 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         provisioningInFlight = true
         val qrText = req.optString("qrPayload", "")
         val ssid = req.optString("ssid", "")
-        val password = req.optString("password", "")
         val roomId = req.optString("roomId", "")
-        val requestedBy = req.optString("requestedBy", "")
+        val expiresAt = req.optLong("expiresAtEpochMs", 0L)
+        val encryption = req.optJSONObject("encryption")
+        val keyId = encryption?.optString("keyId", "").orEmpty()
+        val algorithm = encryption?.optString("algorithm", "").orEmpty()
+        val ciphertext = req.optString("passwordCiphertext", "")
+        if (expiresAt <= System.currentTimeMillis()) {
+            writeProvisionResult(sync, homeId, requestId, "failed", "Yêu cầu cấp Wi-Fi đã hết hạn; hãy quét lại QR")
+            provisioningInFlight = false
+            return
+        }
+        if (algorithm != "RSA-OAEP-256" || keyId.isEmpty() || ciphertext.isEmpty()) {
+            writeProvisionResult(sync, homeId, requestId, "failed", "Yêu cầu cấp Wi-Fi không được mã hoá hợp lệ")
+            provisioningInFlight = false
+            return
+        }
+        val passChars = try {
+            provisioningKeyManager.decryptPassword(homeId, requestId, keyId, ciphertext)
+        } catch (error: Exception) {
+            writeProvisionResult(sync, homeId, requestId, "failed", "Không thể giải mã yêu cầu cấp Wi-Fi; hãy thử lại")
+            provisioningInFlight = false
+            return
+        }
 
-        // Redact the password in Firebase immediately (PUT the whole doc without password).
+        // Delete ciphertext before any BLE work. A restarted gateway must never recover a
+        // credential from cloud storage after it has claimed the request.
         try {
             val redacted = JSONObject(req.toString())
-            redacted.put("password", "")
+            redacted.remove("passwordCiphertext")
             redacted.put("status", "processing")
             redacted.put("claimedAtEpochMs", System.currentTimeMillis())
             sync.putJson("homes/$homeId/provisionRequests/$requestId", redacted.toString())
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to redact password in provision request $requestId", e)
+            java.util.Arrays.fill(passChars, '\u0000')
+            Log.w(TAG, "Failed to redact provisioning ciphertext for request $requestId", e)
             provisioningInFlight = false
             return
         }
@@ -953,17 +981,33 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
         val parsed = QrPairingCodec.parseQrData(qrText)
         if (parsed == null) {
             writeProvisionResult(sync, homeId, requestId, "failed", "QR payload không hợp lệ")
+            java.util.Arrays.fill(passChars, '\u0000')
             provisioningInFlight = false
             return
         }
 
         // Execute provisioning (the gateway's existing method)
         val ssidChars = ssid.toCharArray()
-        val passChars = password.toCharArray()
         provisionBleNodeWithQr(parsed, ssidChars, passChars, roomId) { success, msg ->
             writeProvisionResult(sync, homeId, requestId,
                 if (success) "success" else "failed", msg)
             provisioningInFlight = false
+        }
+    }
+
+    private fun publishProvisioningPublicKey(sync: FirebaseSyncService, homeId: String) {
+        if (publishedProvisioningKeyHomeId == homeId) return
+        try {
+            val info = provisioningKeyManager.publicInfo()
+            val payload = JSONObject()
+                .put("version", info.version)
+                .put("keyId", info.keyId)
+                .put("publicKeyBase64", info.publicKeyBase64)
+                .put("updatedAtEpochMs", System.currentTimeMillis())
+            sync.putJson("homes/$homeId/provisioning/publicKey", payload.toString())
+            publishedProvisioningKeyHomeId = homeId
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not publish provisioning public key", error)
         }
     }
 
@@ -979,8 +1023,6 @@ class SmartHomeGatewayService : Service(), WifiDataReceiver.TelemetryListener, R
             result.put("status", status)
             result.put("message", message)
             result.put("completedAtEpochMs", System.currentTimeMillis())
-            // Preserve the password field as empty (already redacted) so the
-            // phone observer sees it as an empty string, not a deleted field.
             sync.putJson("homes/$homeId/provisionRequests/$requestId", result.toString())
             Log.i(TAG, "Provision $requestId → $status: $message")
         } catch (e: Exception) {

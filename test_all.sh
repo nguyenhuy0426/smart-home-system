@@ -1,34 +1,29 @@
-#!/bin/bash
-set -e
-echo "Running Smart Home Tests"
-echo "========================"
+#!/usr/bin/env bash
+# Host-side regression suites; no ESP32 or gateway hardware needed.
+#   1. Firmware logic of each ESP32 node (CMake + CTest).
+#   2. Realtime Database security rules (Firebase emulator; needs a JRE and npm).
+# SKIP_RULES=1 runs only the firmware suites.
+# Gateway unit tests (SmartHomeSystemUnitTests, java_test_host) need the AOSP tree:
+#   atest SmartHomeSystemUnitTests
+set -euo pipefail
 
-echo "1. Compiling and running C tests..."
-gcc -Wall -Wextra -I node_sensor_enviroment/include node_sensor_enviroment/src/environment_sensor_fusion_stub.c node_sensor_enviroment/src/test_sensor_fusion.c -o /tmp/test_fusion
-/tmp/test_fusion
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BUILD="${BUILD_DIR:-${TMPDIR:-/tmp}/smart-home-host-tests}"
 
-gcc -Wall -Wextra -I node_sensor_enviroment/include node_sensor_enviroment/src/environment_sensor_fusion_stub.c node_sensor_enviroment/src/environment_sensor_pipeline_stub.c node_sensor_enviroment/src/test_sensor_pipeline.c -o /tmp/test_pipeline
-/tmp/test_pipeline
+for node in node_camera node_rfid_finger_print node_sensor_enviroment; do
+  echo "== ${node} host tests"
+  cmake -S "${ROOT}/${node}/test" -B "${BUILD}/${node}" > /dev/null
+  cmake --build "${BUILD}/${node}" -j"$(nproc)"
+  ctest --test-dir "${BUILD}/${node}" --output-on-failure
+done
 
-echo "2. Compiling and running Java tests..."
-mkdir -p /tmp/gw_build
-# Exclude Android framework dependent classes from raw javac compilation
-find /home/huynn/aosp/source/packages/apps/SmartHomeSystem/src/com/android/smarthome/ -name "*.java" \
-  | grep -v "SmartHomeGatewayService.java" \
-  | grep -v "GatewaySecurityPolicy.java" \
-  | grep -v "NodeProvisioningCoordinator.java" \
-  > /tmp/java_sources.txt
-javac -d /tmp/gw_build @/tmp/java_sources.txt
-java -cp /tmp/gw_build com.android.smarthome.gateway.test_json_parser
-java -cp /tmp/gw_build com.android.smarthome.ota.test_ota_coordinator
-java -cp /tmp/gw_build com.android.smarthome.firebase.test_firebase_sync_queue
-
-echo "3. Running Firebase rules tests..."
-if [ -f "node_modules/.bin/mocha" ]; then
-  npx -y firebase-tools@latest emulators:exec "node_modules/.bin/mocha test_rules.js" --project demo-smarthome
-else
-  echo "Mocha not found, skipping rules test."
+if [[ "${SKIP_RULES:-0}" == "1" ]]; then
+  echo "== Realtime Database rules: skipped (SKIP_RULES=1)"
+  exit 0
 fi
 
-echo "========================"
-echo "All tests passed successfully!"
+echo "== Realtime Database rules"
+cd "${ROOT}/tests/firebase_rules"
+[[ -d node_modules ]] || npm ci
+npx -y firebase-tools emulators:exec --only database --project demo-smarthome \
+  --config ../../firebase.json "node rules.test.js"

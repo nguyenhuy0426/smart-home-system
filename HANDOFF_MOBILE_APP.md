@@ -77,7 +77,7 @@ xác nhận trong `BuildConfig.java`):
 
 ```
 FIREBASE_APPLICATION_ID = 1:1025473699578:android:d9478c1c276f870051f343
-FIREBASE_API_KEY        = AIzaSyBZMe6k6LJGTGkuTf64ekpau3i8uuh89vM
+FIREBASE_API_KEY        = <in local.properties, not in git>
 FIREBASE_DATABASE_URL   = https://smart-home-system-e8c91-default-rtdb.asia-southeast1.firebasedatabase.app
 FIREBASE_PROJECT_ID     = smart-home-system-e8c91
 GOOGLE_WEB_CLIENT_ID    = 1025473699578-nd7sc9qjb09gorh84v7jl0k9rjmhoq8t.apps.googleusercontent.com
@@ -108,7 +108,7 @@ Tiến triển đo được: màn chọn tài khoản Google của GMS **đã hi
    `ElF/RMYt0SFoib3xm/aq+BjsA34=`.
    (Bug code phía Facebook **đã sửa xong**: dùng overload `ActivityResultRegistryOwner`
    của `logInWithReadPermissions` — xem `LoginFragment.java:108-114`.)
-3. **API key `AIzaSyBZMe...89vM` đã bị lộ** (từng commit trong `google-services.json`)
+3. **API key cũ đã bị lộ** (từng commit trong `google-services.json`)
    và vẫn còn sống → nên rotate.
 4. **Rules RTDB chưa deploy:** `npx firebase-tools deploy --only database --project smart-home-system-e8c91`
    (không có `.firebaserc` nên bắt buộc truyền `--project`).

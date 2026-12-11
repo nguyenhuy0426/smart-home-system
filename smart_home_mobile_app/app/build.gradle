@@ -3,7 +3,16 @@ plugins {
 }
 
 def firebaseApplicationId = providers.gradleProperty("FIREBASE_APPLICATION_ID").orElse("")
-def firebaseApiKey = providers.gradleProperty("FIREBASE_API_KEY").orElse("")
+// The API key stays out of git: a -P / Gradle property wins, otherwise it comes from the
+// project's gitignored local.properties. Read through providers so the configuration
+// cache tracks the file.
+def localProperties = new Properties()
+def localPropertiesText = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText
+if (localPropertiesText.isPresent()) {
+    localProperties.load(new StringReader(localPropertiesText.get()))
+}
+def firebaseApiKey = providers.gradleProperty("FIREBASE_API_KEY")
+        .orElse(localProperties.getProperty("FIREBASE_API_KEY", ""))
 def firebaseDatabaseUrl = providers.gradleProperty("FIREBASE_DATABASE_URL").orElse("")
 def firebaseProjectId = providers.gradleProperty("FIREBASE_PROJECT_ID").orElse("")
 // TODO_USER_CONFIG: OAuth web client ID of type "Web application" from the Firebase

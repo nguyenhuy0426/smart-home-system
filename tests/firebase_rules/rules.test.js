@@ -124,7 +124,7 @@ async function run(rulesPath, projectId) {
 }
 
 (async () => {
-  const results = await run('/home/huynn/smart_home/database.rules.json', 'demo-smarthome-rules');
+  const results = await run(require('path').join(__dirname, '..', '..', 'database.rules.json'), 'demo-smarthome-rules');
   let fails = 0;
   const w = (s, n) => String(s).padEnd(n);
   console.log('\n' + w('scenario', 46) + w('expect', 8) + 'actual');

@@ -32,7 +32,7 @@ Realtime Database URL: `https://smart-home-system-e8c91-default-rtdb.asia-southe
 ## 1. SECURITY: rotate the exposed Firebase API key first
 
 `smart_home_mobile_app/app/google-services.json` was committed to git and contained
-the API key `AIzaSyBZMe6k6LJGTGkuTf64ekpau3i8uuh89vM`
+an Android API key
 (retired project `smart-home-system-e8c91`). The file has since been deleted from
 the working tree, but it remains in git history — treat the key as compromised:
 
@@ -41,7 +41,7 @@ the working tree, but it remains in git history — treat the key as compromised
 2. Add restrictions: Android app restriction (applicationId
    `com.example.smart_home_app` + release SHA-1) and API restriction
    (Identity Toolkit API, Firebase-related APIs only).
-3. Put the new key in `gradle.properties` as `FIREBASE_API_KEY` (below) and in
+3. Put the new key in `smart_home_mobile_app/local.properties` (gitignored) as `FIREBASE_API_KEY` and in
    the gateway secrets file as `firebase_api_key` (section 3).
 4. The Gradle build does **not** apply the `google-services` plugin — the file
    is unused. Delete `app/google-services.json` from the repo and add it to
@@ -336,10 +336,10 @@ provisioned,data,u8,1
 
 ## 5. Quick checklist
 
-- [ ] Rotate + restrict the exposed API key `AIzaSyBZMe...89vM`; delete `google-services.json` from git
+- [ ] Rotate + restrict the exposed API key (the one in git history); delete `google-services.json` from git
 - [ ] Firebase console: enable Email/Password, Google, Apple providers
 - [ ] Firebase console: register debug + release SHA-1/SHA-256
-- [ ] `gradle.properties`: FIREBASE_APPLICATION_ID / FIREBASE_API_KEY / FIREBASE_DATABASE_URL
+- [ ] `gradle.properties`: FIREBASE_APPLICATION_ID / FIREBASE_DATABASE_URL; `local.properties` (gitignored): FIREBASE_API_KEY
 - [ ] `gradle.properties`: GOOGLE_WEB_CLIENT_ID (Web client, not Android client)
 - [ ] Apple: Services ID + .p8 key configured in Firebase console
 - [ ] Gateway: `/data/secure/smarthome_oauth_secrets.json` installed, chmod 600

@@ -1,7 +1,7 @@
 # AGENTS.md — Smart Home System
 
-Tài liệu định hướng cho agent/kỹ sư mới. Chi tiết sâu hơn: `README.md` (trạng thái phần cứng,
-hướng dẫn đầy đủ, mục *Gateway unit tests*), `docs/ARCHITECTURE.md`,
+Tài liệu định hướng cho agent/kỹ sư mới. Chi tiết sâu hơn: `README.md` (tổng quan, trạng thái),
+`docs/BRING_UP_NOTES.md` (trạng thái phần cứng chi tiết, mục *Gateway unit tests*), `docs/ARCHITECTURE.md`,
 `docs/BUILD_AND_FLASH_GUIDE.md`, `docs/QR_PROVISIONING_GUIDE.md`, `docs/HANDOFF.md`.
 Trạng thái hiện tại của từng phần: xem `README.md` và `docs/HANDOFF.md` (không ghi ở đây vì nhanh lỗi thời).
 
@@ -115,8 +115,8 @@ rm -rf /tmp/cam-t    && cmake -S test -B /tmp/cam-t    && cmake --build /tmp/cam
 
 # Build / flash
 ~/.platformio/penv/bin/pio run
-~/.platformio/penv/bin/pio run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00   # ACCESS
-~/.platformio/penv/bin/pio run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060829-if00   # ENV
+~/.platformio/penv/bin/pio run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00   # ACCESS
+~/.platformio/penv/bin/pio run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>-if00   # ENV
 ```
 - Flash là thao tác lên phần cứng thật: chỉ làm khi người dùng yêu cầu, và luôn theo USB serial by-id. `/dev/ttyACM0/1` đổi thứ tự giữa các lần cắm; flash nhầm board vẫn boot bình thường nhưng không thấy ngoại vi.
 - Nhận diện board qua boot log: ACCESS = `MFRC522: detected version=0x92`; ENV = `BME680_I2C: detected address=0x77`.
@@ -126,7 +126,7 @@ rm -rf /tmp/cam-t    && cmake -S test -B /tmp/cam-t    && cmake --build /tmp/cam
 ```bash
 rsync -av --exclude='.git' --exclude='out' --exclude='.gradle' SmartHomeSystem/ /home/huynn/aosp/source/packages/apps/SmartHomeSystem/
 cd /home/huynn/aosp/source && bash scripts/build_smarthome.sh            # = lunch aosp_rpi4-bp1a-userdebug + ALLOW_MISSING_DEPENDENCIES=true m SmartHomeSystem
-bash /home/huynn/smart_home/deploy_aosp.sh 192.168.16.122:<port>          # cổng adb đổi mỗi lần reboot
+bash /home/huynn/smart_home/deploy_aosp.sh 192.168.x.122:<port>          # cổng adb đổi mỗi lần reboot
 ```
 - Có hai bản clone: sửa trong `~/smart_home` mà không rsync thì Soong build bản cũ.
 - Lunch phải là `aosp_rpi4-bp1a-userdebug` (khớp `ro.build.id` BP1A.250505.005). `trunk_staging` sinh APK khai codename Baklava → PackageManager xoá package sau reboot và mất `/data`.
@@ -172,7 +172,7 @@ cd smart_home_mobile_app && ./gradlew assembleDebug
 
 ```bash
 # Serial monitor (ENV: ...060829, ACCESS: ...060942)
-~/.platformio/penv/bin/pio device monitor -b 115200 --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060829-if00
+~/.platformio/penv/bin/pio device monitor -b 115200 --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>-if00
 # ENV kỳ vọng: BME680 detected · BLE[ready=yes] TIME[synced=yes] · sensors:... mỗi chu kỳ
 # ACCESS kỳ vọng: MFRC522 detected version=0x92 · TZM1026 handshake 0xFE · relay events
 

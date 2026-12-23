@@ -14,27 +14,18 @@ these values.
 | node2 door (`node_rfid_finger_print`) | NVS, namespace `storage` | flashed NVS partition |
 | node3 camera (`node_camera`) | NVS, namespace `storage` | flashed NVS partition |
 
-Firebase project: `smart-home-system-e8c91` (project number `1025473699578`)
-Realtime Database URL: `https://smart-home-system-e8c91-default-rtdb.asia-southeast1.firebasedatabase.app`
-
-> **Do not point anything at `smart-home-system-5f4a3` (`768486333774`).** Those
-> values shipped with the imported `halovie` sources and name a project this
-> account cannot administer, so no Android OAuth client for our package and
-> signing SHA-1 can be registered there. Google sign-in against it always fails
-> with `UNREGISTERED_ON_API_CONSOLE`, reported by Play services as
-> `[16] Account reauth failed` and surfaced to the app as a bare cancellation.
->
-> `smart-home-system-e8c91` is the account's own project. Its API key below is
-> still the leaked one (section 1) and has never been rotated.
+Use one Firebase project for the mobile app, the gateway and the nodes. The project ID, project number and
+Realtime Database URL are written as placeholders (`<firebase-project-id>`, `<project-number>`) in this document;
+take the real values from **Firebase console → Project settings**. If the app and the gateway point at different
+projects, Google sign-in fails with `UNREGISTERED_ON_API_CONSOLE`, reported by Play services as
+`[16] Account reauth failed` and shown in the app as a bare cancellation.
 
 ---
 
-## 1. SECURITY: rotate the exposed Firebase API key first
+## 1. Firebase API key: rotation and restrictions
 
-`smart_home_mobile_app/app/google-services.json` was committed to git and contained
-an Android API key
-(retired project `smart-home-system-e8c91`). The file has since been deleted from
-the working tree, but it remains in git history — treat the key as compromised:
+API keys are never committed. Any key that was ever part of a commit, a screenshot or a chat must be treated as
+compromised and replaced:
 
 1. In Google Cloud Console → APIs & Services → Credentials, **regenerate** the
    Android API key (or create a new one and delete the old one).
@@ -43,9 +34,8 @@ the working tree, but it remains in git history — treat the key as compromised
    (Identity Toolkit API, Firebase-related APIs only).
 3. Put the new key in `smart_home_mobile_app/local.properties` (gitignored) as `FIREBASE_API_KEY` and in
    the gateway secrets file as `firebase_api_key` (section 3).
-4. The Gradle build does **not** apply the `google-services` plugin — the file
-   is unused. Delete `app/google-services.json` from the repo and add it to
-   `.gitignore` so it cannot leak again.
+4. The Gradle build does **not** apply the `google-services` plugin, so `google-services.json` is not needed.
+   It is gitignored; do not add it.
 
 Also enable Firebase Realtime Database security rules (auth-gated per
 `homes/<homeId>/members`); the mobile app and gateway both assume authenticated
@@ -83,10 +73,10 @@ Set these in the project `gradle.properties`. All are consumed in
 
 ```properties
 # Firebase (console → Project settings → General → your Android app)
-FIREBASE_APPLICATION_ID=1:768486333774:android:1cc417e1350865299e921f
+FIREBASE_APPLICATION_ID=<firebase-android-app-id>
 FIREBASE_API_KEY=<rotated Android API key>            # TODO_USER_CONFIG
-FIREBASE_DATABASE_URL=https://smart-home-system-5f4a3-default-rtdb.asia-southeast1.firebasedatabase.app
-FIREBASE_PROJECT_ID=smart-home-system-5f4a3
+FIREBASE_DATABASE_URL=https://<firebase-project-id>-default-rtdb.asia-southeast1.firebasedatabase.app
+FIREBASE_PROJECT_ID=<firebase-project-id>
 
 # Google sign-in (Credential Manager). This is the *Web* OAuth client ID,
 # NOT the Android client ID.
@@ -138,7 +128,7 @@ fails with `INVALID_CERT_HASH` before reaching Apple at all:
 1. Apple Developer portal: create an **App ID**, a **Services ID**, and a
    **Sign in with Apple key** (.p8, note the Key ID and Team ID).
 2. Configure the Services ID with return URL
-   `https://smart-home-system-5f4a3.firebaseapp.com/__/auth/handler`.
+   `https://<firebase-project-id>.firebaseapp.com/__/auth/handler`.
 3. Firebase console → Authentication → Sign-in method → enable **Apple**;
    enter Services ID, Team ID, Key ID, and the .p8 key contents.
 
@@ -158,7 +148,7 @@ All secrets live in one root-only JSON file read at runtime
 {
   // TODO_USER_CONFIG — rotated Firebase Android/API key (section 1)
   "firebase_api_key": "",
-  "firebase_database_url": "https://smart-home-system-5f4a3-default-rtdb.asia-southeast1.firebasedatabase.app",
+  "firebase_database_url": "https://<firebase-project-id>-default-rtdb.asia-southeast1.firebasedatabase.app",
 
   // TODO_USER_CONFIG — shared secret for node → gateway HTTP ingest HMAC
   // (64 hex chars = 256-bit key; must equal the `auth_key` NVS value

@@ -12,7 +12,7 @@ The firmware implements the user-authorized clean-air direct bench workflow whil
 
 Every boot sets the active-low GP2Y LED GPIO4 HIGH before logging, NVS, ADC, or other sensor initialization. GPIO5 is not registered or sampled at boot, armed state is never loaded from NVS, and sampling requires `GP2Y DIRECT ARM` after every restart. BME680, MQ7, BLE/local-first behavior, and the DARK/LIGHT display path remain independent of the disarmed dust channel.
 
-The source is ready for the required physical workflow, but no upload was attempted. The required stable Espressif by-id path is absent, and the current `/dev/ttyACM0` identifies as `1a86_USB_Single_Serial_5B8E060829` (vendor `1a86`, product `55d3`), not the expected Espressif USB JTAG serial debug unit. Uploading would risk flashing the wrong device.
+The source is ready for the required physical workflow, but no upload was attempted. The required stable Espressif by-id path is absent, and the current `/dev/ttyACM0` identifies as `1a86_USB_Single_Serial_<ENV_USB_SERIAL>` (vendor `1a86`, product `55d3`), not the expected Espressif USB JTAG serial debug unit. Uploading would risk flashing the wrong device.
 
 ## Implemented behavior
 
@@ -96,7 +96,7 @@ Result: **SUCCESS**, PlatformIO espressif32 53.3.11 / ESP-IDF 5.3.2.
 Read-only device evidence immediately before the intended upload:
 
 - Required stable by-id path: absent.
-- Current `/dev/ttyACM0`: character device, but udev identity is `1a86_USB_Single_Serial_5B8E060829`, not Espressif.
+- Current `/dev/ttyACM0`: character device, but udev identity is `1a86_USB_Single_Serial_<ENV_USB_SERIAL>`, not Espressif.
 - Current `/dev/ttyACM0` owner check: no process reported by `fuser`.
 - Upload: not attempted.
 - Serial monitor: not opened.

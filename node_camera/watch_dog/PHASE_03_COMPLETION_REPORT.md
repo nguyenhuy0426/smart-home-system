@@ -3,8 +3,8 @@
 - Evidence date: 2026-07-17 (Asia/Ho_Chi_Minh, UTC+07:00)
 - Repository scope: `/home/huynn/smart_home/node_camera` only
 - Physical camera port: `/dev/ttyUSB0`
-- Verified camera MAC: `c8:c9:a3:fa:4d:fc`
-- Fresh DHCP address: `192.168.16.120`
+- Verified camera MAC: `c8:c9:a3:xx:xx:xx`
+- Fresh DHCP address: `192.168.x.120`
 - Result: **PASS — Phase 03 complete; Phase 04 not started**
 
 ## Scope and safety result
@@ -148,7 +148,7 @@ Both independently reported:
 
 ```text
 Chip: ESP32-D0WDQ6-V3 revision 3.0
-MAC:  c8:c9:a3:fa:4d:fc
+MAC:  c8:c9:a3:xx:xx:xx
 ```
 
 No flash write command was issued.
@@ -166,7 +166,7 @@ fresh normal boot, then both lines were returned inactive. The boot log showed:
 - provisioned station mode, successful Wi-Fi and service startup;
 - authenticated snapshot endpoint on port 8080;
 - RTSP listener on port 8554;
-- current DHCP IP `192.168.16.120`.
+- current DHCP IP `192.168.x.120`.
 
 Two `NO-SOI` driver lines occurred during Wi-Fi initialization. They caused no
 public capture failure, ownership drift, service failure, or media failure.
@@ -178,7 +178,7 @@ Required RTSP command:
 
 ```sh
 python3 tools/rtsp_decode_probe.py \
-  --url rtsp://192.168.16.120:8554/camera \
+  --url rtsp://192.168.x.120:8554/camera \
   --duration 30
 ```
 
@@ -207,7 +207,7 @@ Snapshot command:
 
 ```sh
 python3 tools/snapshot_probe.py \
-  --url http://192.168.16.120:8080/api/snapshot
+  --url http://192.168.x.120:8080/api/snapshot
 ```
 
 Final snapshot result:
@@ -225,7 +225,7 @@ The monitor was run as:
 
 ```sh
 python3 tools/local_rtsp_monitor/monitor.py \
-  --url rtsp://192.168.16.120:8554/camera
+  --url rtsp://192.168.x.120:8554/camera
 ```
 
 It bound only `127.0.0.1:8088`. Live status showed one RTSP session, one

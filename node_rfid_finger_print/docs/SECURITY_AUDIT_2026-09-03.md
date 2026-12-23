@@ -2,7 +2,7 @@
 
 > Rà soát chỉ đọc toàn bộ `node_rfid_finger_print`, sau đó là đợt vá lỗi + flash.
 > Bằng chứng: **17/17 host test suites PASS**; firmware build sạch (Flash 86.2 %,
-> RAM 24.8 %); flash thành công vào `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00`
+> RAM 24.8 %); flash thành công vào `/dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00`
 > (`Wrote ... at 0x00020000` + `Hash of data verified`); boot log HEALTHY —
 > MFRC522 version 0x92, relay safe-OFF, TZM1026 READY (user_count=4), BLE Mesh
 > provisioning up, không panic/reboot loop.

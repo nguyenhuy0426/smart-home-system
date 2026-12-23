@@ -67,10 +67,10 @@ outcome. Regression coverage lives in `test/test_pairing_flow.c`
   the AOSP gateway's PB-GATT-only provisioner could never match it, and the 120 s
   pairing window always expired unseen. The node now advertises the Mesh Provisioning
   Service `0x1827` with its real 16-byte device UUID in the service data, and the
-  gateway logs `Found BLE node: NODE-ENV-01 [3C:0F:02:D3:F2:4E]`. A `#error` guard in
+  gateway logs `Found BLE node: NODE-ENV-01 [3C:0F:02:xx:xx:xx]`. A `#error` guard in
   `src/ble_mesh_handler.c` fails the build if PB-GATT is ever turned back off, because
   `esp_ble_mesh_node_prov_enable()` silently masks unsupported bearers and still
   returns `ESP_OK`.
-- Board identity: USB serial `usb-1a86_USB_Single_Serial_5B8E060829`. The ST7789 is
+- Board identity: USB serial `usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>`. The ST7789 is
   SPI with no read-back and prints `ready` even with no panel attached — always confirm
   the board by the BME680 I²C probe line, never by the display line.

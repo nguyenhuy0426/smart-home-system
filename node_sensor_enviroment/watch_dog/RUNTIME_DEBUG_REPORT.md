@@ -439,7 +439,7 @@ treated as hardware verification.
   `322dc551b724a09a1016a27aafce7c7a0fa7b064b854be966cd0af52f74f8149`.
 - Required identity gate: failed. The exact Espressif by-id path was absent.
   `/dev/ttyACM0` existed and had no `fuser` owner, but udev identified it as
-  `1a86_USB_Single_Serial_5B8E060829` (vendor `1a86`, product `55d3`), not the
+  `1a86_USB_Single_Serial_<ENV_USB_SERIAL>` (vendor `1a86`, product `55d3`), not the
   required Espressif USB JTAG serial debug unit. Uploading would risk the wrong
   device, so no upload or monitor was attempted.
 - Physical evidence: none for this artifact. No GP2Y precheck/sample, BME680/

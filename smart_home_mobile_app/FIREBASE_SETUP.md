@@ -104,7 +104,7 @@ directly to Realtime Database under restrictive rules:
 Deploy the Realtime Database rules before testing this flow:
 
 ```bash
-firebase deploy --only database --project smart-home-system-5f4a3
+firebase deploy --only database --project <firebase-project-id>
 ```
 
 This avoids Cloud Functions/Blaze for development. A production release should move

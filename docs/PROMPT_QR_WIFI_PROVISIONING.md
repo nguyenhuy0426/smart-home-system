@@ -500,7 +500,7 @@ systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=au
 
 Nạp qua Wi-Fi ADB (khuyên dùng):
 ```sh
-bash scripts/install_smarthome.sh 192.168.16.122      # thay bằng IP thật của RPi4
+bash scripts/install_smarthome.sh 192.168.x.122      # thay bằng IP thật của RPi4
 ```
 
 Nạp qua cáp USB:

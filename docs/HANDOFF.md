@@ -243,8 +243,8 @@ Luôn nhận diện bằng **USB serial**:
 
 | Node | USB serial | Đường dẫn ổn định |
 |---|---|---|
-| ENV (`node_sensor_enviroment`) | `5B8E060829` | `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060829-if00` |
-| ACCESS (`node_rfid_finger_print`) | `5B8E060942` | `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00` |
+| ENV (`node_sensor_enviroment`) | `<ENV_USB_SERIAL>` | `/dev/serial/by-id/usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>-if00` |
+| ACCESS (`node_rfid_finger_print`) | `<ACCESS_USB_SERIAL>` | `/dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00` |
 
 Nếu quên serial, bắt boot banner qua từng cổng rồi grep:
 - ENV → `NODE-ENV-01`, `BME680`, `ST7789`
@@ -263,13 +263,13 @@ PIO=~/.platformio/penv/bin/pio
 # --- Node ACCESS ---
 cd /home/huynn/smart_home/node_rfid_finger_print
 $PIO run
-$PIO run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00
-$PIO device monitor -p /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00 -b 115200
+$PIO run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00
+$PIO device monitor -p /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00 -b 115200
 
 # --- Node ENV ---
 cd /home/huynn/smart_home/node_sensor_enviroment
 $PIO run
-$PIO run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060829-if00
+$PIO run -t upload --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>-if00
 ```
 
 > **Offset upload khác nhau giữa 2 node — đừng copy hook qua lại.**
@@ -371,7 +371,7 @@ prebuilts/jdk/jdk21/linux-x86/bin/java -cp "$CP" org.junit.runner.JUnitCore $CLA
 
 ```bash
 cd /home/huynn/smart_home
-./deploy_aosp.sh 192.168.16.122:<PORT>
+./deploy_aosp.sh 192.168.x.122:<PORT>
 ```
 
 Script này: `adb connect` → remount `/` rw → push APK/odex/vdex vào `/data/local/tmp`
@@ -388,7 +388,7 @@ adb -s $DEV shell settings get secure location_mode      # để 0 và BLE scan 
 ### 4.5 Debug app
 
 ```bash
-DEV=192.168.16.122:<PORT>
+DEV=192.168.x.122:<PORT>
 adb -s $DEV logcat -d | grep -E "QrProvisioning|MeshConfigSealer|NordicMesh|BleMeshService" | tail -40
 adb -s $DEV exec-out screencap -p > /tmp/rpi4_live_screen.png
 ```
@@ -463,7 +463,7 @@ và cách duy nhất để sửa là ghép đôi lại.
 Hàm cũng **không loại địa chỉ link-local** (`169.254.x.x`): `isLoopbackAddress` trả
 `false` cho chúng, nên một `eth0` cắm dây nhưng không có DHCP vẫn có thể "thắng".
 
-**Kịch bản này rất khả dĩ ở đây:** Pi đang ở `192.168.16.122` trong khi nguồn RTSP
+**Kịch bản này rất khả dĩ ở đây:** Pi đang ở `192.168.x.122` trong khi nguồn RTSP
 được cấu hình là `192.168.1.150` — hai subnet khác nhau.
 
 **Hướng sửa đề xuất** (chưa làm — cần quyết định của người dùng):
@@ -542,7 +542,7 @@ Bảng ma trận bug trong `index.html` (169K, web report dashboard ở root) **
 - `E SmartHomeGatewayService: A valid home_id is required; cloud event upload is disabled`
   — `/data/data/com.android.smarthome` đã bị xoá nên **phải nhập lại `home_id` và cấu
   hình RTSP** trên app.
-- RTSP `rtsp://192.168.1.150:554/live` **khác subnet** với thiết bị (192.168.16.x).
+- RTSP `rtsp://192.168.1.150:554/live` **khác subnet** với thiết bị (192.168.x.x).
 - Keypad MPR121 **không có mặt** (`ESP_ERR_TIMEOUT`) → đang chạy fallback Virtual Keypad.
   Đây là đường duy nhất để gõ `*010#` mở pairing trên ACCESS.
 - MQ-7 **chưa calibrate**.
@@ -570,7 +570,7 @@ Bảng ma trận bug trong `index.html` (169K, web report dashboard ở root) **
 
 ## 8. Checklist cho conversation kế tiếp (theo thứ tự)
 
-1. **Lấy `<IP>:<PORT>` ADB mới** từ người dùng → `./deploy_aosp.sh 192.168.16.122:<PORT>` → verify permission (mục 4.4).
+1. **Lấy `<IP>:<PORT>` ADB mới** từ người dùng → `./deploy_aosp.sh 192.168.x.122:<PORT>` → verify permission (mục 4.4).
 2. **Nhập lại `home_id` + cấu hình RTSP** trên app.
 3. **Chạy thử end-to-end thật:** giữ BOOT trên ACCESS 
    → node hiện QR → quét bằng tablet → nhập SSID/password

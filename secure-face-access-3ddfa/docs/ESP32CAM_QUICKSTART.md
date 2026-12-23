@@ -6,14 +6,14 @@ phần detect, landmark, quality gate, matching và ra quyết định.
 ## 0. Kiểm tra board còn sống
 
 ```bash
-curl -s http://192.168.16.115/status
+curl -s http://192.168.x.115/status
 ```
 
 Mong đợi:
 
 ```json
-{"status":"ok","connected":true,"ssid":"...","ip":"192.168.16.115",
- "rtsp":"rtsp://192.168.16.115:8554/mjpeg/1","streaming":false,"rssi":-40,...}
+{"status":"ok","connected":true,"ssid":"...","ip":"192.168.x.115",
+ "rtsp":"rtsp://192.168.x.115:8554/mjpeg/1","streaming":false,"rssi":-40,...}
 ```
 
 - `connected:true` — board đã vào router.
@@ -46,14 +46,14 @@ Trong ô lệnh của dashboard, gõ:
 Hộp thoại **Kết nối camera** mở ra. Có hai tình huống:
 
 **Board đã ở trên mạng rồi** (trường hợp bình thường) — bỏ qua phần nhập WiFi.
-Xuống ô IP ở dưới, nhập `192.168.16.115`, bấm **Kiểm tra**. Dashboard hỏi
+Xuống ô IP ở dưới, nhập `192.168.x.115`, bấm **Kiểm tra**. Dashboard hỏi
 `/status`, hiện URL RTSP. Bấm **Dùng nguồn này**.
 
 **Board chưa có mạng, hoặc đổi router** — làm theo mục
 [Cấp WiFi mới cho board](#cấp-wifi-mới-cho-board).
 
 Sau khi bấm "Dùng nguồn này", thanh nguồn phía trên chuyển sang `RTSP` với URL
-`rtsp://192.168.16.115:8554/mjpeg/1`. Bấm **Bắt đầu**. Khung hình live hiện ra.
+`rtsp://192.168.x.115:8554/mjpeg/1`. Bấm **Bắt đầu**. Khung hình live hiện ra.
 
 > Dashboard **không** ghi vào `config.yaml` — nó chỉ nạp URL vào thanh nguồn của
 > phiên đang chạy. Lần mở sau phải làm lại `*003`, hoặc dùng biến môi trường ở
@@ -80,7 +80,7 @@ Gõ `*001` trong ô lệnh. Chọn người, bấm bắt đầu, giữ mặt tro
 ### Enroll từ dòng lệnh
 
 ```bash
-FACE_ACCESS_CAMERA_SOURCE='rtsp://192.168.16.115:8554/mjpeg/1' \
+FACE_ACCESS_CAMERA_SOURCE='rtsp://192.168.x.115:8554/mjpeg/1' \
   .venv/bin/face-access --config config.yaml enroll \
   --person-id <UUID> --samples 8 --interval 0.5
 ```
@@ -112,7 +112,7 @@ Từ dashboard: sau khi `*003` + **Bắt đầu**, khung live đã chạy pipeli
 Từ dòng lệnh:
 
 ```bash
-FACE_ACCESS_CAMERA_SOURCE='rtsp://192.168.16.115:8554/mjpeg/1' \
+FACE_ACCESS_CAMERA_SOURCE='rtsp://192.168.x.115:8554/mjpeg/1' \
   .venv/bin/face-access --config config.yaml run --preview
 ```
 
@@ -125,14 +125,14 @@ relay. Đó là trạng thái đúng cho tới khi có PAD thật.
 Cách không đụng vào `config.yaml`:
 
 ```bash
-export FACE_ACCESS_CAMERA_SOURCE='rtsp://192.168.16.115:8554/mjpeg/1'
+export FACE_ACCESS_CAMERA_SOURCE='rtsp://192.168.x.115:8554/mjpeg/1'
 ```
 
 Hoặc sửa `config.yaml`:
 
 ```yaml
 camera:
-  source: "rtsp://192.168.16.115:8554/mjpeg/1"
+  source: "rtsp://192.168.x.115:8554/mjpeg/1"
   width: 640
   height: 480
 ```
@@ -161,10 +161,10 @@ lại trên laptop.
 Router cấp DHCP nên IP có thể đổi. Tìm lại:
 
 ```bash
-nmap -sn 192.168.16.0/24 | grep -B2 -i esp
+nmap -sn 192.168.x.0/24 | grep -B2 -i esp
 # hoặc quét cổng control
 for i in $(seq 1 254); do
-  curl -s -m 1 "http://192.168.16.$i/status" | grep -q facecam && echo "192.168.16.$i"
+  curl -s -m 1 "http://192.168.x.$i/status" | grep -q facecam && echo "192.168.x.$i"
 done
 ```
 

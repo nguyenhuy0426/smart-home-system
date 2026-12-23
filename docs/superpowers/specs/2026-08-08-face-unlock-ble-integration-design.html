@@ -728,11 +728,11 @@ cd /home/huynn/aosp/source
 source build/envsetup.sh && lunch aosp_rpi4-userdebug
 systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=auto   bash scripts/build_smarthome.sh SmartHomeSystem
 
-# Bước 3: Nạp qua Wi-Fi ADB vào Raspberry Pi 4 (IP: 192.168.16.122)
-bash scripts/install_smarthome.sh 192.168.16.122
+# Bước 3: Nạp qua Wi-Fi ADB vào Raspberry Pi 4 (IP: 192.168.x.122)
+bash scripts/install_smarthome.sh 192.168.x.122
 
 # Bước 4: Chụp màn hình kiểm tra kết quả
-adb -s 192.168.16.122:39801 exec-out screencap -p > /tmp/rpi4_screen.png</code></pre>
+adb -s 192.168.x.122:39801 exec-out screencap -p > /tmp/rpi4_screen.png</code></pre>
 
     <h3 style="font-size: 1.1rem; font-weight: 700; margin: 1.5rem 0 0.5rem;">2. Biên dịch và nạp Firmware ESP32 (PlatformIO)</h3>
     <pre><code># Nạp Node Ra vào (RFID, Vân tay, Bàn phím, Relay)

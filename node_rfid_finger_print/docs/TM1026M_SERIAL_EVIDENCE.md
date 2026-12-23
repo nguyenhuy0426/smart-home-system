@@ -5,7 +5,7 @@ Capture date: 2026-07-19 (Asia/Ho_Chi_Minh)
 Device path:
 
 ```text
-/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00
+/dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00
 ```
 
 The diagnostic build had `CONFIG_ACCESS_TZM1026_HEX_LOG=y`. PlatformIO flashed

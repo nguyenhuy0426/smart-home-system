@@ -77,7 +77,7 @@ systemd-run --user --scope -p ManagedOOMMemoryPressure=auto -p ManagedOOMSwap=au
 ```bash
 cd /home/huynn/aosp/source
 bash scripts/install_smarthome.sh <RPI4_IP>
-# Ví dụ: bash scripts/install_smarthome.sh 192.168.16.122
+# Ví dụ: bash scripts/install_smarthome.sh 192.168.x.122
 ```
 
 > ⚠️ **Chép APK vào `/system/priv-app/` chưa đủ để app mới có hiệu lực.**
@@ -152,14 +152,14 @@ cd /home/huynn/smart_home/node_rfid_finger_print
 #    nhầm board là lỗi im lặng (cả hai image đều boot, chỉ là không thấy
 #    ngoại vi nào). Luôn dùng USB serial cố định:
 ls -l /dev/serial/by-id/
-#    ACCESS = usb-1a86_USB_Single_Serial_5B8E060942
-#    ENV    = usb-1a86_USB_Single_Serial_5B8E060829
+#    ACCESS = usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>
+#    ENV    = usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>
 ~/.platformio/penv/bin/pio run -t upload \
-  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00
+  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00
 
 # 3. Mở Serial Monitor theo dõi log xác thực và BLE Mesh:
 ~/.platformio/penv/bin/pio device monitor -b 115200 \
-  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00
+  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00
 ```
 
 > 🧭 Dùng `~/.platformio/penv/bin/pio`. Lệnh `pio` trên `PATH` (từ gói hệ thống) trỏ tới
@@ -212,11 +212,11 @@ ctest --test-dir /tmp/environment-node-tests --output-on-failure   # kỳ vọng
 
 # 2. Nạp code vào ESP32-S3 qua USB serial cố định (KHÔNG dùng /dev/ttyACM*):
 ~/.platformio/penv/bin/pio run -t upload \
-  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060829-if00
+  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>-if00
 
 # 3. Theo dõi chu kỳ lấy mẫu và truyền dữ liệu BLE Mesh:
 ~/.platformio/penv/bin/pio device monitor -b 115200 \
-  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060829-if00
+  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ENV_USB_SERIAL>-if00
 ```
 
 > 📍 Node ENV cố định offset bằng `board_upload.offset_address = 0x20000` cộng với
@@ -259,8 +259,8 @@ trả `ESP_OK`. Nay `src/ble_mesh_handler.c` của cả hai node có `#error` ch
 Kiểm chứng từ máy Linux (cần `bleak`), node phải hiện `0x1827` kèm device UUID:
 
 ```
-('3C:0F:02:D3:F2:4E', 'NODE-ENV-01',    -46, ['00001827-…'], {'00001827-…': 'dddd…3c0f02d3f24e0000'})
-('E8:F6:0A:8A:DE:FE', 'NODE-ACCESS-01', -58, ['00001827-…'], {'00001827-…': 'dddd…e8f60a8adefe0000'})
+('3C:0F:02:xx:xx:xx', 'NODE-ENV-01',    -46, ['00001827-…'], {'00001827-…': 'dddd…3c0f02xxxxxx0000'})
+('E8:F6:0A:xx:xx:xx', 'NODE-ACCESS-01', -58, ['00001827-…'], {'00001827-…': 'dddd…e8f60axxxxxx0000'})
 ```
 
 ### 3bis.2. `BLUETOOTH_SCAN` phải kèm cờ `neverForLocation`
@@ -292,8 +292,8 @@ out/host/linux-x86/bin/aapt2 dump permissions \
 
 ```bash
 adb shell logcat -d -s BleMeshService NordicMeshController
-# I BleMeshService: Found BLE node: NODE-ENV-01 [3C:0F:02:D3:F2:4E] (rssi: -41 dBm, proxy: false)
-# I BleMeshService: Mesh candidate address=3C:0F:02:D3:F2:4E proxy=false
+# I BleMeshService: Found BLE node: NODE-ENV-01 [3C:0F:02:xx:xx:xx] (rssi: -41 dBm, proxy: false)
+# I BleMeshService: Mesh candidate address=3C:0F:02:xx:xx:xx proxy=false
 
 adb shell su 0 dumpsys bluetooth_manager | sed -n '/GATT Scanner Map/,/GATT Advertiser/p'
 # "Total number of results" phải > 0

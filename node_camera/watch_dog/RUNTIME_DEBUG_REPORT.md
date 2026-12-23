@@ -6,7 +6,7 @@
 - Scope stayed inside node-camera; Phase 03 was not started and `/dev/ttyUSB1`
   was never accessed.
 - Final normal boot skipped BLE initialization, released inactive BTDM memory
-  before Wi-Fi, obtained `192.168.16.120`, then started HTTP, RTSP, one-bit SD,
+  before Wi-Fi, obtained `192.168.x.120`, then started HTTP, RTSP, one-bit SD,
   and diagnostics in that order. Internal heap was 133,083 bytes before
   release, 201,283 after release, 70,939 after Wi-Fi init (minimum 68,903), and
   about 50.9 KiB after all services (observed minimum 40,443).
@@ -216,7 +216,7 @@ Verified provisioning/BLE lines:
 
 ```text
 NODE_CAMERA_MAIN: No complete provisioning record; enabling BLE Mesh provisioning, local capture continues
-BTDM_INIT: Bluetooth MAC: c8:c9:a3:fa:4d:fe
+BTDM_INIT: Bluetooth MAC: c8:c9:a3:xx:xx:xx
 BLE_MESH: Configuration Client only allowed in primary element
 BLE_MESH: Failed to set mesh/role data (err 4359)
 BLE_MESH_HANDLER: BLE Mesh initialized and provisioning enabled.

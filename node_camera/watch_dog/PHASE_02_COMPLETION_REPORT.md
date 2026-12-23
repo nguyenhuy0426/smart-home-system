@@ -48,7 +48,7 @@ was 512 MiB, and `auto_format=0`. Format attempt/success/failure counters stayed
 ## Authenticated media verification
 
 The current DHCP address was read from the final boot log as
-`192.168.16.120`; it was not assumed from an older run.
+`192.168.x.120`; it was not assumed from an older run.
 
 - Unauthenticated snapshot access returned HTTP 401 with
   `WWW-Authenticate: SmartHomeKey`.

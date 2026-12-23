@@ -277,9 +277,9 @@ Use only this stable device path for this node:
 
 ```sh
 pio run -e esp32-s3-devkitc-1 -t upload \
-  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00
+  --upload-port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00
 pio device monitor \
-  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B8E060942-if00 \
+  --port /dev/serial/by-id/usb-1a86_USB_Single_Serial_<ACCESS_USB_SERIAL>-if00 \
   --baud 115200 --dtr 0 --rts 0
 ```
 
